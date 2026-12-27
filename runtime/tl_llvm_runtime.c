@@ -1,0 +1,4849 @@
+#define _POSIX_C_SOURCE 200809L
+#include "tl_llvm_runtime.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#if !defined(__wasi__)
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
+/* ============================================================================
+ * 1. Frame Bump Arena Allocator
+ *    Nested tl_frame_begin() / tl_frame_end() rewind transient allocations
+ *    without touching long-lived malloc-backed program/world state.
+ * ============================================================================ */
+
+#define TL_ARENA_DEFAULT_CAP (1024u * 1024u) /* 1 MiB per chunk */
+#define TL_MAX_FRAME_DEPTH 64
+
+typedef struct TLArenaChunk {
+  uint8_t* data;
+  size_t cap;
+  size_t used;
+  struct TLArenaChunk* next;
+} TLArenaChunk;
+
+typedef struct {
+  TLArenaChunk* chunk;
+  size_t used;
+  size_t box_mark;
+} TLFrameMark;
+
+static TLArenaChunk* g_arena_head = NULL;
+static TLArenaChunk* g_arena_cur = NULL;
+static TLFrameMark g_frame_stack[TL_MAX_FRAME_DEPTH];
+static int g_frame_depth = 0;
+
+/* Pointer registry so we never read past short LLVM C string literals (e.g. "") */
+typedef enum {
+  TL_OBJ_NONE = 0,
+  TL_OBJ_DOUBLE = 1,
+  TL_OBJ_BOOL = 2,
+  TL_OBJ_RECORD = 3,
+  TL_OBJ_CLOSURE = 4,
+  TL_OBJ_CELL = 5,
+  TL_OBJ_ENV = 6,
+  TL_OBJ_ADT = 7,
+  TL_OBJ_ARRAY = 8,
+  TL_OBJ_NUM_ARRAY = 9,
+  TL_OBJ_MAP = 10,
+  TL_OBJ_SET = 11
+} TLObjKind;
+
+typedef struct {
+  void* ptr;
+  uint8_t kind;
+  uint8_t in_frame;
+  uint32_t cap;
+} TLObjEntry;
+
+static TLObjEntry* g_obj_table = NULL;
+static size_t g_obj_cap = 0;
+static size_t g_obj_count = 0;
+static size_t g_obj_used = 0;
+static void** g_frame_boxes = NULL;
+static size_t g_frame_boxes_len = 0;
+static size_t g_frame_boxes_cap = 0;
+
+static size_t ptr_hash(void* p) {
+  uint64_t x = (uint64_t)(uintptr_t)p;
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdULL;
+  x ^= x >> 33;
+  x *= 0xc4ceb9fe1a85ec53ULL;
+  x ^= x >> 33;
+  return (size_t)x;
+}
+
+static void obj_table_rehash(size_t new_cap) {
+  TLObjEntry* new_tbl = (TLObjEntry*)calloc(new_cap, sizeof(TLObjEntry));
+  if (!new_tbl) {
+    fprintf(stderr, "TypeLang runtime: out of memory growing object table\n");
+    abort();
+  }
+  size_t live = 0;
+  for (size_t i = 0; i < g_obj_cap; i++) {
+    if (g_obj_table[i].ptr != NULL && g_obj_table[i].ptr != (void*)(uintptr_t)1) {
+      size_t idx = ptr_hash(g_obj_table[i].ptr) & (new_cap - 1u);
+      while (new_tbl[idx].ptr != NULL) {
+        idx = (idx + 1u) & (new_cap - 1u);
+      }
+      new_tbl[idx] = g_obj_table[i];
+      live++;
+    }
+  }
+  free(g_obj_table);
+  g_obj_table = new_tbl;
+  g_obj_cap = new_cap;
+  g_obj_count = live;
+  g_obj_used = live;
+}
+
+static void obj_table_grow(void) {
+  size_t new_cap;
+  if (g_obj_cap == 0) {
+    new_cap = 1024u;
+  } else if (g_obj_count * 10u < g_obj_cap * 4u) {
+    /* Mostly tombstones: rehash in place to compact without growing */
+    new_cap = g_obj_cap;
+  } else {
+    new_cap = g_obj_cap * 2u;
+  }
+  obj_table_rehash(new_cap);
+}
+
+static void obj_register(void* ptr, TLObjKind kind, bool in_frame) {
+  if (!ptr) return;
+  if (g_obj_cap == 0 || (g_obj_used + 1u) * 10u >= g_obj_cap * 7u) {
+    obj_table_grow();
+  }
+  size_t idx = ptr_hash(ptr) & (g_obj_cap - 1u);
+  size_t tomb = (size_t)-1;
+  while (g_obj_table[idx].ptr != NULL) {
+    if (g_obj_table[idx].ptr == ptr) {
+      g_obj_table[idx].kind = (uint8_t)kind;
+      g_obj_table[idx].in_frame = in_frame ? 1u : 0u;
+      return;
+    }
+    if (g_obj_table[idx].ptr == (void*)(uintptr_t)1 && tomb == (size_t)-1) {
+      tomb = idx;
+    }
+    idx = (idx + 1u) & (g_obj_cap - 1u);
+  }
+  size_t target = tomb != (size_t)-1 ? tomb : idx;
+  if (tomb == (size_t)-1) g_obj_used++;
+  g_obj_table[target].ptr = ptr;
+  g_obj_table[target].kind = (uint8_t)kind;
+  g_obj_table[target].in_frame = in_frame ? 1u : 0u;
+  g_obj_table[target].cap = 0u;
+  g_obj_count++;
+
+  if (in_frame) {
+    if (g_frame_boxes_len == g_frame_boxes_cap) {
+      size_t nc = g_frame_boxes_cap == 0 ? 512u : g_frame_boxes_cap * 2u;
+      void** np = (void**)realloc(g_frame_boxes, nc * sizeof(void*));
+      if (!np) {
+        fprintf(stderr, "TypeLang runtime: out of memory growing frame tracker\n");
+        abort();
+      }
+      g_frame_boxes = np;
+      g_frame_boxes_cap = nc;
+    }
+    g_frame_boxes[g_frame_boxes_len++] = ptr;
+  }
+}
+
+static TLObjEntry* obj_find_entry(const void* ptr) {
+  if (!ptr || g_obj_cap == 0) return NULL;
+  size_t idx = ptr_hash((void*)ptr) & (g_obj_cap - 1u);
+  while (g_obj_table[idx].ptr != NULL) {
+    if (g_obj_table[idx].ptr == ptr) {
+      return &g_obj_table[idx];
+    }
+    idx = (idx + 1u) & (g_obj_cap - 1u);
+  }
+  return NULL;
+}
+
+static void obj_unregister(void* ptr) {
+  TLObjEntry* e = obj_find_entry(ptr);
+  if (e) {
+    e->ptr = (void*)(uintptr_t)1; /* tombstone */
+    e->kind = 0;
+    e->in_frame = 0;
+    e->cap = 0u;
+    if (g_obj_count > 0) g_obj_count--;
+  }
+}
+
+static TLObjKind obj_kind_of(const void* ptr) {
+  if (!ptr || g_obj_cap == 0) return TL_OBJ_NONE;
+  size_t idx = ptr_hash((void*)ptr) & (g_obj_cap - 1u);
+  while (g_obj_table[idx].ptr != NULL) {
+    if (g_obj_table[idx].ptr == ptr) {
+      return (TLObjKind)g_obj_table[idx].kind;
+    }
+    idx = (idx + 1u) & (g_obj_cap - 1u);
+  }
+  return TL_OBJ_NONE;
+}
+
+static TLArenaChunk* arena_new_chunk(size_t min_cap) {
+  size_t cap = min_cap > TL_ARENA_DEFAULT_CAP ? min_cap : TL_ARENA_DEFAULT_CAP;
+  TLArenaChunk* c = (TLArenaChunk*)malloc(sizeof(TLArenaChunk));
+  if (!c) {
+    fprintf(stderr, "TypeLang runtime: out of memory allocating arena chunk\n");
+    abort();
+  }
+  c->data = (uint8_t*)malloc(cap);
+  if (!c->data) {
+    fprintf(stderr, "TypeLang runtime: out of memory allocating arena buffer\n");
+    abort();
+  }
+  c->cap = cap;
+  c->used = 0;
+  c->next = NULL;
+  return c;
+}
+
+void tl_frame_begin(void) {
+  if (!g_arena_head) {
+    g_arena_head = arena_new_chunk(TL_ARENA_DEFAULT_CAP);
+    g_arena_cur = g_arena_head;
+  }
+  if (g_frame_depth >= TL_MAX_FRAME_DEPTH) {
+    fprintf(stderr, "TypeLang runtime: frame arena nesting exceeded (%d)\n", TL_MAX_FRAME_DEPTH);
+    abort();
+  }
+  g_frame_stack[g_frame_depth].chunk = g_arena_cur;
+  g_frame_stack[g_frame_depth].used = g_arena_cur->used;
+  g_frame_stack[g_frame_depth].box_mark = g_frame_boxes_len;
+  g_frame_depth++;
+}
+
+void tl_frame_end(void) {
+  if (g_frame_depth <= 0) return;
+  g_frame_depth--;
+  TLFrameMark mark = g_frame_stack[g_frame_depth];
+
+  /* Unregister any boxed objects created in this frame */
+  for (size_t i = mark.box_mark; i < g_frame_boxes_len; i++) {
+    obj_unregister(g_frame_boxes[i]);
+  }
+  g_frame_boxes_len = mark.box_mark;
+
+  /* Rewind current and trailing chunks for reuse without freeing OS memory */
+  mark.chunk->used = mark.used;
+  for (TLArenaChunk* c = mark.chunk->next; c != NULL; c = c->next) {
+    c->used = 0;
+  }
+  g_arena_cur = mark.chunk;
+}
+
+void* tl_frame_alloc(size_t size) {
+  if (size == 0) size = 8;
+  size_t aligned = (size + 7u) & ~((size_t)7u);
+  if (!g_arena_head) {
+    g_arena_head = arena_new_chunk(aligned);
+    g_arena_cur = g_arena_head;
+  }
+  while (g_arena_cur->used + aligned > g_arena_cur->cap) {
+    if (!g_arena_cur->next) {
+      g_arena_cur->next = arena_new_chunk(aligned);
+    }
+    g_arena_cur = g_arena_cur->next;
+    g_arena_cur->used = 0;
+  }
+  void* ptr = g_arena_cur->data + g_arena_cur->used;
+  g_arena_cur->used += aligned;
+  memset(ptr, 0, size);
+  return ptr;
+}
+
+size_t tl_frame_bytes_used(void) {
+  size_t total = 0;
+  for (TLArenaChunk* c = g_arena_head; c != NULL; c = c->next) {
+    total += c->used;
+  }
+  return total;
+}
+
+static void* tl_alloc_zero(size_t size, bool* out_in_frame) {
+  if (g_frame_depth > 0) {
+    if (out_in_frame) *out_in_frame = true;
+    return tl_frame_alloc(size);
+  }
+  if (out_in_frame) *out_in_frame = false;
+  void* p = calloc(1, size == 0 ? 1 : size);
+  if (!p) {
+    fprintf(stderr, "TypeLang runtime: out of memory\n");
+    abort();
+  }
+  return p;
+}
+
+static char* tl_strdup_scoped(const char* s) {
+  if (!s) s = "";
+  size_t n = strlen(s);
+  char* out = (char*)tl_alloc_zero(n + 1u, NULL);
+  memcpy(out, s, n + 1u);
+  return out;
+}
+
+/* ============================================================================
+ * 2. Runtime Object Structs
+ * ============================================================================ */
+
+typedef struct {
+  double value;
+} TLBoxDouble;
+
+typedef struct {
+  bool value;
+} TLBoxBool;
+
+#define TL_RECORD_INLINE_CAP 4u
+
+typedef struct {
+  char* key;
+  void* val;
+} TLRecordEntry;
+
+typedef struct {
+  TLRecordEntry* entries;
+  size_t len;
+  size_t cap;
+  bool in_frame;
+  TLRecordEntry inline_entries[TL_RECORD_INLINE_CAP];
+} TLRecord;
+
+typedef struct {
+  void** slots;
+  int32_t count;
+} TLEnv;
+
+typedef struct {
+  void* val;
+} TLCell;
+
+typedef struct {
+  void* fn_ptr;
+  void* env;
+  bool is_fn_ref;
+  bool is_method;
+} TLClosure;
+
+/* Matches LLVM %struct.Array = type { i32, ptr } on both LP64 and wasm32 */
+typedef struct {
+  int32_t len;
+  void** data;
+} TLArray;
+
+/* Binary-compatible header { int32_t len; double* data; } storing raw unboxed doubles */
+typedef struct {
+  int32_t len;
+  double* data;
+} TLNumArray;
+
+/* ============================================================================
+ * 3. Boxing / Unboxing / Equality / Formatting
+ * ============================================================================ */
+
+void* _tl_box_double(double v) {
+  bool in_frame = false;
+  TLBoxDouble* b = (TLBoxDouble*)tl_alloc_zero(sizeof(TLBoxDouble), &in_frame);
+  b->value = v;
+  obj_register(b, TL_OBJ_DOUBLE, in_frame);
+  return b;
+}
+
+void* _tl_box_bool(bool b) {
+  bool in_frame = false;
+  TLBoxBool* box = (TLBoxBool*)tl_alloc_zero(sizeof(TLBoxBool), &in_frame);
+  box->value = b;
+  obj_register(box, TL_OBJ_BOOL, in_frame);
+  return box;
+}
+
+typedef struct {
+  int32_t tag;
+  int32_t arity;
+  const char* ctor_name;
+  void** fields;
+} TLAdt;
+
+double _tl_unbox_double(void* p) {
+  if (!p) return 0.0;
+  TLObjKind k = obj_kind_of(p);
+  if (k == TL_OBJ_DOUBLE) return ((TLBoxDouble*)p)->value;
+  if (k == TL_OBJ_BOOL) return ((TLBoxBool*)p)->value ? 1.0 : 0.0;
+  if (k == TL_OBJ_CELL) return _tl_unbox_double(((TLCell*)p)->val);
+  if (k == TL_OBJ_NONE) return strtod((const char*)p, NULL);
+  return 0.0;
+}
+
+bool _tl_unbox_bool(void* p) {
+  if (!p) return false;
+  TLObjKind k = obj_kind_of(p);
+  if (k == TL_OBJ_BOOL) return ((TLBoxBool*)p)->value;
+  if (k == TL_OBJ_DOUBLE) return ((TLBoxDouble*)p)->value != 0.0;
+  if (k == TL_OBJ_CELL) return _tl_unbox_bool(((TLCell*)p)->val);
+  if (k == TL_OBJ_NONE) return ((const char*)p)[0] != '\0';
+  return true;
+}
+
+bool _tl_eq_any(void* a, void* b) {
+  if (a == b) return true;
+  if (!a || !b) return false;
+  TLObjKind ka = obj_kind_of(a);
+  TLObjKind kb = obj_kind_of(b);
+  if (ka == TL_OBJ_DOUBLE && kb == TL_OBJ_DOUBLE) {
+    return ((TLBoxDouble*)a)->value == ((TLBoxDouble*)b)->value;
+  }
+  if (ka == TL_OBJ_BOOL && kb == TL_OBJ_BOOL) {
+    return ((TLBoxBool*)a)->value == ((TLBoxBool*)b)->value;
+  }
+  if (ka == TL_OBJ_ADT && kb == TL_OBJ_ADT) {
+    TLAdt* aa = (TLAdt*)a;
+    TLAdt* bb = (TLAdt*)b;
+    if (aa->tag != bb->tag || aa->arity != bb->arity) return false;
+    if (aa->ctor_name && bb->ctor_name && strcmp(aa->ctor_name, bb->ctor_name) != 0) return false;
+    for (int32_t i = 0; i < aa->arity; i++) {
+      if (!_tl_eq_any(aa->fields[i], bb->fields[i])) return false;
+    }
+    return true;
+  }
+  if (ka == TL_OBJ_RECORD && kb == TL_OBJ_RECORD) {
+    TLRecord* ra = (TLRecord*)a;
+    TLRecord* rb = (TLRecord*)b;
+    if (ra->len != rb->len) return false;
+    for (size_t i = 0; i < ra->len; i++) {
+      bool found = false;
+      for (size_t j = 0; j < rb->len; j++) {
+        if (ra->entries[i].key == rb->entries[j].key ||
+            strcmp(ra->entries[i].key, rb->entries[j].key) == 0) {
+          if (!_tl_eq_any(ra->entries[i].val, rb->entries[j].val)) return false;
+          found = true;
+          break;
+        }
+      }
+      if (!found) return false;
+    }
+    return true;
+  }
+  if (ka == TL_OBJ_NUM_ARRAY && kb == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* aa = (TLNumArray*)a;
+    TLNumArray* ab = (TLNumArray*)b;
+    if (aa->len != ab->len) return false;
+    for (int32_t i = 0; i < aa->len; i++) {
+      if (aa->data[i] != ab->data[i]) return false;
+    }
+    return true;
+  }
+  if ((ka == TL_OBJ_ARRAY || ka == TL_OBJ_NUM_ARRAY) &&
+      (kb == TL_OBJ_ARRAY || kb == TL_OBJ_NUM_ARRAY)) {
+    int32_t la = (ka == TL_OBJ_NUM_ARRAY) ? ((TLNumArray*)a)->len : ((TLArray*)a)->len;
+    int32_t lb = (kb == TL_OBJ_NUM_ARRAY) ? ((TLNumArray*)b)->len : ((TLArray*)b)->len;
+    if (la != lb) return false;
+    for (int32_t i = 0; i < la; i++) {
+      void* va = (ka == TL_OBJ_NUM_ARRAY) ? _tl_box_double(((TLNumArray*)a)->data[i]) : ((TLArray*)a)->data[i];
+      void* vb = (kb == TL_OBJ_NUM_ARRAY) ? _tl_box_double(((TLNumArray*)b)->data[i]) : ((TLArray*)b)->data[i];
+      if (!_tl_eq_any(va, vb)) return false;
+    }
+    return true;
+  }
+  if (ka == TL_OBJ_NONE && kb == TL_OBJ_NONE) {
+    return strcmp((const char*)a, (const char*)b) == 0;
+  }
+  return false;
+}
+
+char* _tl_bool_to_string(bool b) {
+  return tl_strdup_scoped(b ? "true" : "false");
+}
+
+char* to_string(double v) {
+  if (v == 0.0) return tl_strdup_scoped("0");
+  if (isnan(v)) return tl_strdup_scoped("NaN");
+  if (isinf(v)) return tl_strdup_scoped(v > 0.0 ? "Infinity" : "-Infinity");
+  char buf[64];
+  snprintf(buf, sizeof(buf), "%.15g", v);
+  if (strtod(buf, NULL) != v) {
+    snprintf(buf, sizeof(buf), "%.16g", v);
+    if (strtod(buf, NULL) != v) {
+      snprintf(buf, sizeof(buf), "%.17g", v);
+    }
+  }
+  return tl_strdup_scoped(buf);
+}
+
+char* _tl_any_to_string(void* p) {
+  if (!p) return tl_strdup_scoped("null");
+  TLObjKind k = obj_kind_of(p);
+  switch (k) {
+    case TL_OBJ_DOUBLE:
+      return to_string(((TLBoxDouble*)p)->value);
+    case TL_OBJ_BOOL:
+      return _tl_bool_to_string(((TLBoxBool*)p)->value);
+    case TL_OBJ_CELL:
+      return _tl_any_to_string(((TLCell*)p)->val);
+    case TL_OBJ_RECORD: {
+      TLRecord* r = (TLRecord*)p;
+      char* out = tl_strdup_scoped("{");
+      for (size_t i = 0; i < r->len; i++) {
+        if (i > 0) out = concat(out, ", ");
+        out = concat(out, r->entries[i].key);
+        out = concat(out, ": ");
+        out = concat(out, _tl_any_to_string(r->entries[i].val));
+      }
+      return concat(out, "}");
+    }
+    case TL_OBJ_ADT: {
+      TLAdt* adt = (TLAdt*)p;
+      char head[48];
+      snprintf(head, sizeof(head), "ADT#%d(", (int)adt->tag);
+      char* out = tl_strdup_scoped(head);
+      for (int32_t i = 0; i < adt->arity; i++) {
+        if (i > 0) out = concat(out, ", ");
+        out = concat(out, _tl_any_to_string(adt->fields[i]));
+      }
+      return concat(out, ")");
+    }
+    case TL_OBJ_ARRAY: {
+      TLArray* a = (TLArray*)p;
+      char* out = tl_strdup_scoped("[");
+      for (int32_t i = 0; i < a->len; i++) {
+        if (i > 0) out = concat(out, ", ");
+        out = concat(out, _tl_any_to_string(a->data ? a->data[i] : NULL));
+      }
+      return concat(out, "]");
+    }
+    case TL_OBJ_NUM_ARRAY: {
+      TLNumArray* a = (TLNumArray*)p;
+      char* out = tl_strdup_scoped("[");
+      for (int32_t i = 0; i < a->len; i++) {
+        if (i > 0) out = concat(out, ", ");
+        out = concat(out, to_string(a->data ? a->data[i] : 0.0));
+      }
+      return concat(out, "]");
+    }
+    case TL_OBJ_CLOSURE:
+      return tl_strdup_scoped("<function>");
+    case TL_OBJ_NONE:
+      return tl_strdup_scoped((const char*)p);
+    case TL_OBJ_ENV:
+      return tl_strdup_scoped("<object>");
+    case TL_OBJ_MAP:
+      return tl_strdup_scoped("<Map>");
+    case TL_OBJ_SET:
+      return tl_strdup_scoped("<Set>");
+  }
+  return tl_strdup_scoped("<object>");
+}
+
+/* ============================================================================
+ * 4. Records & Arrays
+ * ============================================================================ */
+
+static void rec_reserve(TLRecord* r, size_t need) {
+  if (need <= r->cap) return;
+  size_t new_cap = r->cap == 0 ? 8u : r->cap * 2u;
+  while (new_cap < need) new_cap *= 2u;
+  bool was_inline = (r->entries == r->inline_entries);
+  if (r->in_frame) {
+    TLRecordEntry* ne = (TLRecordEntry*)tl_frame_alloc(new_cap * sizeof(TLRecordEntry));
+    if (r->entries && r->len > 0) {
+      memcpy(ne, r->entries, r->len * sizeof(TLRecordEntry));
+    }
+    r->entries = ne;
+    r->cap = new_cap;
+  } else if (was_inline || !r->entries) {
+    TLRecordEntry* ne = (TLRecordEntry*)malloc(new_cap * sizeof(TLRecordEntry));
+    if (!ne) {
+      fprintf(stderr, "TypeLang runtime: out of memory growing record\n");
+      abort();
+    }
+    if (r->entries && r->len > 0) {
+      memcpy(ne, r->entries, r->len * sizeof(TLRecordEntry));
+    }
+    r->entries = ne;
+    r->cap = new_cap;
+  } else {
+    TLRecordEntry* ne = (TLRecordEntry*)realloc(r->entries, new_cap * sizeof(TLRecordEntry));
+    if (!ne) {
+      fprintf(stderr, "TypeLang runtime: out of memory growing record\n");
+      abort();
+    }
+    r->entries = ne;
+    r->cap = new_cap;
+  }
+}
+
+void* _tl_record_new(void) {
+  bool in_frame = false;
+  TLRecord* r = (TLRecord*)tl_alloc_zero(sizeof(TLRecord), &in_frame);
+  r->in_frame = in_frame;
+  r->entries = r->inline_entries;
+  r->cap = TL_RECORD_INLINE_CAP;
+  r->len = 0;
+  obj_register(r, TL_OBJ_RECORD, in_frame);
+  return r;
+}
+
+void* _tl_record_new_static(int32_t count, ...) {
+  TLRecord* r = (TLRecord*)_tl_record_new();
+  if (count <= 0) return r;
+  rec_reserve(r, (size_t)count);
+  va_list ap;
+  va_start(ap, count);
+  for (int32_t i = 0; i < count; i++) {
+    const char* key = va_arg(ap, const char*);
+    void* val = va_arg(ap, void*);
+    r->entries[i].key = (char*)(key ? key : "");
+    r->entries[i].val = val;
+  }
+  va_end(ap);
+  r->len = (size_t)count;
+  return r;
+}
+
+void _tl_record_set(void* rec, const char* key, void* val) {
+  if (!rec || !key) return;
+  TLRecord* r = (TLRecord*)rec;
+  for (size_t i = 0; i < r->len; i++) {
+    if (r->entries[i].key == key || strcmp(r->entries[i].key, key) == 0) {
+      r->entries[i].val = val;
+      return;
+    }
+  }
+  rec_reserve(r, r->len + 1u);
+  size_t klen = strlen(key);
+  char* kcopy;
+  if (r->in_frame) {
+    kcopy = (char*)tl_frame_alloc(klen + 1u);
+  } else {
+    kcopy = (char*)malloc(klen + 1u);
+    if (!kcopy) abort();
+  }
+  memcpy(kcopy, key, klen + 1u);
+  r->entries[r->len].key = kcopy;
+  r->entries[r->len].val = val;
+  r->len++;
+}
+
+void _tl_record_set_slot(void* rec, int32_t slot, const char* key, void* val) {
+  if (!rec || !key) return;
+  if (obj_kind_of(rec) == TL_OBJ_RECORD) {
+    TLRecord* r = (TLRecord*)rec;
+    if (slot >= 0 && (size_t)slot < r->len) {
+      TLRecordEntry* e = &r->entries[slot];
+      if (e->key == key || (e->key && strcmp(e->key, key) == 0)) {
+        e->val = val;
+        return;
+      }
+    }
+  }
+  _tl_record_set(rec, key, val);
+}
+
+void _tl_record_copy(void* dst, void* src) {
+  if (!dst || !src) return;
+  if (obj_kind_of(src) != TL_OBJ_RECORD) return;
+  TLRecord* s = (TLRecord*)src;
+  for (size_t i = 0; i < s->len; i++) {
+    _tl_record_set(dst, s->entries[i].key, s->entries[i].val);
+  }
+}
+
+void* _tl_record_get(void* rec, const char* key) {
+  if (!rec || !key) return NULL;
+  TLObjKind k = obj_kind_of(rec);
+  if (k == TL_OBJ_ARRAY) {
+    TLArray* a = (TLArray*)rec;
+    if (strcmp(key, "length") == 0) {
+      return _tl_box_double((double)a->len);
+    }
+    if (key[0] >= '0' && key[0] <= '9') {
+      char* endp = NULL;
+      unsigned long idx = strtoul(key, &endp, 10);
+      if (endp && *endp == '\0' && idx < (unsigned long)a->len && a->data) {
+        return a->data[idx];
+      }
+    }
+    return NULL;
+  }
+  if (k == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)rec;
+    if (strcmp(key, "length") == 0) {
+      return _tl_box_double((double)a->len);
+    }
+    if (key[0] >= '0' && key[0] <= '9') {
+      char* endp = NULL;
+      unsigned long idx = strtoul(key, &endp, 10);
+      if (endp && *endp == '\0' && idx < (unsigned long)a->len && a->data) {
+        return _tl_box_double(a->data[idx]);
+      }
+    }
+    return NULL;
+  }
+  if (k != TL_OBJ_RECORD) return NULL;
+  TLRecord* r = (TLRecord*)rec;
+  for (size_t i = 0; i < r->len; i++) {
+    if (r->entries[i].key == key || strcmp(r->entries[i].key, key) == 0) {
+      return r->entries[i].val;
+    }
+  }
+  return NULL;
+}
+
+void* _tl_record_get_slot(void* rec, int32_t slot, const char* key) {
+  if (!rec || !key) return NULL;
+  if (obj_kind_of(rec) == TL_OBJ_RECORD) {
+    TLRecord* r = (TLRecord*)rec;
+    if (slot >= 0 && (size_t)slot < r->len) {
+      TLRecordEntry* e = &r->entries[slot];
+      if (e->key == key || (e->key && strcmp(e->key, key) == 0)) {
+        return e->val;
+      }
+    }
+  }
+  return _tl_record_get(rec, key);
+}
+
+void _tl_array_register(void* arr) {
+  if (!arr) return;
+  obj_register(arr, TL_OBJ_ARRAY, false);
+  TLObjEntry* e = obj_find_entry(arr);
+  if (e && e->cap == 0u) {
+    TLArray* a = (TLArray*)arr;
+    e->cap = a->len > 0 ? (uint32_t)a->len : 1u;
+  }
+}
+
+static TLArray* array_alloc(size_t n) {
+  bool in_frame = false;
+  TLArray* a = (TLArray*)tl_alloc_zero(sizeof(TLArray), &in_frame);
+  a->len = (int32_t)n;
+  size_t cap = n > 0u ? n : 8u;
+  a->data = (void**)calloc(cap, sizeof(void*));
+  if (!a->data) {
+    fprintf(stderr, "TypeLang runtime: out of memory allocating array\n");
+    abort();
+  }
+  obj_register(a, TL_OBJ_ARRAY, in_frame);
+  TLObjEntry* e = obj_find_entry(a);
+  if (e) e->cap = (uint32_t)cap;
+  return a;
+}
+
+static void array_append_in_place(TLArray* a, void* val) {
+  if (!a) return;
+  int32_t n = a->len > 0 ? a->len : 0;
+  TLObjEntry* e = obj_find_entry(a);
+  uint32_t cap = e ? e->cap : 0u;
+  if ((uint32_t)n >= cap || !a->data) {
+    uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
+    if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
+    void** nd = (void**)realloc(a->data, (size_t)new_cap * sizeof(void*));
+    if (!nd) {
+      fprintf(stderr, "TypeLang runtime: out of memory growing array\n");
+      abort();
+    }
+    a->data = nd;
+    if (e) e->cap = new_cap;
+  }
+  a->data[n] = val;
+  a->len = n + 1;
+}
+
+static TLNumArray* num_array_alloc(size_t n) {
+  bool in_frame = false;
+  TLNumArray* a = (TLNumArray*)tl_alloc_zero(sizeof(TLNumArray), &in_frame);
+  a->len = (int32_t)n;
+  size_t cap = n > 0u ? n : 16u;
+  a->data = (double*)calloc(cap, sizeof(double));
+  if (!a->data) {
+    fprintf(stderr, "TypeLang runtime: out of memory allocating numeric array\n");
+    abort();
+  }
+  obj_register(a, TL_OBJ_NUM_ARRAY, in_frame);
+  TLObjEntry* e = obj_find_entry(a);
+  if (e) e->cap = (uint32_t)cap;
+  return a;
+}
+
+static void num_array_append_in_place(TLNumArray* a, double val) {
+  if (!a) return;
+  int32_t n = a->len > 0 ? a->len : 0;
+  TLObjEntry* e = obj_find_entry(a);
+  uint32_t cap = e ? e->cap : 0u;
+  if ((uint32_t)n >= cap || !a->data) {
+    uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
+    if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
+    double* nd = (double*)realloc(a->data, (size_t)new_cap * sizeof(double));
+    if (!nd) {
+      fprintf(stderr, "TypeLang runtime: out of memory growing numeric array\n");
+      abort();
+    }
+    a->data = nd;
+    if (e) e->cap = new_cap;
+  }
+  a->data[n] = val;
+  a->len = n + 1;
+}
+
+void* _tl_num_array_empty(void) {
+  return num_array_alloc(0);
+}
+
+void* _tl_num_array_new(int32_t count, ...) {
+  int32_t n = count > 0 ? count : 0;
+  TLNumArray* a = num_array_alloc((size_t)n);
+  va_list ap;
+  va_start(ap, count);
+  for (int32_t i = 0; i < n; i++) {
+    a->data[i] = va_arg(ap, double);
+  }
+  va_end(ap);
+  return a;
+}
+
+void* _tl_num_array_from(void* arr) {
+  if (!arr) return num_array_alloc(0);
+  TLObjKind k = obj_kind_of(arr);
+  if (k == TL_OBJ_NUM_ARRAY) return arr;
+  if (k == TL_OBJ_ARRAY) {
+    TLArray* src = (TLArray*)arr;
+    int32_t n = src->len > 0 ? src->len : 0;
+    TLNumArray* out = num_array_alloc((size_t)n);
+    for (int32_t i = 0; i < n; i++) {
+      out->data[i] = _tl_unbox_double(src->data ? src->data[i] : NULL);
+    }
+    return out;
+  }
+  return num_array_alloc(0);
+}
+
+void _tl_num_array_register(void* arr) {
+  if (!arr) return;
+  obj_register(arr, TL_OBJ_NUM_ARRAY, false);
+  TLObjEntry* e = obj_find_entry(arr);
+  if (e && e->cap == 0u) {
+    TLNumArray* a = (TLNumArray*)arr;
+    e->cap = a->len > 0 ? (uint32_t)a->len : 1u;
+  }
+}
+
+void* _tl_num_array_push(void* arr, double val) {
+  if (!arr) return NULL;
+  TLObjEntry* e = obj_find_entry(arr);
+  if (e && (TLObjKind)e->kind == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)arr;
+    int32_t n = a->len > 0 ? a->len : 0;
+    if ((uint32_t)n >= e->cap || !a->data) {
+      uint32_t new_cap = e->cap < 16u ? 16u : e->cap * 2u;
+      if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
+      double* nd = (double*)realloc(a->data, (size_t)new_cap * sizeof(double));
+      if (!nd) abort();
+      a->data = nd;
+      e->cap = new_cap;
+    }
+    a->data[n] = val;
+    a->len = n + 1;
+    return arr;
+  }
+  return _tl_array_push(arr, _tl_box_double(val));
+}
+
+double _tl_num_array_get(void* arr, double idx) {
+  if (!arr) return 0.0;
+  TLObjKind k = obj_kind_of(arr);
+  if (k == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)arr;
+    int64_t i = (int64_t)idx;
+    if (i < 0 || a->len <= 0 || i >= (int64_t)a->len || !a->data) return 0.0;
+    return a->data[i];
+  }
+  return _tl_unbox_double(_tl_index_get(arr, _tl_box_double(idx)));
+}
+
+void _tl_num_array_set(void* arr, double idx, double val) {
+  if (!arr) return;
+  TLObjKind k = obj_kind_of(arr);
+  if (k == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)arr;
+    int64_t i = (int64_t)idx;
+    if (i < 0) return;
+    if (a->len > 0 && i < (int64_t)a->len && a->data) {
+      a->data[i] = val;
+    } else if (i == (int64_t)(a->len > 0 ? a->len : 0)) {
+      num_array_append_in_place(a, val);
+    }
+    return;
+  }
+  _tl_index_set(arr, _tl_box_double(idx), _tl_box_double(val));
+}
+
+void* _tl_array_push(void* arr, void* val) {
+  if (!arr) return NULL;
+  TLObjEntry* e = obj_find_entry(arr);
+  if (e && (TLObjKind)e->kind == TL_OBJ_ARRAY) {
+    TLArray* a = (TLArray*)arr;
+    int32_t n = a->len > 0 ? a->len : 0;
+    if ((uint32_t)n >= e->cap || !a->data) {
+      uint32_t new_cap = e->cap < 16u ? 16u : e->cap * 2u;
+      if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
+      void** nd = (void**)realloc(a->data, (size_t)new_cap * sizeof(void*));
+      if (!nd) {
+        fprintf(stderr, "TypeLang runtime: out of memory growing array\n");
+        abort();
+      }
+      a->data = nd;
+      e->cap = new_cap;
+    }
+    a->data[n] = val;
+    a->len = n + 1;
+    return arr;
+  }
+  if (e && (TLObjKind)e->kind == TL_OBJ_NUM_ARRAY) {
+    return _tl_num_array_push(arr, _tl_unbox_double(val));
+  }
+  void* argv[1] = { val };
+  return _tl_call_member_argv(arr, "push", 1, argv);
+}
+
+/* ============================================================================
+ * 5. Closure Environments, Mutable Cells & Dynamic Dispatch
+ * ============================================================================ */
+
+void* _tl_env_alloc(int32_t count) {
+  bool in_frame = false;
+  TLEnv* env = (TLEnv*)tl_alloc_zero(sizeof(TLEnv), &in_frame);
+  env->count = count;
+  if (count > 0) {
+    env->slots = (void**)tl_alloc_zero((size_t)count * sizeof(void*), NULL);
+  }
+  obj_register(env, TL_OBJ_ENV, in_frame);
+  return env;
+}
+
+void _tl_env_set(void* env_ptr, int32_t idx, void* val) {
+  if (!env_ptr) return;
+  TLEnv* env = (TLEnv*)env_ptr;
+  if (idx >= 0 && idx < env->count) {
+    env->slots[idx] = val;
+  }
+}
+
+void* _tl_env_get(void* env_ptr, int32_t idx) {
+  if (!env_ptr) return NULL;
+  TLEnv* env = (TLEnv*)env_ptr;
+  if (idx >= 0 && idx < env->count) {
+    return env->slots[idx];
+  }
+  return NULL;
+}
+
+void* _tl_cell_new(void* val) {
+  bool in_frame = false;
+  TLCell* c = (TLCell*)tl_alloc_zero(sizeof(TLCell), &in_frame);
+  c->val = val;
+  obj_register(c, TL_OBJ_CELL, in_frame);
+  return c;
+}
+
+void* _tl_cell_get(void* cell) {
+  if (!cell) return NULL;
+  return ((TLCell*)cell)->val;
+}
+
+void _tl_cell_set(void* cell, void* val) {
+  if (!cell) return;
+  ((TLCell*)cell)->val = val;
+}
+
+void* _tl_make_closure(void* fn_ptr, void* env) {
+  bool in_frame = false;
+  TLClosure* c = (TLClosure*)tl_alloc_zero(sizeof(TLClosure), &in_frame);
+  c->fn_ptr = fn_ptr;
+  c->env = env;
+  c->is_fn_ref = false;
+  c->is_method = false;
+  obj_register(c, TL_OBJ_CLOSURE, in_frame);
+  return c;
+}
+
+void* _tl_make_fn_ref(void* fn_ptr) {
+  bool in_frame = false;
+  TLClosure* c = (TLClosure*)tl_alloc_zero(sizeof(TLClosure), &in_frame);
+  c->fn_ptr = fn_ptr;
+  c->env = NULL;
+  c->is_fn_ref = true;
+  c->is_method = false;
+  obj_register(c, TL_OBJ_CLOSURE, in_frame);
+  return c;
+}
+
+void* _tl_mark_method(void* clos) {
+  if (!clos || obj_kind_of(clos) != TL_OBJ_CLOSURE) return clos;
+  ((TLClosure*)clos)->is_method = true;
+  return clos;
+}
+
+typedef void* (*TLFn0)(void);
+typedef void* (*TLFn1)(void*);
+typedef void* (*TLFn2)(void*, void*);
+typedef void* (*TLFn3)(void*, void*, void*);
+typedef void* (*TLFn4)(void*, void*, void*, void*);
+typedef void* (*TLFn5)(void*, void*, void*, void*, void*);
+typedef void* (*TLFn6)(void*, void*, void*, void*, void*, void*);
+typedef void* (*TLFn7)(void*, void*, void*, void*, void*, void*, void*);
+typedef void* (*TLFn8)(void*, void*, void*, void*, void*, void*, void*, void*);
+typedef void* (*TLFn9)(void*, void*, void*, void*, void*, void*, void*, void*, void*);
+
+static void* invoke_closure_vec(void* clos_ptr, int32_t argc, void** argv) {
+  if (!clos_ptr || obj_kind_of(clos_ptr) != TL_OBJ_CLOSURE) return NULL;
+  TLClosure* c = (TLClosure*)clos_ptr;
+  if (!c->fn_ptr) return NULL;
+
+  if (!c->is_fn_ref) {
+    /* First argument is captured env pointer */
+    switch (argc) {
+      case 0: return ((TLFn1)c->fn_ptr)(c->env);
+      case 1: return ((TLFn2)c->fn_ptr)(c->env, argv[0]);
+      case 2: return ((TLFn3)c->fn_ptr)(c->env, argv[0], argv[1]);
+      case 3: return ((TLFn4)c->fn_ptr)(c->env, argv[0], argv[1], argv[2]);
+      case 4: return ((TLFn5)c->fn_ptr)(c->env, argv[0], argv[1], argv[2], argv[3]);
+      case 5: return ((TLFn6)c->fn_ptr)(c->env, argv[0], argv[1], argv[2], argv[3], argv[4]);
+      case 6: return ((TLFn7)c->fn_ptr)(c->env, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
+      case 7: return ((TLFn8)c->fn_ptr)(c->env, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]);
+      case 8: return ((TLFn9)c->fn_ptr)(c->env, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+      default: return NULL;
+    }
+  }
+
+  switch (argc) {
+    case 0: return ((TLFn0)c->fn_ptr)();
+    case 1: return ((TLFn1)c->fn_ptr)(argv[0]);
+    case 2: return ((TLFn2)c->fn_ptr)(argv[0], argv[1]);
+    case 3: return ((TLFn3)c->fn_ptr)(argv[0], argv[1], argv[2]);
+    case 4: return ((TLFn4)c->fn_ptr)(argv[0], argv[1], argv[2], argv[3]);
+    case 5: return ((TLFn5)c->fn_ptr)(argv[0], argv[1], argv[2], argv[3], argv[4]);
+    case 6: return ((TLFn6)c->fn_ptr)(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
+    case 7: return ((TLFn7)c->fn_ptr)(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]);
+    case 8: return ((TLFn8)c->fn_ptr)(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+    default: return NULL;
+  }
+}
+
+static void* call_closure_va(void* clos_ptr, int32_t argc, va_list ap) {
+  void* argv[8];
+  int32_t n = argc < 0 ? 0 : (argc > 8 ? 8 : argc);
+  for (int32_t i = 0; i < n; i++) {
+    argv[i] = va_arg(ap, void*);
+  }
+  return invoke_closure_vec(clos_ptr, n, argv);
+}
+
+void* _tl_call_closure_p(void* clos, ...) {
+  va_list ap;
+  va_start(ap, clos);
+  int32_t argc = va_arg(ap, int32_t);
+  void* res = call_closure_va(clos, argc, ap);
+  va_end(ap);
+  return res;
+}
+
+void* _tl_call_closure_d(void* clos, ...) {
+  va_list ap;
+  va_start(ap, clos);
+  int32_t argc = va_arg(ap, int32_t);
+  void* res = call_closure_va(clos, argc, ap);
+  va_end(ap);
+  return res;
+}
+
+void* _tl_call_closure_b(void* clos, ...) {
+  va_list ap;
+  va_start(ap, clos);
+  int32_t argc = va_arg(ap, int32_t);
+  void* res = call_closure_va(clos, argc, ap);
+  va_end(ap);
+  return res;
+}
+
+void* _tl_call_closure_argv(void* clos, int32_t argc, void** argv) {
+  int32_t n = argc < 0 ? 0 : argc;
+  return invoke_closure_vec(clos, n, argv);
+}
+
+static size_t array_len_u(void* arr);
+static void* array_get_idx(void* arr, size_t idx);
+static void array_set_idx(void* arr, size_t idx, void* val);
+
+static void* call_member_vec(void* obj, const char* name, int32_t n, void** argv) {
+  if (!name) return NULL;
+  if (n < 0) n = 0;
+
+  if (!obj) return NULL;
+  TLObjKind ok = obj_kind_of(obj);
+
+  /* Check record member closure first */
+  if (ok == TL_OBJ_RECORD) {
+    void* member = _tl_record_get(obj, name);
+    if (member && obj_kind_of(member) == TL_OBJ_CLOSURE) {
+      TLClosure* c = (TLClosure*)member;
+      void* call_args[8];
+      int32_t offset = 0;
+      if (c->is_method) {
+        call_args[0] = obj;
+        offset = 1;
+      }
+      int32_t cn = n > (8 - offset) ? (8 - offset) : n;
+      for (int32_t i = 0; i < cn; i++) {
+        call_args[offset + i] = argv[i];
+      }
+      return invoke_closure_vec(member, offset + cn, call_args);
+    }
+
+    /* Built-in Array methods */
+    if (strcmp(name, "push") == 0) {
+      size_t cur_len = array_len_u(obj);
+      array_set_idx(obj, cur_len, n > 0 ? argv[0] : NULL);
+      _tl_record_set(obj, "length", _tl_box_double((double)(cur_len + 1u)));
+      return obj;
+    }
+    if (strcmp(name, "pop") == 0) {
+      return Array_pop(obj);
+    }
+    if (strcmp(name, "map") == 0) {
+      return Array_map(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "filter") == 0) {
+      return Array_filter(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "flatMap") == 0) {
+      return flatMap(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "reduce") == 0) {
+      return Array_reduce(obj, n > 0 ? argv[0] : NULL, n > 1 ? argv[1] : NULL);
+    }
+    if (strcmp(name, "slice") == 0) {
+      double s = n > 0 ? _tl_unbox_double(argv[0]) : 0.0;
+      double e = n > 1 ? _tl_unbox_double(argv[1]) : len(obj);
+      return Array_slice(obj, s, e);
+    }
+    if (strcmp(name, "concat") == 0) {
+      return Array_concat(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "join") == 0) {
+      const char* delim = n > 0 ? _tl_any_to_string(argv[0]) : ",";
+      return Array_join(obj, delim);
+    }
+    if (strcmp(name, "forEach") == 0 && n > 0 && argv[0]) {
+      size_t alen = (size_t)len(obj);
+      for (size_t i = 0; i < alen; i++) {
+        char key[32];
+        snprintf(key, sizeof(key), "%zu", i);
+        void* item = _tl_record_get(obj, key);
+        void* fargs[2] = { item, _tl_box_double((double)i) };
+        invoke_closure_vec(argv[0], 1, fargs);
+      }
+      return NULL;
+    }
+    if (strcmp(name, "indexOf") == 0 && n > 0) {
+      size_t alen = (size_t)len(obj);
+      for (size_t i = 0; i < alen; i++) {
+        char key[32];
+        snprintf(key, sizeof(key), "%zu", i);
+        if (_tl_eq_any(_tl_record_get(obj, key), argv[0])) {
+          return _tl_box_double((double)i);
+        }
+      }
+      return _tl_box_double(-1.0);
+    }
+    if ((strcmp(name, "includes") == 0 || strcmp(name, "contains") == 0) && n > 0) {
+      size_t alen = (size_t)len(obj);
+      for (size_t i = 0; i < alen; i++) {
+        char key[32];
+        snprintf(key, sizeof(key), "%zu", i);
+        if (_tl_eq_any(_tl_record_get(obj, key), argv[0])) {
+          return _tl_box_bool(true);
+        }
+      }
+      return _tl_box_bool(false);
+    }
+    return NULL;
+  }
+
+  /* Built-in Array methods on TL_OBJ_NUM_ARRAY */
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)obj;
+    if (strcmp(name, "push") == 0) {
+      num_array_append_in_place(a, n > 0 ? _tl_unbox_double(argv[0]) : 0.0);
+      return obj;
+    }
+    if (strcmp(name, "pop") == 0) return Array_pop(obj);
+    if (strcmp(name, "map") == 0) return Array_map(obj, n > 0 ? argv[0] : NULL);
+    if (strcmp(name, "filter") == 0) return Array_filter(obj, n > 0 ? argv[0] : NULL);
+    if (strcmp(name, "flatMap") == 0) return flatMap(obj, n > 0 ? argv[0] : NULL);
+    if (strcmp(name, "reduce") == 0) return Array_reduce(obj, n > 0 ? argv[0] : NULL, n > 1 ? argv[1] : NULL);
+    if (strcmp(name, "slice") == 0) {
+      double s = n > 0 ? _tl_unbox_double(argv[0]) : 0.0;
+      double e = n > 1 ? _tl_unbox_double(argv[1]) : len(obj);
+      return Array_slice(obj, s, e);
+    }
+    if (strcmp(name, "concat") == 0) return Array_concat(obj, n > 0 ? argv[0] : NULL);
+    if (strcmp(name, "join") == 0) {
+      const char* delim = n > 0 ? _tl_any_to_string(argv[0]) : ",";
+      return Array_join(obj, delim);
+    }
+    if (strcmp(name, "forEach") == 0 && n > 0 && argv[0]) {
+      size_t alen = array_len_u(obj);
+      for (size_t i = 0; i < alen; i++) {
+        void* item = _tl_box_double(a->data[i]);
+        void* fargs[2] = { item, _tl_box_double((double)i) };
+        invoke_closure_vec(argv[0], 1, fargs);
+      }
+      return NULL;
+    }
+    if (strcmp(name, "indexOf") == 0 && n > 0) {
+      double target = _tl_unbox_double(argv[0]);
+      size_t alen = array_len_u(obj);
+      for (size_t i = 0; i < alen; i++) {
+        if (a->data[i] == target) return _tl_box_double((double)i);
+      }
+      return _tl_box_double(-1.0);
+    }
+    if ((strcmp(name, "includes") == 0 || strcmp(name, "contains") == 0) && n > 0) {
+      double target = _tl_unbox_double(argv[0]);
+      size_t alen = array_len_u(obj);
+      for (size_t i = 0; i < alen; i++) {
+        if (a->data[i] == target) return _tl_box_bool(true);
+      }
+      return _tl_box_bool(false);
+    }
+    return NULL;
+  }
+
+  /* Built-in Array methods on TL_OBJ_ARRAY (%struct.Array) */
+  if (ok == TL_OBJ_ARRAY) {
+    TLArray* a = (TLArray*)obj;
+    if (strcmp(name, "push") == 0) {
+      array_append_in_place(a, n > 0 ? argv[0] : NULL);
+      return obj;
+    }
+    if (strcmp(name, "pop") == 0) {
+      return Array_pop(obj);
+    }
+    if (strcmp(name, "map") == 0) {
+      return Array_map(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "filter") == 0) {
+      return Array_filter(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "flatMap") == 0) {
+      return flatMap(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "reduce") == 0) {
+      return Array_reduce(obj, n > 0 ? argv[0] : NULL, n > 1 ? argv[1] : NULL);
+    }
+    if (strcmp(name, "slice") == 0) {
+      double s = n > 0 ? _tl_unbox_double(argv[0]) : 0.0;
+      double e = n > 1 ? _tl_unbox_double(argv[1]) : len(obj);
+      return Array_slice(obj, s, e);
+    }
+    if (strcmp(name, "concat") == 0) {
+      return Array_concat(obj, n > 0 ? argv[0] : NULL);
+    }
+    if (strcmp(name, "join") == 0) {
+      const char* delim = n > 0 ? _tl_any_to_string(argv[0]) : ",";
+      return Array_join(obj, delim);
+    }
+    if (strcmp(name, "forEach") == 0 && n > 0 && argv[0]) {
+      size_t alen = array_len_u(obj);
+      for (size_t i = 0; i < alen; i++) {
+        void* item = a->data[i];
+        void* fargs[2] = { item, _tl_box_double((double)i) };
+        invoke_closure_vec(argv[0], 1, fargs);
+      }
+      return NULL;
+    }
+    if (strcmp(name, "indexOf") == 0 && n > 0) {
+      size_t alen = array_len_u(obj);
+      for (size_t i = 0; i < alen; i++) {
+        if (_tl_eq_any(a->data[i], argv[0])) {
+          return _tl_box_double((double)i);
+        }
+      }
+      return _tl_box_double(-1.0);
+    }
+    if ((strcmp(name, "includes") == 0 || strcmp(name, "contains") == 0) && n > 0) {
+      size_t alen = array_len_u(obj);
+      for (size_t i = 0; i < alen; i++) {
+        if (_tl_eq_any(a->data[i], argv[0])) {
+          return _tl_box_bool(true);
+        }
+      }
+      return _tl_box_bool(false);
+    }
+    return NULL;
+  }
+
+  /* Built-in String methods */
+  if (ok == TL_OBJ_NONE) {
+    const char* s = (const char*)obj;
+    if (strcmp(name, "trim") == 0) return String_trim(s);
+    if (strcmp(name, "toUpperCase") == 0 || strcmp(name, "toUpper") == 0) return String_toUpperCase(s);
+    if (strcmp(name, "toLowerCase") == 0 || strcmp(name, "toLower") == 0) return String_toLowerCase(s);
+    if (strcmp(name, "split") == 0) return String_split(s, n > 0 ? _tl_any_to_string(argv[0]) : "");
+    if (strcmp(name, "slice") == 0) {
+      double st = n > 0 ? _tl_unbox_double(argv[0]) : 0.0;
+      double en = n > 1 ? _tl_unbox_double(argv[1]) : (double)strlen(s);
+      return String_slice(s, st, en);
+    }
+    if (strcmp(name, "substring") == 0) {
+      double st = n > 0 ? _tl_unbox_double(argv[0]) : 0.0;
+      double en = n > 1 ? _tl_unbox_double(argv[1]) : (double)strlen(s);
+      return String_substring(s, st, en);
+    }
+    if (strcmp(name, "contains") == 0 || strcmp(name, "includes") == 0) {
+      return _tl_box_bool(String_contains(s, n > 0 ? _tl_any_to_string(argv[0]) : ""));
+    }
+    if (strcmp(name, "startsWith") == 0) {
+      return _tl_box_bool(String_startsWith(s, n > 0 ? _tl_any_to_string(argv[0]) : ""));
+    }
+    if (strcmp(name, "endsWith") == 0) {
+      return _tl_box_bool(String_endsWith(s, n > 0 ? _tl_any_to_string(argv[0]) : ""));
+    }
+    if (strcmp(name, "indexOf") == 0) {
+      return _tl_box_double(String_indexOf(s, n > 0 ? _tl_any_to_string(argv[0]) : ""));
+    }
+    if (strcmp(name, "replace") == 0) {
+      return String_replace(
+        s,
+        n > 0 ? _tl_any_to_string(argv[0]) : "",
+        n > 1 ? _tl_any_to_string(argv[1]) : ""
+      );
+    }
+    if (strcmp(name, "charAt") == 0) {
+      double idx = n > 0 ? _tl_unbox_double(argv[0]) : 0.0;
+      return String_slice(s, idx, idx + 1.0);
+    }
+    if (strcmp(name, "concat") == 0) {
+      return concat(s, n > 0 ? _tl_any_to_string(argv[0]) : "");
+    }
+    if (strcmp(name, "length") == 0 || strcmp(name, "len") == 0) {
+      return _tl_box_double((double)strlen(s));
+    }
+  }
+
+  return NULL;
+}
+
+/* ============================================================================
+ * 6. Ranges, Collections & Stdlib Helpers
+ * ============================================================================ */
+
+void* _tl_range(double start, double end, bool inclusive) {
+  int64_t count = 0;
+  double cur = start;
+  while (inclusive ? (cur <= end) : (cur < end)) {
+    count++;
+    cur += 1.0;
+    if (count > 10000000) break;
+  }
+  TLArray* arr = array_alloc((size_t)count);
+  cur = start;
+  for (int64_t i = 0; i < count; i++) {
+    arr->data[i] = _tl_box_double(cur);
+    cur += 1.0;
+  }
+  return arr;
+}
+
+void* map(void* a0, void* a1) {
+  bool first_is_fn = a0 && obj_kind_of(a0) == TL_OBJ_CLOSURE;
+  void* fn = first_is_fn ? a0 : a1;
+  void* collection = first_is_fn ? a1 : a0;
+  size_t n = array_len_u(collection);
+  if (!collection || !fn || n == 0u) return array_alloc(0);
+  TLArray* out = array_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    void* item = array_get_idx(collection, i);
+    void* args[1] = { item };
+    out->data[i] = invoke_closure_vec(fn, 1, args);
+  }
+  return out;
+}
+
+void* filter(void* a0, void* a1) {
+  bool first_is_fn = a0 && obj_kind_of(a0) == TL_OBJ_CLOSURE;
+  void* fn = first_is_fn ? a0 : a1;
+  void* collection = first_is_fn ? a1 : a0;
+  size_t n = array_len_u(collection);
+  if (!collection || !fn || n == 0u) return array_alloc(0);
+  void** tmp = (void**)malloc(n * sizeof(void*));
+  if (!tmp) abort();
+  size_t out_i = 0;
+  for (size_t i = 0; i < n; i++) {
+    void* item = array_get_idx(collection, i);
+    void* args[1] = { item };
+    if (_tl_unbox_bool(invoke_closure_vec(fn, 1, args))) {
+      tmp[out_i++] = item;
+    }
+  }
+  TLArray* out = array_alloc(out_i);
+  if (out_i > 0) memcpy(out->data, tmp, out_i * sizeof(void*));
+  free(tmp);
+  return out;
+}
+
+void* flatMap(void* a0, void* a1) {
+  bool first_is_fn = a0 && obj_kind_of(a0) == TL_OBJ_CLOSURE;
+  void* fn = first_is_fn ? a0 : a1;
+  void* collection = first_is_fn ? a1 : a0;
+  size_t n = array_len_u(collection);
+  if (!collection || !fn || n == 0u) return array_alloc(0);
+  TLArray* out = array_alloc(0);
+  for (size_t i = 0; i < n; i++) {
+    void* item = array_get_idx(collection, i);
+    void* args[1] = { item };
+    void* mapped = invoke_closure_vec(fn, 1, args);
+    size_t mlen = array_len_u(mapped);
+    for (size_t j = 0; j < mlen; j++) {
+      array_append_in_place(out, array_get_idx(mapped, j));
+    }
+  }
+  return out;
+}
+
+char* concat(const char* a, const char* b) {
+  if (!a) a = "";
+  if (!b) b = "";
+  size_t la = strlen(a);
+  size_t lb = strlen(b);
+  char* out = (char*)tl_alloc_zero(la + lb + 1u, NULL);
+  memcpy(out, a, la);
+  memcpy(out + la, b, lb + 1u);
+  return out;
+}
+
+double len(void* p) {
+  if (!p) return 0.0;
+  TLObjKind k = obj_kind_of(p);
+  if (k == TL_OBJ_ARRAY) {
+    return (double)(((TLArray*)p)->len > 0 ? ((TLArray*)p)->len : 0);
+  }
+  if (k == TL_OBJ_NUM_ARRAY) {
+    return (double)(((TLNumArray*)p)->len > 0 ? ((TLNumArray*)p)->len : 0);
+  }
+  if (k == TL_OBJ_MAP) {
+    return Map_size(p);
+  }
+  if (k == TL_OBJ_SET) {
+    return Set_size(p);
+  }
+  if (k == TL_OBJ_RECORD) {
+    void* l = _tl_record_get(p, "length");
+    if (l) return _tl_unbox_double(l);
+    return (double)((TLRecord*)p)->len;
+  }
+  if (k == TL_OBJ_NONE) {
+    return (double)strlen((const char*)p);
+  }
+  return 0.0;
+}
+
+static size_t array_len_u(void* arr) {
+  if (!arr) return 0u;
+  TLObjKind ok = obj_kind_of(arr);
+  if (ok == TL_OBJ_ARRAY) {
+    int32_t n = ((TLArray*)arr)->len;
+    return n > 0 ? (size_t)n : 0u;
+  }
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    int32_t n = ((TLNumArray*)arr)->len;
+    return n > 0 ? (size_t)n : 0u;
+  }
+  if (ok == TL_OBJ_RECORD) {
+    void* l = _tl_record_get(arr, "length");
+    if (!l) return 0u;
+    double d = _tl_unbox_double(l);
+    return d > 0.0 ? (size_t)d : 0u;
+  }
+  return 0u;
+}
+
+static int64_t clamp_slice_index(double raw, int64_t n) {
+  int64_t idx = (int64_t)raw;
+  if (idx < 0) idx = n + idx;
+  if (idx < 0) idx = 0;
+  if (idx > n) idx = n;
+  return idx;
+}
+
+static void* array_get_idx(void* arr, size_t idx) {
+  if (!arr) return NULL;
+  TLObjKind ok = obj_kind_of(arr);
+  if (ok == TL_OBJ_ARRAY) {
+    TLArray* a = (TLArray*)arr;
+    if (idx >= (size_t)(a->len > 0 ? a->len : 0) || !a->data) return NULL;
+    return a->data[idx];
+  }
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)arr;
+    if (idx >= (size_t)(a->len > 0 ? a->len : 0) || !a->data) return NULL;
+    return _tl_box_double(a->data[idx]);
+  }
+  if (ok == TL_OBJ_RECORD) {
+    char key[32];
+    snprintf(key, sizeof(key), "%zu", idx);
+    return _tl_record_get(arr, key);
+  }
+  return NULL;
+}
+
+static void array_set_idx(void* arr, size_t idx, void* val) {
+  if (!arr) return;
+  TLObjKind ok = obj_kind_of(arr);
+  if (ok == TL_OBJ_RECORD) {
+    char key[32];
+    snprintf(key, sizeof(key), "%zu", idx);
+    _tl_record_set(arr, key, val);
+    return;
+  }
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)arr;
+    double dv = _tl_unbox_double(val);
+    if (idx < (size_t)(a->len > 0 ? a->len : 0) && a->data) {
+      a->data[idx] = dv;
+      return;
+    }
+    if (idx == (size_t)(a->len > 0 ? a->len : 0)) {
+      num_array_append_in_place(a, dv);
+    }
+    return;
+  }
+  if (ok != TL_OBJ_ARRAY) return;
+  TLArray* a = (TLArray*)arr;
+  if (idx < (size_t)(a->len > 0 ? a->len : 0) && a->data) {
+    a->data[idx] = val;
+    return;
+  }
+  if (idx == (size_t)(a->len > 0 ? a->len : 0)) {
+    array_append_in_place(a, val);
+  }
+}
+
+void* Array_map(void* arr, void* fn) {
+  return map(arr, fn);
+}
+
+void* Array_filter(void* arr, void* fn) {
+  return filter(arr, fn);
+}
+
+void* Array_reduce(void* arr, void* a1, void* a2) {
+  bool first_is_fn = a1 && obj_kind_of(a1) == TL_OBJ_CLOSURE;
+  void* fn = first_is_fn ? a1 : a2;
+  void* acc = first_is_fn ? a2 : a1;
+  TLObjKind ok = arr ? obj_kind_of(arr) : TL_OBJ_NONE;
+  if (!arr || !fn || (ok != TL_OBJ_ARRAY && ok != TL_OBJ_NUM_ARRAY && ok != TL_OBJ_RECORD)) return acc;
+  size_t n = array_len_u(arr);
+  for (size_t i = 0; i < n; i++) {
+    void* args[2] = { acc, array_get_idx(arr, i) };
+    acc = invoke_closure_vec(fn, 2, args);
+  }
+  return acc;
+}
+
+void* Array_push(void* arr, void* val) {
+  size_t n = array_len_u(arr);
+  TLArray* out = array_alloc(n + 1u);
+  for (size_t i = 0; i < n; i++) {
+    out->data[i] = array_get_idx(arr, i);
+  }
+  out->data[n] = val;
+  return out;
+}
+
+void* Array_pop(void* arr) {
+  if (!arr) return NULL;
+  TLObjKind ok = obj_kind_of(arr);
+  if (ok == TL_OBJ_RECORD) {
+    size_t n = array_len_u(arr);
+    if (n == 0u) return NULL;
+    char key[32];
+    snprintf(key, sizeof(key), "%zu", n - 1u);
+    void* val = _tl_record_get(arr, key);
+    _tl_record_set(arr, "length", _tl_box_double((double)(n - 1u)));
+    return val;
+  }
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)arr;
+    if (a->len <= 0 || !a->data) return NULL;
+    a->len--;
+    return _tl_box_double(a->data[a->len]);
+  }
+  if (ok != TL_OBJ_ARRAY) return NULL;
+  TLArray* a = (TLArray*)arr;
+  if (a->len <= 0 || !a->data) return NULL;
+  a->len--;
+  return a->data[a->len];
+}
+
+void* Array_slice(void* arr, double start, double end) {
+  if (!arr) return array_alloc(0);
+  TLObjKind ok = obj_kind_of(arr);
+  if (ok == TL_OBJ_NONE) {
+    return String_slice((const char*)arr, start, end);
+  }
+  if (ok != TL_OBJ_ARRAY && ok != TL_OBJ_NUM_ARRAY && ok != TL_OBJ_RECORD) return array_alloc(0);
+  int64_t n = (int64_t)array_len_u(arr);
+  int64_t s = clamp_slice_index(start, n);
+  int64_t e = clamp_slice_index(end, n);
+  if (e <= s) return ok == TL_OBJ_NUM_ARRAY ? (void*)num_array_alloc(0) : (void*)array_alloc(0);
+  size_t cnt = (size_t)(e - s);
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* src = (TLNumArray*)arr;
+    TLNumArray* out = num_array_alloc(cnt);
+    for (size_t i = 0; i < cnt; i++) {
+      out->data[i] = src->data[(size_t)s + i];
+    }
+    return out;
+  }
+  TLArray* out = array_alloc(cnt);
+  for (size_t i = 0; i < cnt; i++) {
+    out->data[i] = array_get_idx(arr, (size_t)s + i);
+  }
+  return out;
+}
+
+void* Array_concat(void* a, void* b) {
+  size_t na = array_len_u(a);
+  size_t nb = array_len_u(b);
+  TLObjKind ka = a ? obj_kind_of(a) : TL_OBJ_NONE;
+  TLObjKind kb = b ? obj_kind_of(b) : TL_OBJ_NONE;
+  if (ka == TL_OBJ_NUM_ARRAY && kb == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* naa = (TLNumArray*)a;
+    TLNumArray* nab = (TLNumArray*)b;
+    TLNumArray* out = num_array_alloc(na + nb);
+    if (na > 0) memcpy(out->data, naa->data, na * sizeof(double));
+    if (nb > 0) memcpy(out->data + na, nab->data, nb * sizeof(double));
+    return out;
+  }
+  TLArray* out = array_alloc(na + nb);
+  for (size_t i = 0; i < na; i++) {
+    out->data[i] = array_get_idx(a, i);
+  }
+  for (size_t j = 0; j < nb; j++) {
+    out->data[na + j] = array_get_idx(b, j);
+  }
+  return out;
+}
+
+char* Array_join(void* arr, const char* delim) {
+  if (!delim) delim = "";
+  TLObjKind ok = arr ? obj_kind_of(arr) : TL_OBJ_NONE;
+  if (!arr || (ok != TL_OBJ_ARRAY && ok != TL_OBJ_NUM_ARRAY && ok != TL_OBJ_RECORD)) return tl_strdup_scoped("");
+  size_t n = array_len_u(arr);
+  if (n == 0u) return tl_strdup_scoped("");
+  size_t dlen = strlen(delim);
+  size_t total = 0u;
+  char** parts = (char**)tl_alloc_zero(n * sizeof(char*), NULL);
+  size_t* lens = (size_t*)tl_alloc_zero(n * sizeof(size_t), NULL);
+  for (size_t i = 0; i < n; i++) {
+    parts[i] = _tl_any_to_string(array_get_idx(arr, i));
+    lens[i] = strlen(parts[i]);
+    total += lens[i] + (i > 0u ? dlen : 0u);
+  }
+  char* out = (char*)tl_alloc_zero(total + 1u, NULL);
+  size_t pos = 0u;
+  for (size_t i = 0; i < n; i++) {
+    if (i > 0u && dlen > 0u) {
+      memcpy(out + pos, delim, dlen);
+      pos += dlen;
+    }
+    if (lens[i] > 0u) {
+      memcpy(out + pos, parts[i], lens[i]);
+      pos += lens[i];
+    }
+  }
+  out[pos] = '\0';
+  return out;
+}
+
+char* String_concat(const char* a, const char* b) {
+  return concat(a, b);
+}
+
+char* String_trim(const char* s) {
+  if (!s) return tl_strdup_scoped("");
+  const char* start = s;
+  while (*start && isspace((unsigned char)*start)) start++;
+  const char* end = start + strlen(start);
+  while (end > start && isspace((unsigned char)end[-1])) end--;
+  size_t n = (size_t)(end - start);
+  char* out = (char*)tl_alloc_zero(n + 1u, NULL);
+  if (n > 0u) memcpy(out, start, n);
+  out[n] = '\0';
+  return out;
+}
+
+char* String_toUpperCase(const char* s) {
+  if (!s) return tl_strdup_scoped("");
+  size_t n = strlen(s);
+  char* out = (char*)tl_alloc_zero(n + 1u, NULL);
+  for (size_t i = 0; i < n; i++) {
+    out[i] = (char)toupper((unsigned char)s[i]);
+  }
+  out[n] = '\0';
+  return out;
+}
+
+char* String_toLowerCase(const char* s) {
+  if (!s) return tl_strdup_scoped("");
+  size_t n = strlen(s);
+  char* out = (char*)tl_alloc_zero(n + 1u, NULL);
+  for (size_t i = 0; i < n; i++) {
+    out[i] = (char)tolower((unsigned char)s[i]);
+  }
+  out[n] = '\0';
+  return out;
+}
+
+void* String_split(const char* s, const char* delim) {
+  if (!s) s = "";
+  if (!delim) delim = "";
+  TLArray* out = array_alloc(0);
+  size_t s_len = strlen(s);
+  size_t d_len = strlen(delim);
+  if (d_len == 0u) {
+    for (size_t i = 0; i < s_len; i++) {
+      char* ch = (char*)tl_alloc_zero(2u, NULL);
+      ch[0] = s[i];
+      ch[1] = '\0';
+      array_append_in_place(out, ch);
+    }
+    return out;
+  }
+  const char* cur = s;
+  for (;;) {
+    const char* hit = strstr(cur, delim);
+    if (!hit) {
+      array_append_in_place(out, tl_strdup_scoped(cur));
+      break;
+    }
+    size_t part_len = (size_t)(hit - cur);
+    char* part = (char*)tl_alloc_zero(part_len + 1u, NULL);
+    if (part_len > 0u) memcpy(part, cur, part_len);
+    part[part_len] = '\0';
+    array_append_in_place(out, part);
+    cur = hit + d_len;
+  }
+  return out;
+}
+
+char* String_slice(const char* s, double start, double end) {
+  if (!s) return tl_strdup_scoped("");
+  int64_t n = (int64_t)strlen(s);
+  int64_t st = clamp_slice_index(start, n);
+  int64_t en = clamp_slice_index(end, n);
+  if (en <= st) return tl_strdup_scoped("");
+  size_t len_out = (size_t)(en - st);
+  char* out = (char*)tl_alloc_zero(len_out + 1u, NULL);
+  memcpy(out, s + st, len_out);
+  out[len_out] = '\0';
+  return out;
+}
+
+char* String_substring(const char* s, double start, double end) {
+  if (!s) return tl_strdup_scoped("");
+  int64_t n = (int64_t)strlen(s);
+  int64_t st = (int64_t)start;
+  int64_t en = (int64_t)end;
+  if (st < 0) st = 0;
+  if (st > n) st = n;
+  if (en < 0) en = 0;
+  if (en > n) en = n;
+  if (st > en) {
+    int64_t tmp = st;
+    st = en;
+    en = tmp;
+  }
+  size_t len_out = (size_t)(en - st);
+  char* out = (char*)tl_alloc_zero(len_out + 1u, NULL);
+  if (len_out > 0u) memcpy(out, s + st, len_out);
+  out[len_out] = '\0';
+  return out;
+}
+
+bool String_contains(const char* s, const char* needle) {
+  if (!s || !needle) return false;
+  return strstr(s, needle) != NULL;
+}
+
+bool String_startsWith(const char* s, const char* prefix) {
+  if (!s || !prefix) return false;
+  size_t plen = strlen(prefix);
+  return strncmp(s, prefix, plen) == 0;
+}
+
+bool String_endsWith(const char* s, const char* suffix) {
+  if (!s || !suffix) return false;
+  size_t slen = strlen(s);
+  size_t xlen = strlen(suffix);
+  if (xlen > slen) return false;
+  return memcmp(s + (slen - xlen), suffix, xlen) == 0;
+}
+
+double String_indexOf(const char* s, const char* needle) {
+  if (!s || !needle) return -1.0;
+  const char* hit = strstr(s, needle);
+  return hit ? (double)(hit - s) : -1.0;
+}
+
+char* String_replace(const char* s, const char* search, const char* replacement) {
+  if (!s) return tl_strdup_scoped("");
+  if (!search) search = "";
+  if (!replacement) replacement = "";
+  size_t slen = strlen(s);
+  size_t qlen = strlen(search);
+  size_t rlen = strlen(replacement);
+  if (qlen == 0u) {
+    return concat(replacement, s);
+  }
+  const char* hit = strstr(s, search);
+  if (!hit) return tl_strdup_scoped(s);
+  size_t prefix_len = (size_t)(hit - s);
+  size_t suffix_len = slen - prefix_len - qlen;
+  char* out = (char*)tl_alloc_zero(prefix_len + rlen + suffix_len + 1u, NULL);
+  if (prefix_len > 0u) memcpy(out, s, prefix_len);
+  if (rlen > 0u) memcpy(out + prefix_len, replacement, rlen);
+  if (suffix_len > 0u) memcpy(out + prefix_len + rlen, hit + qlen, suffix_len);
+  out[prefix_len + rlen + suffix_len] = '\0';
+  return out;
+}
+
+double parse_int(const char* s) {
+  if (!s) return 0.0;
+  return (double)strtoll(s, NULL, 10);
+}
+
+double parse_float(const char* s) {
+  if (!s) return 0.0;
+  return strtod(s, NULL);
+}
+
+double time_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+double Math_min(double a, double b) { return a < b ? a : b; }
+double Math_max(double a, double b) { return a > b ? a : b; }
+double Math_atan2(double a, double b) { return atan2(a, b); }
+double Math_log(double a) { return log(a); }
+double Math_sqrt(double a) { return sqrt(a); }
+double Math_pow(double a, double b) { return pow(a, b); }
+double Math_abs(double a) { return fabs(a); }
+double Math_floor(double a) { return floor(a); }
+double Math_ceil(double a) { return ceil(a); }
+double Math_sin(double a) { return sin(a); }
+double Math_cos(double a) { return cos(a); }
+double Math_round(double a) { return round(a); }
+
+double Math_bitwise_and(double a, double b) {
+  return (double)((int32_t)a & (int32_t)b);
+}
+double Math_bitwise_or(double a, double b) {
+  return (double)((int32_t)a | (int32_t)b);
+}
+double Math_bitwise_xor(double a, double b) {
+  return (double)((int32_t)a ^ (int32_t)b);
+}
+double Math_bitwise_not(double a) {
+  return (double)(~(int32_t)a);
+}
+double Math_bitwise_shl(double a, double b) {
+  uint32_t shift = ((uint32_t)(int32_t)b) & 31u;
+  return (double)(int32_t)(((uint32_t)(int32_t)a) << shift);
+}
+double Math_bitwise_shr(double a, double b) {
+  uint32_t shift = ((uint32_t)(int32_t)b) & 31u;
+  return (double)((int32_t)a >> shift);
+}
+
+static int g_rng_seeded = 0;
+double Math_random(void) {
+  if (!g_rng_seeded) {
+    g_rng_seeded = 1;
+    srand((unsigned int)time(NULL));
+  }
+  return (double)rand() / ((double)RAND_MAX + 1.0);
+}
+
+/* ============================================================================
+ * 7. Core-to-C11 Backend Helpers (ADTs, arrays, indexing, print, dynamic ops)
+ * ============================================================================ */
+
+void* _tl_adt_new(int32_t tag, int32_t arity, ...) {
+  bool in_frame = false;
+  TLAdt* adt = (TLAdt*)tl_alloc_zero(sizeof(TLAdt), &in_frame);
+  adt->tag = tag;
+  adt->ctor_name = NULL;
+  adt->arity = arity > 0 ? arity : 0;
+  if (adt->arity > 0) {
+    adt->fields = (void**)tl_alloc_zero((size_t)adt->arity * sizeof(void*), NULL);
+    va_list ap;
+    va_start(ap, arity);
+    for (int32_t i = 0; i < adt->arity; i++) {
+      adt->fields[i] = va_arg(ap, void*);
+    }
+    va_end(ap);
+  }
+  obj_register(adt, TL_OBJ_ADT, in_frame);
+  return adt;
+}
+
+void* _tl_adt_new_named(int32_t tag, const char* ctor_name, int32_t arity, ...) {
+  bool in_frame = false;
+  TLAdt* adt = (TLAdt*)tl_alloc_zero(sizeof(TLAdt), &in_frame);
+  adt->tag = tag;
+  adt->ctor_name = ctor_name;
+  adt->arity = arity > 0 ? arity : 0;
+  if (adt->arity > 0) {
+    adt->fields = (void**)tl_alloc_zero((size_t)adt->arity * sizeof(void*), NULL);
+    va_list ap;
+    va_start(ap, arity);
+    for (int32_t i = 0; i < adt->arity; i++) {
+      adt->fields[i] = va_arg(ap, void*);
+    }
+    va_end(ap);
+  }
+  obj_register(adt, TL_OBJ_ADT, in_frame);
+  return adt;
+}
+
+static bool adt_is(void* p, const char* ctor_name) {
+  if (!p || obj_kind_of(p) != TL_OBJ_ADT) return false;
+  TLAdt* adt = (TLAdt*)p;
+  if (!adt->ctor_name || !ctor_name) return false;
+  return strcmp(adt->ctor_name, ctor_name) == 0;
+}
+
+int32_t _tl_adt_tag(void* p) {
+  if (!p || obj_kind_of(p) != TL_OBJ_ADT) return -1;
+  return ((TLAdt*)p)->tag;
+}
+
+void* _tl_adt_field(void* p, int32_t idx) {
+  if (!p || obj_kind_of(p) != TL_OBJ_ADT) return NULL;
+  TLAdt* adt = (TLAdt*)p;
+  if (idx < 0 || idx >= adt->arity) return NULL;
+  return adt->fields[idx];
+}
+
+void* _tl_array_new(int32_t count, ...) {
+  int32_t n = count > 0 ? count : 0;
+  TLArray* arr = array_alloc((size_t)n);
+  va_list ap;
+  va_start(ap, count);
+  for (int32_t i = 0; i < n; i++) {
+    arr->data[i] = va_arg(ap, void*);
+  }
+  va_end(ap);
+  return arr;
+}
+
+void* _tl_index_get(void* target, void* idx) {
+  if (!target) return NULL;
+  TLObjKind tk = obj_kind_of(target);
+  if (tk == TL_OBJ_NONE) {
+    const char* s = (const char*)target;
+    int64_t i = (int64_t)_tl_unbox_double(idx);
+    int64_t n = (int64_t)strlen(s);
+    if (i < 0 || i >= n) return tl_strdup_scoped("");
+    char* ch = (char*)tl_alloc_zero(2u, NULL);
+    ch[0] = s[i];
+    ch[1] = '\0';
+    return ch;
+  }
+  if (tk == TL_OBJ_ARRAY || tk == TL_OBJ_NUM_ARRAY) {
+    int64_t i = (int64_t)_tl_unbox_double(idx);
+    if (i < 0) return NULL;
+    return array_get_idx(target, (size_t)i);
+  }
+  if (tk == TL_OBJ_RECORD) {
+    TLObjKind ik = idx ? obj_kind_of(idx) : TL_OBJ_NONE;
+    if (idx && ik == TL_OBJ_NONE) {
+      return _tl_record_get(target, (const char*)idx);
+    }
+    int64_t i = (int64_t)_tl_unbox_double(idx);
+    char key[32];
+    snprintf(key, sizeof(key), "%lld", (long long)i);
+    return _tl_record_get(target, key);
+  }
+  if (tk == TL_OBJ_ADT) {
+    int32_t i = (int32_t)_tl_unbox_double(idx);
+    return _tl_adt_field(target, i);
+  }
+  return NULL;
+}
+
+void _tl_index_set(void* target, void* idx, void* val) {
+  if (!target) return;
+  TLObjKind tk = obj_kind_of(target);
+  if (tk == TL_OBJ_ARRAY || tk == TL_OBJ_NUM_ARRAY) {
+    int64_t i = (int64_t)_tl_unbox_double(idx);
+    if (i >= 0) array_set_idx(target, (size_t)i, val);
+    return;
+  }
+  if (tk != TL_OBJ_RECORD) return;
+  TLObjKind ik = idx ? obj_kind_of(idx) : TL_OBJ_NONE;
+  if (idx && ik == TL_OBJ_NONE) {
+    _tl_record_set(target, (const char*)idx, val);
+    return;
+  }
+  int64_t i = (int64_t)_tl_unbox_double(idx);
+  char key[32];
+  snprintf(key, sizeof(key), "%lld", (long long)i);
+  _tl_record_set(target, key, val);
+}
+
+void* _tl_print(void* p) {
+  fputs(_tl_any_to_string(p), stdout);
+  fflush(stdout);
+  return NULL;
+}
+
+void* _tl_println(void* p) {
+  fputs(_tl_any_to_string(p), stdout);
+  fputc('\n', stdout);
+  fflush(stdout);
+  return NULL;
+}
+
+void* _tl_to_string_any(void* p) {
+  return _tl_any_to_string(p);
+}
+
+void* _tl_add_any(void* a, void* b) {
+  TLObjKind ka = a ? obj_kind_of(a) : TL_OBJ_DOUBLE;
+  TLObjKind kb = b ? obj_kind_of(b) : TL_OBJ_DOUBLE;
+  if ((a && ka == TL_OBJ_NONE) || (b && kb == TL_OBJ_NONE)) {
+    return concat(_tl_any_to_string(a), _tl_any_to_string(b));
+  }
+  return _tl_box_double(_tl_unbox_double(a) + _tl_unbox_double(b));
+}
+
+void* _tl_sub_any(void* a, void* b) { return _tl_box_double(_tl_unbox_double(a) - _tl_unbox_double(b)); }
+void* _tl_mul_any(void* a, void* b) { return _tl_box_double(_tl_unbox_double(a) * _tl_unbox_double(b)); }
+void* _tl_div_any(void* a, void* b) { return _tl_box_double(_tl_unbox_double(a) / _tl_unbox_double(b)); }
+void* _tl_mod_any(void* a, void* b) { return _tl_box_double(fmod(_tl_unbox_double(a), _tl_unbox_double(b))); }
+void* _tl_pow_any(void* a, void* b) { return _tl_box_double(pow(_tl_unbox_double(a), _tl_unbox_double(b))); }
+void* _tl_neg_any(void* a) { return _tl_box_double(-_tl_unbox_double(a)); }
+void* _tl_lt_any(void* a, void* b) { return _tl_box_bool(_tl_unbox_double(a) < _tl_unbox_double(b)); }
+void* _tl_le_any(void* a, void* b) { return _tl_box_bool(_tl_unbox_double(a) <= _tl_unbox_double(b)); }
+void* _tl_gt_any(void* a, void* b) { return _tl_box_bool(_tl_unbox_double(a) > _tl_unbox_double(b)); }
+void* _tl_ge_any(void* a, void* b) { return _tl_box_bool(_tl_unbox_double(a) >= _tl_unbox_double(b)); }
+void* _tl_eq_box(void* a, void* b) { return _tl_box_bool(_tl_eq_any(a, b)); }
+void* _tl_neq_box(void* a, void* b) { return _tl_box_bool(!_tl_eq_any(a, b)); }
+
+/* ============================================================================
+ * 8. Monadic & Algebraic Stdlib Helpers
+ * ============================================================================ */
+
+/* --- Option --- */
+void* Option_Some(void* val) { return _tl_adt_new_named(0, "Some", 1, val); }
+void* Option_pure(void* val) { return Option_Some(val); }
+void* Option_None(void) { return _tl_adt_new_named(1, "None", 0); }
+void* Option_isSome(void* opt) { return _tl_box_bool(adt_is(opt, "Some")); }
+void* Option_isNone(void* opt) { return _tl_box_bool(!opt || adt_is(opt, "None")); }
+void* Option_getOrElse(void* opt, void* fallback) {
+  return adt_is(opt, "Some") ? _tl_adt_field(opt, 0) : fallback;
+}
+void* Option_map(void* opt, void* fn) {
+  if (adt_is(opt, "Some")) {
+    void* a[1] = { _tl_adt_field(opt, 0) };
+    return Option_Some(invoke_closure_vec(fn, 1, a));
+  }
+  return Option_None();
+}
+void* Option_flatMap(void* opt, void* fn) {
+  if (adt_is(opt, "Some")) {
+    void* a[1] = { _tl_adt_field(opt, 0) };
+    return invoke_closure_vec(fn, 1, a);
+  }
+  return Option_None();
+}
+void* Option_filter(void* opt, void* pred) {
+  if (adt_is(opt, "Some")) {
+    void* a[1] = { _tl_adt_field(opt, 0) };
+    if (_tl_unbox_bool(invoke_closure_vec(pred, 1, a))) return opt;
+  }
+  return Option_None();
+}
+void* Option_flatten(void* opt) {
+  return adt_is(opt, "Some") ? _tl_adt_field(opt, 0) : Option_None();
+}
+void* Option_orElse(void* opt, void* fallback) {
+  return adt_is(opt, "Some") ? opt : fallback;
+}
+void* Option_fromNullable(void* val) {
+  return val ? Option_Some(val) : Option_None();
+}
+void* Option_fold(void* opt, void* fallback, void* fn) {
+  if (adt_is(opt, "Some")) {
+    void* a[1] = { _tl_adt_field(opt, 0) };
+    return invoke_closure_vec(fn, 1, a);
+  }
+  return fallback;
+}
+void* Option_toResult(void* opt, void* err) {
+  return adt_is(opt, "Some") ? Result_Ok(_tl_adt_field(opt, 0)) : Result_Err(err);
+}
+
+/* --- Result --- */
+void* Result_Ok(void* val) { return _tl_adt_new_named(0, "Ok", 1, val); }
+void* Result_pure(void* val) { return Result_Ok(val); }
+void* Result_Err(void* err) { return _tl_adt_new_named(1, "Err", 1, err); }
+void* Result_isOk(void* res) { return _tl_box_bool(adt_is(res, "Ok")); }
+void* Result_isErr(void* res) { return _tl_box_bool(!res || adt_is(res, "Err")); }
+void* Result_getOrElse(void* res, void* fallback) {
+  return adt_is(res, "Ok") ? _tl_adt_field(res, 0) : fallback;
+}
+void* Result_map(void* res, void* fn) {
+  if (adt_is(res, "Ok")) {
+    void* a[1] = { _tl_adt_field(res, 0) };
+    return Result_Ok(invoke_closure_vec(fn, 1, a));
+  }
+  return res;
+}
+void* Result_mapError(void* res, void* fn) {
+  if (adt_is(res, "Err")) {
+    void* a[1] = { _tl_adt_field(res, 0) };
+    return Result_Err(invoke_closure_vec(fn, 1, a));
+  }
+  return res;
+}
+void* Result_flatMap(void* res, void* fn) {
+  if (adt_is(res, "Ok")) {
+    void* a[1] = { _tl_adt_field(res, 0) };
+    return invoke_closure_vec(fn, 1, a);
+  }
+  return res;
+}
+void* Result_orElse(void* res, void* fallback) {
+  return adt_is(res, "Ok") ? res : fallback;
+}
+void* Result_fold(void* res, void* on_err, void* on_ok) {
+  if (adt_is(res, "Ok")) {
+    void* a[1] = { _tl_adt_field(res, 0) };
+    return invoke_closure_vec(on_ok, 1, a);
+  }
+  if (adt_is(res, "Err")) {
+    void* a[1] = { _tl_adt_field(res, 0) };
+    return invoke_closure_vec(on_err, 1, a);
+  }
+  return NULL;
+}
+void* Result_toOption(void* res) {
+  return adt_is(res, "Ok") ? Option_Some(_tl_adt_field(res, 0)) : Option_None();
+}
+
+/* --- Either --- */
+void* Either_Left(void* val) { return _tl_adt_new_named(0, "Left", 1, val); }
+void* Either_Right(void* val) { return _tl_adt_new_named(1, "Right", 1, val); }
+void* Either_pure(void* val) { return Either_Right(val); }
+void* Either_isLeft(void* e) { return _tl_box_bool(!e || adt_is(e, "Left")); }
+void* Either_isRight(void* e) { return _tl_box_bool(adt_is(e, "Right")); }
+void* Either_getOrElse(void* e, void* fallback) {
+  return adt_is(e, "Right") ? _tl_adt_field(e, 0) : fallback;
+}
+void* Either_map(void* e, void* fn) {
+  if (adt_is(e, "Right")) {
+    void* a[1] = { _tl_adt_field(e, 0) };
+    return Either_Right(invoke_closure_vec(fn, 1, a));
+  }
+  return e;
+}
+void* Either_mapLeft(void* e, void* fn) {
+  if (adt_is(e, "Left")) {
+    void* a[1] = { _tl_adt_field(e, 0) };
+    return Either_Left(invoke_closure_vec(fn, 1, a));
+  }
+  return e;
+}
+void* Either_flatMap(void* e, void* fn) {
+  if (adt_is(e, "Right")) {
+    void* a[1] = { _tl_adt_field(e, 0) };
+    return invoke_closure_vec(fn, 1, a);
+  }
+  return e;
+}
+void* Either_swap(void* e) {
+  if (adt_is(e, "Right")) return Either_Left(_tl_adt_field(e, 0));
+  if (adt_is(e, "Left")) return Either_Right(_tl_adt_field(e, 0));
+  return e;
+}
+void* Either_fold(void* e, void* on_left, void* on_right) {
+  if (adt_is(e, "Right")) {
+    void* a[1] = { _tl_adt_field(e, 0) };
+    return invoke_closure_vec(on_right, 1, a);
+  }
+  if (adt_is(e, "Left")) {
+    void* a[1] = { _tl_adt_field(e, 0) };
+    return invoke_closure_vec(on_left, 1, a);
+  }
+  return NULL;
+}
+
+/* --- Reader --- */
+static void* make_monad_node(const char* monad, const char* kind, void* a, void* b) {
+  void* r = _tl_record_new();
+  _tl_record_set(r, "__monad", (void*)monad);
+  _tl_record_set(r, "__kind", (void*)kind);
+  _tl_record_set(r, "__a", a);
+  _tl_record_set(r, "__b", b);
+  return r;
+}
+
+void* Reader_pure(void* val) { return make_monad_node("Reader", "pure", val, NULL); }
+void* Reader_ask(void) { return make_monad_node("Reader", "ask", NULL, NULL); }
+void* Reader_asks(void* fn) { return make_monad_node("Reader", "asks", fn, NULL); }
+void* Reader_map(void* rd, void* fn) { return make_monad_node("Reader", "map", rd, fn); }
+void* Reader_flatMap(void* rd, void* fn) { return make_monad_node("Reader", "flatMap", rd, fn); }
+void* Reader_run(void* rd, void* env_val) {
+  if (!rd || obj_kind_of(rd) != TL_OBJ_RECORD) return rd;
+  void* m = _tl_record_get(rd, "__monad");
+  void* k = _tl_record_get(rd, "__kind");
+  if (!m || strcmp(_tl_any_to_string(m), "Reader") != 0 || !k) return rd;
+  const char* ks = _tl_any_to_string(k);
+  void* a = _tl_record_get(rd, "__a");
+  void* b = _tl_record_get(rd, "__b");
+  if (strcmp(ks, "pure") == 0) return a;
+  if (strcmp(ks, "ask") == 0) return env_val;
+  if (strcmp(ks, "asks") == 0) {
+    void* args[1] = { env_val };
+    return invoke_closure_vec(a, 1, args);
+  }
+  if (strcmp(ks, "map") == 0) {
+    void* v = Reader_run(a, env_val);
+    void* args[1] = { v };
+    return invoke_closure_vec(b, 1, args);
+  }
+  if (strcmp(ks, "flatMap") == 0) {
+    void* v = Reader_run(a, env_val);
+    void* args[1] = { v };
+    void* next_r = invoke_closure_vec(b, 1, args);
+    return Reader_run(next_r, env_val);
+  }
+  return rd;
+}
+
+/* --- Writer --- */
+static void* make_writer(void* val, void* log_arr) {
+  void* r = _tl_record_new();
+  _tl_record_set(r, "__monad", (void*)"Writer");
+  _tl_record_set(r, "val", val);
+  _tl_record_set(r, "log", log_arr ? log_arr : _tl_array_new(0));
+  return r;
+}
+
+void* Writer_pure(void* val) { return make_writer(val, _tl_array_new(0)); }
+void* Writer_tell(void* msg) { return make_writer(NULL, _tl_array_new(1, msg)); }
+void* Writer_value(void* w) { return w ? _tl_record_get(w, "val") : NULL; }
+void* Writer_log(void* w) {
+  void* l = w ? _tl_record_get(w, "log") : NULL;
+  return l ? l : _tl_array_new(0);
+}
+void* Writer_run(void* w) {
+  return _tl_array_new(2, Writer_value(w), Writer_log(w));
+}
+void* Writer_map(void* w, void* fn) {
+  void* a[1] = { Writer_value(w) };
+  return make_writer(invoke_closure_vec(fn, 1, a), Writer_log(w));
+}
+void* Writer_flatMap(void* w, void* fn) {
+  void* a[1] = { Writer_value(w) };
+  void* next_w = invoke_closure_vec(fn, 1, a);
+  void* merged_log = Array_concat(Writer_log(w), Writer_log(next_w));
+  return make_writer(Writer_value(next_w), merged_log);
+}
+
+/* --- State --- */
+void* State_pure(void* val) { return make_monad_node("State", "pure", val, NULL); }
+void* State_get(void) { return make_monad_node("State", "get", NULL, NULL); }
+void* State_set(void* s) { return make_monad_node("State", "set", s, NULL); }
+void* State_modify(void* fn) { return make_monad_node("State", "modify", fn, NULL); }
+void* State_map(void* st, void* fn) { return make_monad_node("State", "map", st, fn); }
+void* State_flatMap(void* st, void* fn) { return make_monad_node("State", "flatMap", st, fn); }
+void* State_run(void* st, void* s) {
+  if (!st || obj_kind_of(st) != TL_OBJ_RECORD) return _tl_array_new(2, NULL, s);
+  void* m = _tl_record_get(st, "__monad");
+  void* k = _tl_record_get(st, "__kind");
+  if (!m || strcmp(_tl_any_to_string(m), "State") != 0 || !k) return _tl_array_new(2, NULL, s);
+  const char* ks = _tl_any_to_string(k);
+  void* a = _tl_record_get(st, "__a");
+  void* b = _tl_record_get(st, "__b");
+  if (strcmp(ks, "pure") == 0) return _tl_array_new(2, a, s);
+  if (strcmp(ks, "get") == 0) return _tl_array_new(2, s, s);
+  if (strcmp(ks, "set") == 0) return _tl_array_new(2, NULL, a);
+  if (strcmp(ks, "modify") == 0) {
+    void* args[1] = { s };
+    return _tl_array_new(2, NULL, invoke_closure_vec(a, 1, args));
+  }
+  if (strcmp(ks, "map") == 0) {
+    void* pair = State_run(a, s);
+    void* val = array_get_idx(pair, 0);
+    void* ns = array_get_idx(pair, 1);
+    void* args[1] = { val };
+    return _tl_array_new(2, invoke_closure_vec(b, 1, args), ns);
+  }
+  if (strcmp(ks, "flatMap") == 0) {
+    void* pair = State_run(a, s);
+    void* val = array_get_idx(pair, 0);
+    void* ns = array_get_idx(pair, 1);
+    void* args[1] = { val };
+    void* next_st = invoke_closure_vec(b, 1, args);
+    return State_run(next_st, ns);
+  }
+  return _tl_array_new(2, NULL, s);
+}
+void* State_evalState(void* st, void* s) { return array_get_idx(State_run(st, s), 0); }
+void* State_execState(void* st, void* s) { return array_get_idx(State_run(st, s), 1); }
+
+/* --- Task / IO --- */
+void* Task_pure(void* val) { return make_monad_node("Task", "pure", val, NULL); }
+void* Task_succeed(void* val) { return Task_pure(val); }
+void* Task_delay(void* fn) { return make_monad_node("Task", "delay", fn, NULL); }
+void* Task_map(void* t, void* fn) { return make_monad_node("Task", "map", t, fn); }
+void* Task_flatMap(void* t, void* fn) { return make_monad_node("Task", "flatMap", t, fn); }
+void* Task_run(void* t) {
+  if (!t || obj_kind_of(t) != TL_OBJ_RECORD) return t;
+  void* m = _tl_record_get(t, "__monad");
+  void* k = _tl_record_get(t, "__kind");
+  if (!m || strcmp(_tl_any_to_string(m), "Task") != 0 || !k) return t;
+  const char* ks = _tl_any_to_string(k);
+  void* a = _tl_record_get(t, "__a");
+  void* b = _tl_record_get(t, "__b");
+  if (strcmp(ks, "pure") == 0) return a;
+  if (strcmp(ks, "delay") == 0) return invoke_closure_vec(a, 0, NULL);
+  if (strcmp(ks, "map") == 0) {
+    void* v = Task_run(a);
+    void* args[1] = { v };
+    return invoke_closure_vec(b, 1, args);
+  }
+  if (strcmp(ks, "flatMap") == 0) {
+    void* v = Task_run(a);
+    void* args[1] = { v };
+    return Task_run(invoke_closure_vec(b, 1, args));
+  }
+  return t;
+}
+
+/* --- Setoid & Ord --- */
+void* Setoid_equals(void* a, void* b) { return _tl_box_bool(_tl_eq_any(a, b)); }
+void* Setoid_notEquals(void* a, void* b) { return _tl_box_bool(!_tl_eq_any(a, b)); }
+
+static int ord_cmp_raw(void* a, void* b) {
+  if (_tl_eq_any(a, b)) return 0;
+  if (!a) return -1;
+  if (!b) return 1;
+  TLObjKind ka = obj_kind_of(a);
+  TLObjKind kb = obj_kind_of(b);
+  if (ka == TL_OBJ_NONE && kb == TL_OBJ_NONE) {
+    int c = strcmp((const char*)a, (const char*)b);
+    return c < 0 ? -1 : (c > 0 ? 1 : 0);
+  }
+  double da = _tl_unbox_double(a);
+  double db = _tl_unbox_double(b);
+  if (da < db) return -1;
+  if (da > db) return 1;
+  return 0;
+}
+
+void* Ord_compare(void* a, void* b) {
+  int c = ord_cmp_raw(a, b);
+  if (c < 0) return _tl_adt_new_named(0, "Less", 0);
+  if (c > 0) return _tl_adt_new_named(2, "Greater", 0);
+  return _tl_adt_new_named(1, "Equal", 0);
+}
+void* Ord_min(void* a, void* b) { return ord_cmp_raw(a, b) < 0 ? a : b; }
+void* Ord_max(void* a, void* b) { return ord_cmp_raw(a, b) > 0 ? a : b; }
+void* Ord_clamp(void* val, void* lo, void* hi) {
+  if (ord_cmp_raw(val, lo) < 0) return lo;
+  if (ord_cmp_raw(val, hi) > 0) return hi;
+  return val;
+}
+void* Ord_between(void* val, void* lo, void* hi) {
+  return _tl_box_bool(ord_cmp_raw(val, lo) >= 0 && ord_cmp_raw(val, hi) <= 0);
+}
+void* Ord_isLess(void* a, void* b) { return _tl_box_bool(ord_cmp_raw(a, b) < 0); }
+void* Ord_isGreater(void* a, void* b) { return _tl_box_bool(ord_cmp_raw(a, b) > 0); }
+void* Ord_isEqual(void* a, void* b) { return _tl_box_bool(ord_cmp_raw(a, b) == 0); }
+
+/* --- Semigroup, Monoid & Group --- */
+void* Semigroup_combine(void* a, void* b) {
+  if (!a) return b;
+  if (!b) return a;
+  TLObjKind ka = obj_kind_of(a);
+  TLObjKind kb = obj_kind_of(b);
+  if (ka == TL_OBJ_DOUBLE && kb == TL_OBJ_DOUBLE) {
+    return _tl_box_double(((TLBoxDouble*)a)->value + ((TLBoxDouble*)b)->value);
+  }
+  if (ka == TL_OBJ_BOOL && kb == TL_OBJ_BOOL) {
+    return _tl_box_bool(((TLBoxBool*)a)->value && ((TLBoxBool*)b)->value);
+  }
+  if (ka == TL_OBJ_NONE && kb == TL_OBJ_NONE) {
+    return concat((const char*)a, (const char*)b);
+  }
+  if (ka == TL_OBJ_ARRAY && kb == TL_OBJ_ARRAY) {
+    return Array_concat(a, b);
+  }
+  if (ka == TL_OBJ_RECORD && kb == TL_OBJ_RECORD) {
+    if (_tl_record_get(a, "length") && _tl_record_get(b, "length")) {
+      return Array_concat(a, b);
+    }
+    void* combine_fn = _tl_record_get(a, "combine");
+    if (combine_fn && obj_kind_of(combine_fn) == TL_OBJ_CLOSURE) {
+      TLClosure* c = (TLClosure*)combine_fn;
+      if (c->is_method) {
+        void* args[2] = { a, b };
+        return invoke_closure_vec(combine_fn, 2, args);
+      }
+      void* args[1] = { b };
+      return invoke_closure_vec(combine_fn, 1, args);
+    }
+    void* merged = _tl_record_new();
+    _tl_record_copy(merged, a);
+    _tl_record_copy(merged, b);
+    return merged;
+  }
+  return _tl_add_any(a, b);
+}
+
+void* SemiGroup_combine(void* a, void* b) { return Semigroup_combine(a, b); }
+
+void* Semigroup_concatAll(void* arr, void* fallback) {
+  size_t n = (size_t)len(arr);
+  if (n == 0) return fallback;
+  void* acc = array_get_idx(arr, 0);
+  for (size_t i = 1; i < n; i++) {
+    acc = Semigroup_combine(acc, array_get_idx(arr, i));
+  }
+  return acc;
+}
+
+void* Monoid_concatAll(void* arr, void* empty_val) {
+  size_t n = (size_t)len(arr);
+  void* acc = empty_val;
+  for (size_t i = 0; i < n; i++) {
+    acc = Semigroup_combine(acc, array_get_idx(arr, i));
+  }
+  return acc;
+}
+
+void* Monoid_empty(void* kind) {
+  const char* ks = _tl_any_to_string(kind);
+  if (strcmp(ks, "Sum") == 0) return _tl_box_double(0.0);
+  if (strcmp(ks, "Product") == 0) return _tl_box_double(1.0);
+  if (strcmp(ks, "String") == 0) return tl_strdup_scoped("");
+  if (strcmp(ks, "Array") == 0) return _tl_array_new(0);
+  if (strcmp(ks, "All") == 0) return _tl_box_bool(true);
+  if (strcmp(ks, "Any") == 0) return _tl_box_bool(false);
+  return NULL;
+}
+
+void* Monoid_All_combine(void* a, void* b) { return _tl_box_bool(_tl_unbox_bool(a) && _tl_unbox_bool(b)); }
+void* Monoid_Any_combine(void* a, void* b) { return _tl_box_bool(_tl_unbox_bool(a) || _tl_unbox_bool(b)); }
+void* Monoid_Sum_combine(void* a, void* b) { return _tl_box_double(_tl_unbox_double(a) + _tl_unbox_double(b)); }
+void* Monoid_Product_combine(void* a, void* b) { return _tl_box_double(_tl_unbox_double(a) * _tl_unbox_double(b)); }
+void* Monoid_String_combine(void* a, void* b) { return concat(_tl_any_to_string(a), _tl_any_to_string(b)); }
+void* Monoid_Array_combine(void* a, void* b) { return Array_concat(a, b); }
+
+void* Group_invert(void* a) {
+  if (a && obj_kind_of(a) == TL_OBJ_RECORD) {
+    void* inv = _tl_record_get(a, "invert");
+    if (inv && obj_kind_of(inv) == TL_OBJ_CLOSURE) {
+      TLClosure* c = (TLClosure*)inv;
+      if (c->is_method) {
+        void* args[1] = { a };
+        return invoke_closure_vec(inv, 1, args);
+      }
+      return invoke_closure_vec(inv, 0, NULL);
+    }
+  }
+  return _tl_box_double(-_tl_unbox_double(a));
+}
+
+void* Group_subtract(void* a, void* b) {
+  if (a && b && obj_kind_of(a) == TL_OBJ_DOUBLE && obj_kind_of(b) == TL_OBJ_DOUBLE) {
+    return _tl_box_double(((TLBoxDouble*)a)->value - ((TLBoxDouble*)b)->value);
+  }
+  return Semigroup_combine(a, Group_invert(b));
+}
+
+/* --- Functor, Contravariant, Applicative, Validation, Bifunctor, Foldable --- */
+void* Functor_map(void* fa, void* fn) {
+  if (adt_is(fa, "Some")) return Option_map(fa, fn);
+  if (adt_is(fa, "None")) return fa;
+  if (adt_is(fa, "Ok")) return Result_map(fa, fn);
+  if (adt_is(fa, "Err") || adt_is(fa, "Left") || adt_is(fa, "Invalid")) return fa;
+  if (adt_is(fa, "Right")) return Either_map(fa, fn);
+  if (adt_is(fa, "Valid")) {
+    void* a[1] = { _tl_adt_field(fa, 0) };
+    return Validation_Valid(invoke_closure_vec(fn, 1, a));
+  }
+  if (fa && obj_kind_of(fa) == TL_OBJ_ARRAY) {
+    return Array_map(fa, fn);
+  }
+  if (fa && obj_kind_of(fa) == TL_OBJ_RECORD && _tl_record_get(fa, "length")) {
+    return Array_map(fa, fn);
+  }
+  return fa;
+}
+
+static void* contra_adapter(void* env, void* x) {
+  void* fa = _tl_env_get(env, 0);
+  void* fn = _tl_env_get(env, 1);
+  void* a1[1] = { x };
+  void* mapped = invoke_closure_vec(fn, 1, a1);
+  void* a2[1] = { mapped };
+  return invoke_closure_vec(fa, 1, a2);
+}
+
+void* Contravariant_contramap(void* fa, void* fn) {
+  if (fa && obj_kind_of(fa) == TL_OBJ_RECORD) {
+    void* cmap = _tl_record_get(fa, "cmap");
+    if (cmap && obj_kind_of(cmap) == TL_OBJ_CLOSURE) {
+      void* a[1] = { fn };
+      return invoke_closure_vec(cmap, 1, a);
+    }
+  }
+  void* env = _tl_env_alloc(2);
+  _tl_env_set(env, 0, fa);
+  _tl_env_set(env, 1, fn);
+  return _tl_make_closure((void*)contra_adapter, env);
+}
+
+void* Applicative_ap(void* ff, void* fa) {
+  if (adt_is(ff, "Some") && adt_is(fa, "Some")) {
+    void* a[1] = { _tl_adt_field(fa, 0) };
+    return Option_Some(invoke_closure_vec(_tl_adt_field(ff, 0), 1, a));
+  }
+  if (adt_is(ff, "None") || adt_is(fa, "None")) return Option_None();
+  if (adt_is(ff, "Ok") && adt_is(fa, "Ok")) {
+    void* a[1] = { _tl_adt_field(fa, 0) };
+    return Result_Ok(invoke_closure_vec(_tl_adt_field(ff, 0), 1, a));
+  }
+  if (adt_is(ff, "Err")) return ff;
+  if (adt_is(fa, "Err")) return fa;
+  if (adt_is(ff, "Valid") && adt_is(fa, "Valid")) {
+    void* a[1] = { _tl_adt_field(fa, 0) };
+    return Validation_Valid(invoke_closure_vec(_tl_adt_field(ff, 0), 1, a));
+  }
+  if (adt_is(ff, "Invalid") && adt_is(fa, "Invalid")) {
+    return Validation_Invalid(Array_concat(_tl_adt_field(ff, 0), _tl_adt_field(fa, 0)));
+  }
+  if (adt_is(ff, "Invalid")) return ff;
+  if (adt_is(fa, "Invalid")) return fa;
+  return fa;
+}
+
+void* Applicative_lift2(void* fn, void* fa, void* fb) {
+  if (adt_is(fa, "Some") && adt_is(fb, "Some")) {
+    void* a[2] = { _tl_adt_field(fa, 0), _tl_adt_field(fb, 0) };
+    return Option_Some(invoke_closure_vec(fn, 2, a));
+  }
+  if (adt_is(fa, "None") || adt_is(fb, "None")) return Option_None();
+  if (adt_is(fa, "Ok") && adt_is(fb, "Ok")) {
+    void* a[2] = { _tl_adt_field(fa, 0), _tl_adt_field(fb, 0) };
+    return Result_Ok(invoke_closure_vec(fn, 2, a));
+  }
+  if (adt_is(fa, "Err")) return fa;
+  if (adt_is(fb, "Err")) return fb;
+  if (adt_is(fa, "Valid") && adt_is(fb, "Valid")) {
+    void* a[2] = { _tl_adt_field(fa, 0), _tl_adt_field(fb, 0) };
+    return Validation_Valid(invoke_closure_vec(fn, 2, a));
+  }
+  if (adt_is(fa, "Invalid") && adt_is(fb, "Invalid")) {
+    return Validation_Invalid(Array_concat(_tl_adt_field(fa, 0), _tl_adt_field(fb, 0)));
+  }
+  if (adt_is(fa, "Invalid")) return fa;
+  if (adt_is(fb, "Invalid")) return fb;
+  return fa;
+}
+
+void* Validation_Valid(void* val) { return _tl_adt_new_named(0, "Valid", 1, val); }
+void* Validation_Invalid(void* err) {
+  if (err && (obj_kind_of(err) == TL_OBJ_ARRAY || obj_kind_of(err) == TL_OBJ_NUM_ARRAY)) {
+    return _tl_adt_new_named(1, "Invalid", 1, err);
+  }
+  return _tl_adt_new_named(1, "Invalid", 1, _tl_array_new(1, err));
+}
+void* Validation_isValid(void* v) { return _tl_box_bool(adt_is(v, "Valid")); }
+void* Validation_isInvalid(void* v) { return _tl_box_bool(!v || adt_is(v, "Invalid")); }
+void* Validation_accumulate(void* v1, void* v2, void* fn) {
+  if (adt_is(v1, "Valid") && adt_is(v2, "Valid")) {
+    void* a[2] = { _tl_adt_field(v1, 0), _tl_adt_field(v2, 0) };
+    return Validation_Valid(invoke_closure_vec(fn, 2, a));
+  }
+  void* e1 = adt_is(v1, "Invalid") ? _tl_adt_field(v1, 0) : _tl_array_new(0);
+  void* e2 = adt_is(v2, "Invalid") ? _tl_adt_field(v2, 0) : _tl_array_new(0);
+  return Validation_Invalid(Array_concat(e1, e2));
+}
+void* Validation_getOrElse(void* v, void* fallback) {
+  return adt_is(v, "Valid") ? _tl_adt_field(v, 0) : fallback;
+}
+
+void* Bifunctor_bimap(void* fab, void* f, void* g) {
+  if (adt_is(fab, "Ok")) {
+    void* a[1] = { _tl_adt_field(fab, 0) };
+    return Result_Ok(invoke_closure_vec(g, 1, a));
+  }
+  if (adt_is(fab, "Err")) {
+    void* a[1] = { _tl_adt_field(fab, 0) };
+    return Result_Err(invoke_closure_vec(f, 1, a));
+  }
+  if (adt_is(fab, "Right")) {
+    void* a[1] = { _tl_adt_field(fab, 0) };
+    return Either_Right(invoke_closure_vec(g, 1, a));
+  }
+  if (adt_is(fab, "Left")) {
+    void* a[1] = { _tl_adt_field(fab, 0) };
+    return Either_Left(invoke_closure_vec(f, 1, a));
+  }
+  return fab;
+}
+
+void* Foldable_foldLeft(void* fa, void* init, void* fn) {
+  if (fa && (obj_kind_of(fa) == TL_OBJ_ARRAY || obj_kind_of(fa) == TL_OBJ_NUM_ARRAY)) {
+    size_t n = array_len_u(fa);
+    void* acc = init;
+    for (size_t i = 0; i < n; i++) {
+      void* a[2] = { acc, array_get_idx(fa, i) };
+      acc = invoke_closure_vec(fn, 2, a);
+    }
+    return acc;
+  }
+  if (adt_is(fa, "Some") || adt_is(fa, "Ok")) {
+    void* a[2] = { init, _tl_adt_field(fa, 0) };
+    return invoke_closure_vec(fn, 2, a);
+  }
+  return init;
+}
+
+/* ============================================================================
+ * 9. Node HTTP Server Simulation Helpers
+ * ============================================================================ */
+
+void* Node_createApp(void) {
+  void* app = _tl_record_new();
+  _tl_record_set(app, "name", (void*)"TypeLangExpressServer");
+  _tl_record_set(app, "_routes", _tl_array_new(0));
+  _tl_record_set(app, "_middlewares", _tl_array_new(0));
+  return app;
+}
+
+void* Node_get(void* app, void* path, void* handler) {
+  if (app && obj_kind_of(app) == TL_OBJ_RECORD) {
+    void* routes = _tl_record_get(app, "_routes");
+    if (routes) {
+      void* r = _tl_record_new();
+      _tl_record_set(r, "method", (void*)"GET");
+      _tl_record_set(r, "path", path);
+      _tl_record_set(r, "handler", handler);
+      _tl_record_set(app, "_routes", Array_push(routes, r));
+    }
+  }
+  return NULL;
+}
+
+void* Node_post(void* app, void* path, void* handler) {
+  if (app && obj_kind_of(app) == TL_OBJ_RECORD) {
+    void* routes = _tl_record_get(app, "_routes");
+    if (routes) {
+      void* r = _tl_record_new();
+      _tl_record_set(r, "method", (void*)"POST");
+      _tl_record_set(r, "path", path);
+      _tl_record_set(r, "handler", handler);
+      _tl_record_set(app, "_routes", Array_push(routes, r));
+    }
+  }
+  return NULL;
+}
+
+void* Node_use(void* app, void* mw) {
+  if (app && obj_kind_of(app) == TL_OBJ_RECORD) {
+    void* mws = _tl_record_get(app, "_middlewares");
+    if (mws) {
+      _tl_record_set(app, "_middlewares", Array_push(mws, mw));
+    }
+  }
+  return NULL;
+}
+
+void* Node_listen(void* app, void* port, void* cb) {
+  (void)app;
+  int64_t p = (int64_t)_tl_unbox_double(port);
+  fprintf(stdout, "[Express Engine] Server listening on port %lld\n", (long long)p);
+  fflush(stdout);
+  if (cb && obj_kind_of(cb) == TL_OBJ_CLOSURE) {
+    invoke_closure_vec(cb, 0, NULL);
+  }
+  void* res = _tl_record_new();
+  _tl_record_set(res, "port", _tl_box_double((double)p));
+  return res;
+}
+
+void* Node_send(void* res, void* body) {
+  (void)res;
+  fprintf(stdout, "[HTTP Response] %s\n", _tl_any_to_string(body));
+  fflush(stdout);
+  return NULL;
+}
+
+void* Node_json(void* res, void* data) {
+  (void)res;
+  fprintf(stdout, "[HTTP JSON Response] %s\n", _tl_any_to_string(data));
+  fflush(stdout);
+  return NULL;
+}
+
+void* Node_status(void* res, void* code) {
+  if (res) return res;
+  void* r = _tl_record_new();
+  _tl_record_set(r, "statusCode", code);
+  return r;
+}
+
+void* Node_now(void) {
+  return _tl_box_double(time_now());
+}
+
+/* ============================================================================
+ * ABI-safe member dispatch & Self-hosting OS / FS / IO / String primitives
+ * ============================================================================ */
+
+void* _tl_call_member_argv(void* obj, const char* name, int32_t argc, void** argv) {
+  return call_member_vec(obj, name, argc, argv);
+}
+
+void* _tl_call_member(void* obj, const char* name, int32_t argc, ...) {
+  void* argv[8];
+  va_list ap;
+  va_start(ap, argc);
+  int32_t n = argc < 0 ? 0 : (argc > 7 ? 7 : argc);
+  for (int32_t i = 0; i < n; i++) {
+    argv[i] = va_arg(ap, void*);
+  }
+  va_end(ap);
+  return call_member_vec(obj, name, n, argv);
+}
+
+static int g_tl_argc = 0;
+static char** g_tl_argv = NULL;
+
+void tl_set_args(int argc, char** argv) {
+  g_tl_argc = argc;
+  g_tl_argv = argv;
+}
+
+double String_charCodeAt(const char* s, double idx) {
+  if (!s) return -1.0;
+  int64_t i = (int64_t)idx;
+  size_t len_s = strlen(s);
+  if (i < 0 || (size_t)i >= len_s) return -1.0;
+  return (double)((unsigned char)s[i]);
+}
+
+char* String_fromCharCode(double code) {
+  char* out = (char*)tl_alloc_zero(2u, NULL);
+  int c = (int)code;
+  out[0] = (char)(c & 0xff);
+  out[1] = '\0';
+  return out;
+}
+
+void* OS_args(void) {
+  if (!g_tl_argv || g_tl_argc <= 1) {
+    return array_alloc(0);
+  }
+  int start = 1;
+  int count = g_tl_argc - start;
+  TLArray* arr = array_alloc((size_t)count);
+  for (int i = 0; i < count; i++) {
+    arr->data[i] = g_tl_argv[start + i];
+  }
+  return arr;
+}
+
+double OS_argCount(void) {
+  return (g_tl_argv && g_tl_argc > 1) ? (double)(g_tl_argc - 1) : 0.0;
+}
+
+void OS_exit(double code) {
+  exit((int)code);
+}
+
+char* FS_readFile(const char* path) {
+  if (!path) return tl_strdup_scoped("");
+  FILE* fp = fopen(path, "rb");
+  if (!fp) return tl_strdup_scoped("");
+  if (fseek(fp, 0, SEEK_END) != 0) {
+    fclose(fp);
+    return tl_strdup_scoped("");
+  }
+  long sz = ftell(fp);
+  if (sz < 0) {
+    fclose(fp);
+    return tl_strdup_scoped("");
+  }
+  if (fseek(fp, 0, SEEK_SET) != 0) {
+    fclose(fp);
+    return tl_strdup_scoped("");
+  }
+  char* buf = (char*)tl_alloc_zero((size_t)sz + 1u, NULL);
+  size_t rd = fread(buf, 1, (size_t)sz, fp);
+  buf[rd] = '\0';
+  fclose(fp);
+  return buf;
+}
+
+void FS_writeFile(const char* path, const char* content) {
+  if (!path) return;
+  FILE* fp = fopen(path, "wb");
+  if (!fp) return;
+  if (content) {
+    size_t n = strlen(content);
+    (void)fwrite(content, 1, n, fp);
+  }
+  fclose(fp);
+}
+
+void IO_eprintln(const char* msg) {
+  fprintf(stderr, "%s\n", msg ? msg : "");
+  fflush(stderr);
+}
+
+void _tl_panic(const char* msg, int32_t code) {
+  fprintf(stderr, "panic: %s\n", msg ? msg : "runtime error");
+  fflush(stderr);
+  exit(code != 0 ? code : 1);
+}
+
+void _tl_print_str(const char* s) {
+  fputs(s ? s : "", stdout);
+  fflush(stdout);
+}
+
+void _tl_println_str(const char* s) {
+  fputs(s ? s : "", stdout);
+  fputc('\n', stdout);
+  fflush(stdout);
+}
+
+void _tl_print_num(double n) {
+  fprintf(stdout, "%g", n);
+  fflush(stdout);
+}
+
+void _tl_println_num(double n) {
+  fprintf(stdout, "%g\n", n);
+  fflush(stdout);
+}
+
+void _tl_print_bool(bool b) {
+  fputs(b ? "true" : "false", stdout);
+  fflush(stdout);
+}
+
+void _tl_println_bool(bool b) {
+  fputs(b ? "true\n" : "false\n", stdout);
+  fflush(stdout);
+}
+
+/* ============================================================================
+ * 10. Extended Stdlib: Array, String, Map, Set, JSON, FS & OS
+ * ============================================================================ */
+
+/* --- Extended Array --- */
+void* Array_reverse(void* arr) {
+  if (!arr) return array_alloc(0);
+  TLObjKind ok = obj_kind_of(arr);
+  size_t n = array_len_u(arr);
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* src = (TLNumArray*)arr;
+    TLNumArray* out = num_array_alloc(n);
+    for (size_t i = 0; i < n; i++) {
+      out->data[i] = src->data[n - 1u - i];
+    }
+    return out;
+  }
+  TLArray* out = array_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    out->data[i] = array_get_idx(arr, n - 1u - i);
+  }
+  return out;
+}
+
+double Array_indexOf(void* arr, void* val) {
+  if (!arr) return -1.0;
+  size_t n = array_len_u(arr);
+  for (size_t i = 0; i < n; i++) {
+    if (_tl_eq_any(array_get_idx(arr, i), val)) return (double)i;
+  }
+  return -1.0;
+}
+
+bool Array_includes(void* arr, void* val) {
+  return Array_indexOf(arr, val) >= 0.0;
+}
+
+void* Array_find(void* arr, void* pred) {
+  if (!arr || !pred) return NULL;
+  size_t n = array_len_u(arr);
+  for (size_t i = 0; i < n; i++) {
+    void* el = array_get_idx(arr, i);
+    void* argv[1] = { el };
+    if (_tl_unbox_bool(invoke_closure_vec(pred, 1, argv))) return el;
+  }
+  return NULL;
+}
+
+bool Array_some(void* arr, void* pred) {
+  if (!arr || !pred) return false;
+  size_t n = array_len_u(arr);
+  for (size_t i = 0; i < n; i++) {
+    void* argv[1] = { array_get_idx(arr, i) };
+    if (_tl_unbox_bool(invoke_closure_vec(pred, 1, argv))) return true;
+  }
+  return false;
+}
+
+bool Array_every(void* arr, void* pred) {
+  if (!arr || !pred) return true;
+  size_t n = array_len_u(arr);
+  for (size_t i = 0; i < n; i++) {
+    void* argv[1] = { array_get_idx(arr, i) };
+    if (!_tl_unbox_bool(invoke_closure_vec(pred, 1, argv))) return false;
+  }
+  return true;
+}
+
+void* Array_flatMap(void* arr, void* fn) {
+  return flatMap(arr, fn);
+}
+
+static int cmp_double_asc(const void* pa, const void* pb) {
+  double a = *(const double*)pa;
+  double b = *(const double*)pb;
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+static int cmp_val_asc(const void* pa, const void* pb) {
+  void* a = *(void* const*)pa;
+  void* b = *(void* const*)pb;
+  if (!a && !b) return 0;
+  if (!a) return -1;
+  if (!b) return 1;
+  TLObjKind ka = obj_kind_of(a);
+  TLObjKind kb = obj_kind_of(b);
+  if (ka == TL_OBJ_DOUBLE && kb == TL_OBJ_DOUBLE) {
+    double da = ((TLBoxDouble*)a)->value;
+    double db = ((TLBoxDouble*)b)->value;
+    return da < db ? -1 : (da > db ? 1 : 0);
+  }
+  return strcmp(_tl_any_to_string(a), _tl_any_to_string(b));
+}
+
+void* Array_sort(void* arr) {
+  if (!arr) return array_alloc(0);
+  TLObjKind ok = obj_kind_of(arr);
+  size_t n = array_len_u(arr);
+  if (ok == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* src = (TLNumArray*)arr;
+    TLNumArray* out = num_array_alloc(n);
+    if (n > 0u) {
+      memcpy(out->data, src->data, n * sizeof(double));
+      qsort(out->data, n, sizeof(double), cmp_double_asc);
+    }
+    return out;
+  }
+  TLArray* out = array_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    out->data[i] = array_get_idx(arr, i);
+  }
+  if (n > 1u) {
+    qsort(out->data, n, sizeof(void*), cmp_val_asc);
+  }
+  return out;
+}
+
+void* Array_range(double start, double end) {
+  int64_t s = (int64_t)start;
+  int64_t e = (int64_t)end;
+  if (e <= s) return num_array_alloc(0);
+  size_t n = (size_t)(e - s);
+  TLNumArray* out = num_array_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    out->data[i] = (double)(s + (int64_t)i);
+  }
+  return out;
+}
+
+/* --- Extended String --- */
+char* String_repeat(const char* s, double count) {
+  if (!s) return tl_strdup_scoped("");
+  int64_t n = (int64_t)count;
+  if (n <= 0) return tl_strdup_scoped("");
+  size_t slen = strlen(s);
+  if (slen == 0u) return tl_strdup_scoped("");
+  size_t total = slen * (size_t)n;
+  char* out = (char*)tl_alloc_zero(total + 1u, NULL);
+  for (int64_t i = 0; i < n; i++) {
+    memcpy(out + ((size_t)i * slen), s, slen);
+  }
+  out[total] = '\0';
+  return out;
+}
+
+char* String_padStart(const char* s, double target_len, const char* pad) {
+  if (!s) s = "";
+  if (!pad || pad[0] == '\0') pad = " ";
+  size_t slen = strlen(s);
+  int64_t tgt = (int64_t)target_len;
+  if (tgt <= (int64_t)slen) return tl_strdup_scoped(s);
+  size_t need = (size_t)(tgt - (int64_t)slen);
+  size_t plen = strlen(pad);
+  char* out = (char*)tl_alloc_zero((size_t)tgt + 1u, NULL);
+  for (size_t i = 0; i < need; i++) {
+    out[i] = pad[i % plen];
+  }
+  memcpy(out + need, s, slen);
+  out[tgt] = '\0';
+  return out;
+}
+
+char* String_padEnd(const char* s, double target_len, const char* pad) {
+  if (!s) s = "";
+  if (!pad || pad[0] == '\0') pad = " ";
+  size_t slen = strlen(s);
+  int64_t tgt = (int64_t)target_len;
+  if (tgt <= (int64_t)slen) return tl_strdup_scoped(s);
+  size_t need = (size_t)(tgt - (int64_t)slen);
+  size_t plen = strlen(pad);
+  char* out = (char*)tl_alloc_zero((size_t)tgt + 1u, NULL);
+  memcpy(out, s, slen);
+  for (size_t i = 0; i < need; i++) {
+    out[slen + i] = pad[i % plen];
+  }
+  out[tgt] = '\0';
+  return out;
+}
+
+double String_lastIndexOf(const char* s, const char* needle) {
+  if (!s || !needle) return -1.0;
+  size_t slen = strlen(s);
+  size_t nlen = strlen(needle);
+  if (nlen == 0u) return (double)slen;
+  if (nlen > slen) return -1.0;
+  for (size_t i = slen - nlen + 1u; i > 0u; i--) {
+    size_t idx = i - 1u;
+    if (memcmp(s + idx, needle, nlen) == 0) return (double)idx;
+  }
+  return -1.0;
+}
+
+char* String_replaceAll(const char* s, const char* search, const char* replacement) {
+  if (!s) return tl_strdup_scoped("");
+  if (!search) search = "";
+  if (!replacement) replacement = "";
+  size_t qlen = strlen(search);
+  size_t rlen = strlen(replacement);
+  if (qlen == 0u) {
+    size_t slen = strlen(s);
+    size_t cap = slen + (slen + 1u) * rlen + 1u;
+    char* out = (char*)tl_alloc_zero(cap, NULL);
+    size_t pos = 0u;
+    for (size_t i = 0; i < slen; i++) {
+      if (rlen > 0u) { memcpy(out + pos, replacement, rlen); pos += rlen; }
+      out[pos++] = s[i];
+    }
+    if (rlen > 0u) { memcpy(out + pos, replacement, rlen); pos += rlen; }
+    out[pos] = '\0';
+    return out;
+  }
+  size_t count = 0u;
+  const char* p = s;
+  while ((p = strstr(p, search)) != NULL) {
+    count++;
+    p += qlen;
+  }
+  if (count == 0u) return tl_strdup_scoped(s);
+  size_t slen = strlen(s);
+  size_t out_len = slen + count * rlen - count * qlen;
+  char* out = (char*)tl_alloc_zero(out_len + 1u, NULL);
+  const char* cur = s;
+  size_t pos = 0u;
+  for (;;) {
+    const char* hit = strstr(cur, search);
+    if (!hit) {
+      size_t tail = strlen(cur);
+      if (tail > 0u) { memcpy(out + pos, cur, tail); pos += tail; }
+      break;
+    }
+    size_t seg = (size_t)(hit - cur);
+    if (seg > 0u) { memcpy(out + pos, cur, seg); pos += seg; }
+    if (rlen > 0u) { memcpy(out + pos, replacement, rlen); pos += rlen; }
+    cur = hit + qlen;
+  }
+  out[pos] = '\0';
+  return out;
+}
+
+bool String_isEmpty(const char* s) {
+  return !s || s[0] == '\0';
+}
+
+/* --- String-keyed Hash Map (deterministic insertion order) --- */
+typedef struct {
+  char* key;
+  void* val;
+  uint8_t alive;
+} TLMapEntry;
+
+typedef struct {
+  TLMapEntry* entries;
+  size_t entry_len;
+  size_t entry_cap;
+  size_t live_count;
+  int32_t* buckets; /* -1 empty, -2 tombstone, >=0 index into entries */
+  size_t bucket_cap;
+} TLMap;
+
+static uint64_t tl_fnv1a_str(const char* s) {
+  uint64_t h = 14695981039346656037ULL;
+  if (!s) return h;
+  while (*s) {
+    h ^= (unsigned char)*s++;
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+static void tl_map_rehash(TLMap* m, size_t new_cap) {
+  int32_t* nb = (int32_t*)malloc(new_cap * sizeof(int32_t));
+  if (!nb) abort();
+  for (size_t i = 0; i < new_cap; i++) nb[i] = -1;
+  size_t mask = new_cap - 1u;
+  for (size_t i = 0; i < m->entry_len; i++) {
+    if (!m->entries[i].alive) continue;
+    size_t slot = (size_t)(tl_fnv1a_str(m->entries[i].key) & mask);
+    while (nb[slot] != -1) slot = (slot + 1u) & mask;
+    nb[slot] = (int32_t)i;
+  }
+  free(m->buckets);
+  m->buckets = nb;
+  m->bucket_cap = new_cap;
+}
+
+void* Map_new(void) {
+  TLMap* m = (TLMap*)calloc(1u, sizeof(TLMap));
+  if (!m) abort();
+  m->bucket_cap = 16u;
+  m->buckets = (int32_t*)malloc(m->bucket_cap * sizeof(int32_t));
+  if (!m->buckets) abort();
+  for (size_t i = 0; i < m->bucket_cap; i++) m->buckets[i] = -1;
+  m->entry_cap = 8u;
+  m->entries = (TLMapEntry*)calloc(m->entry_cap, sizeof(TLMapEntry));
+  if (!m->entries) abort();
+  obj_register(m, TL_OBJ_MAP, false);
+  return m;
+}
+
+static int32_t tl_map_find_entry(const TLMap* m, const char* key, size_t* out_bucket) {
+  size_t mask = m->bucket_cap - 1u;
+  size_t slot = (size_t)(tl_fnv1a_str(key) & mask);
+  size_t first_tomb = (size_t)-1;
+  for (;;) {
+    int32_t idx = m->buckets[slot];
+    if (idx == -1) {
+      if (out_bucket) *out_bucket = (first_tomb != (size_t)-1) ? first_tomb : slot;
+      return -1;
+    }
+    if (idx == -2) {
+      if (first_tomb == (size_t)-1) first_tomb = slot;
+    } else if (m->entries[idx].alive && strcmp(m->entries[idx].key, key) == 0) {
+      if (out_bucket) *out_bucket = slot;
+      return idx;
+    }
+    slot = (slot + 1u) & mask;
+  }
+}
+
+void* Map_set(void* map, const char* key, void* val) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return map;
+  if (!key) key = "";
+  TLMap* m = (TLMap*)map;
+  if ((m->entry_len + 1u) * 10u >= m->bucket_cap * 7u) {
+    tl_map_rehash(m, m->bucket_cap * 2u);
+  }
+  size_t bucket = 0u;
+  int32_t idx = tl_map_find_entry(m, key, &bucket);
+  if (idx >= 0) {
+    m->entries[idx].val = val;
+    return map;
+  }
+  if (m->entry_len >= m->entry_cap) {
+    size_t ncap = m->entry_cap * 2u;
+    TLMapEntry* ne = (TLMapEntry*)realloc(m->entries, ncap * sizeof(TLMapEntry));
+    if (!ne) abort();
+    m->entries = ne;
+    m->entry_cap = ncap;
+  }
+  int32_t new_idx = (int32_t)m->entry_len++;
+  m->entries[new_idx].key = strdup(key);
+  m->entries[new_idx].val = val;
+  m->entries[new_idx].alive = 1u;
+  m->buckets[bucket] = new_idx;
+  m->live_count++;
+  return map;
+}
+
+void* Map_get(void* map, const char* key) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return NULL;
+  if (!key) key = "";
+  TLMap* m = (TLMap*)map;
+  int32_t idx = tl_map_find_entry(m, key, NULL);
+  return idx >= 0 ? m->entries[idx].val : NULL;
+}
+
+bool Map_has(void* map, const char* key) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return false;
+  if (!key) key = "";
+  return tl_map_find_entry((const TLMap*)map, key, NULL) >= 0;
+}
+
+bool Map_delete(void* map, const char* key) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return false;
+  if (!key) key = "";
+  TLMap* m = (TLMap*)map;
+  size_t bucket = 0u;
+  int32_t idx = tl_map_find_entry(m, key, &bucket);
+  if (idx < 0) return false;
+  m->entries[idx].alive = 0u;
+  m->entries[idx].val = NULL;
+  m->buckets[bucket] = -2;
+  m->live_count--;
+  return true;
+}
+
+void* Map_keys(void* map) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return array_alloc(0);
+  TLMap* m = (TLMap*)map;
+  TLArray* out = array_alloc(m->live_count);
+  size_t pos = 0u;
+  for (size_t i = 0; i < m->entry_len; i++) {
+    if (m->entries[i].alive) out->data[pos++] = tl_strdup_scoped(m->entries[i].key);
+  }
+  out->len = (int32_t)pos;
+  return out;
+}
+
+void* Map_values(void* map) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return array_alloc(0);
+  TLMap* m = (TLMap*)map;
+  TLArray* out = array_alloc(m->live_count);
+  size_t pos = 0u;
+  for (size_t i = 0; i < m->entry_len; i++) {
+    if (m->entries[i].alive) out->data[pos++] = m->entries[i].val;
+  }
+  out->len = (int32_t)pos;
+  return out;
+}
+
+void* Map_entries(void* map) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return array_alloc(0);
+  TLMap* m = (TLMap*)map;
+  TLArray* out = array_alloc(m->live_count);
+  size_t pos = 0u;
+  for (size_t i = 0; i < m->entry_len; i++) {
+    if (!m->entries[i].alive) continue;
+    TLArray* pair = array_alloc(2u);
+    pair->data[0] = tl_strdup_scoped(m->entries[i].key);
+    pair->data[1] = m->entries[i].val;
+    out->data[pos++] = pair;
+  }
+  out->len = (int32_t)pos;
+  return out;
+}
+
+double Map_size(void* map) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return 0.0;
+  return (double)((const TLMap*)map)->live_count;
+}
+
+void Map_clear(void* map) {
+  if (!map || obj_kind_of(map) != TL_OBJ_MAP) return;
+  TLMap* m = (TLMap*)map;
+  for (size_t i = 0; i < m->entry_len; i++) {
+    if (m->entries[i].key) free(m->entries[i].key);
+    m->entries[i].key = NULL;
+    m->entries[i].val = NULL;
+    m->entries[i].alive = 0u;
+  }
+  m->entry_len = 0u;
+  m->live_count = 0u;
+  for (size_t i = 0; i < m->bucket_cap; i++) m->buckets[i] = -1;
+}
+
+/* --- Set (backed by TLMap for identical O(1) insertion-order semantics) --- */
+static char* tl_set_key_for(void* val) {
+  if (!val) return tl_strdup_scoped("n:");
+  TLObjKind k = obj_kind_of(val);
+  if (k == TL_OBJ_DOUBLE) return concat("d:", to_string(((TLBoxDouble*)val)->value));
+  if (k == TL_OBJ_BOOL) return ((TLBoxBool*)val)->value ? tl_strdup_scoped("b:1") : tl_strdup_scoped("b:0");
+  if (k == TL_OBJ_NONE) return concat("s:", (const char*)val);
+  return concat("o:", _tl_any_to_string(val));
+}
+
+typedef struct {
+  TLMap* inner;
+} TLSet;
+
+void* Set_new(void) {
+  TLSet* s = (TLSet*)malloc(sizeof(TLSet));
+  if (!s) abort();
+  s->inner = (TLMap*)Map_new();
+  obj_register(s, TL_OBJ_SET, false);
+  return s;
+}
+
+void* Set_add(void* set, void* val) {
+  if (!set || obj_kind_of(set) != TL_OBJ_SET) return set;
+  TLSet* s = (TLSet*)set;
+  Map_set(s->inner, tl_set_key_for(val), val);
+  return set;
+}
+
+bool Set_has(void* set, void* val) {
+  if (!set || obj_kind_of(set) != TL_OBJ_SET) return false;
+  return Map_has(((TLSet*)set)->inner, tl_set_key_for(val));
+}
+
+bool Set_delete(void* set, void* val) {
+  if (!set || obj_kind_of(set) != TL_OBJ_SET) return false;
+  return Map_delete(((TLSet*)set)->inner, tl_set_key_for(val));
+}
+
+void* Set_values(void* set) {
+  if (!set || obj_kind_of(set) != TL_OBJ_SET) return array_alloc(0);
+  return Map_values(((TLSet*)set)->inner);
+}
+
+double Set_size(void* set) {
+  if (!set || obj_kind_of(set) != TL_OBJ_SET) return 0.0;
+  return Map_size(((TLSet*)set)->inner);
+}
+
+void Set_clear(void* set) {
+  if (!set || obj_kind_of(set) != TL_OBJ_SET) return;
+  Map_clear(((TLSet*)set)->inner);
+}
+
+/* --- JSON parser & serializer --- */
+typedef struct {
+  char* buf;
+  size_t len;
+  size_t cap;
+} TLStrBuf;
+
+static void sb_reserve(TLStrBuf* sb, size_t extra) {
+  if (sb->len + extra + 1u <= sb->cap) return;
+  size_t ncap = sb->cap ? sb->cap * 2u : 64u;
+  while (ncap < sb->len + extra + 1u) ncap *= 2u;
+  char* nb = (char*)realloc(sb->buf, ncap);
+  if (!nb) abort();
+  sb->buf = nb;
+  sb->cap = ncap;
+}
+
+static void sb_push_char(TLStrBuf* sb, char c) {
+  sb_reserve(sb, 1u);
+  sb->buf[sb->len++] = c;
+  sb->buf[sb->len] = '\0';
+}
+
+static void sb_push_str(TLStrBuf* sb, const char* s) {
+  if (!s) return;
+  size_t n = strlen(s);
+  sb_reserve(sb, n);
+  memcpy(sb->buf + sb->len, s, n);
+  sb->len += n;
+  sb->buf[sb->len] = '\0';
+}
+
+static void json_write_escaped_str(TLStrBuf* sb, const char* s) {
+  sb_push_char(sb, '"');
+  if (s) {
+    while (*s) {
+      unsigned char c = (unsigned char)*s++;
+      if (c == '"') sb_push_str(sb, "\\\"");
+      else if (c == '\\') sb_push_str(sb, "\\\\");
+      else if (c == '\b') sb_push_str(sb, "\\b");
+      else if (c == '\f') sb_push_str(sb, "\\f");
+      else if (c == '\n') sb_push_str(sb, "\\n");
+      else if (c == '\r') sb_push_str(sb, "\\r");
+      else if (c == '\t') sb_push_str(sb, "\\t");
+      else if (c < 0x20u) {
+        char esc[8];
+        snprintf(esc, sizeof(esc), "\\u%04x", (unsigned int)c);
+        sb_push_str(sb, esc);
+      } else {
+        sb_push_char(sb, (char)c);
+      }
+    }
+  }
+  sb_push_char(sb, '"');
+}
+
+static void json_write_val(TLStrBuf* sb, void* val) {
+  if (!val) { sb_push_str(sb, "null"); return; }
+  TLObjKind k = obj_kind_of(val);
+  if (k == TL_OBJ_DOUBLE) {
+    double d = ((TLBoxDouble*)val)->value;
+    if (isnan(d) || isinf(d)) sb_push_str(sb, "null");
+    else sb_push_str(sb, to_string(d));
+    return;
+  }
+  if (k == TL_OBJ_BOOL) {
+    sb_push_str(sb, ((TLBoxBool*)val)->value ? "true" : "false");
+    return;
+  }
+  if (k == TL_OBJ_CELL) {
+    json_write_val(sb, ((TLCell*)val)->val);
+    return;
+  }
+  if (k == TL_OBJ_NONE) {
+    json_write_escaped_str(sb, (const char*)val);
+    return;
+  }
+  if (k == TL_OBJ_ARRAY) {
+    TLArray* a = (TLArray*)val;
+    sb_push_char(sb, '[');
+    for (int32_t i = 0; i < a->len; i++) {
+      if (i > 0) sb_push_char(sb, ',');
+      json_write_val(sb, a->data ? a->data[i] : NULL);
+    }
+    sb_push_char(sb, ']');
+    return;
+  }
+  if (k == TL_OBJ_NUM_ARRAY) {
+    TLNumArray* a = (TLNumArray*)val;
+    sb_push_char(sb, '[');
+    for (int32_t i = 0; i < a->len; i++) {
+      if (i > 0) sb_push_char(sb, ',');
+      double d = a->data ? a->data[i] : 0.0;
+      if (isnan(d) || isinf(d)) sb_push_str(sb, "null");
+      else sb_push_str(sb, to_string(d));
+    }
+    sb_push_char(sb, ']');
+    return;
+  }
+  if (k == TL_OBJ_RECORD) {
+    TLRecord* r = (TLRecord*)val;
+    sb_push_char(sb, '{');
+    for (size_t i = 0; i < r->len; i++) {
+      if (i > 0) sb_push_char(sb, ',');
+      json_write_escaped_str(sb, r->entries[i].key);
+      sb_push_char(sb, ':');
+      json_write_val(sb, r->entries[i].val);
+    }
+    sb_push_char(sb, '}');
+    return;
+  }
+  if (k == TL_OBJ_MAP) {
+    TLMap* m = (TLMap*)val;
+    sb_push_char(sb, '{');
+    bool first = true;
+    for (size_t i = 0; i < m->entry_len; i++) {
+      if (!m->entries[i].alive) continue;
+      if (!first) sb_push_char(sb, ',');
+      first = false;
+      json_write_escaped_str(sb, m->entries[i].key);
+      sb_push_char(sb, ':');
+      json_write_val(sb, m->entries[i].val);
+    }
+    sb_push_char(sb, '}');
+    return;
+  }
+  if (k == TL_OBJ_SET) {
+    json_write_val(sb, Set_values(val));
+    return;
+  }
+  if (k == TL_OBJ_ADT) {
+    TLAdt* adt = (TLAdt*)val;
+    sb_push_str(sb, "{\"tag\":");
+    json_write_escaped_str(sb, adt->ctor_name ? adt->ctor_name : "");
+    sb_push_str(sb, ",\"args\":[");
+    for (int32_t i = 0; i < adt->arity; i++) {
+      if (i > 0) sb_push_char(sb, ',');
+      json_write_val(sb, adt->fields[i]);
+    }
+    sb_push_str(sb, "]}");
+    return;
+  }
+  sb_push_str(sb, "null");
+}
+
+char* JSON_stringify(void* val) {
+  TLStrBuf sb = { NULL, 0u, 0u };
+  json_write_val(&sb, val);
+  char* out = sb.buf ? tl_strdup_scoped(sb.buf) : tl_strdup_scoped("null");
+  free(sb.buf);
+  return out;
+}
+
+typedef struct {
+  const char* s;
+  size_t pos;
+  size_t len;
+  bool ok;
+} TLJsonParser;
+
+static void jp_skip_ws(TLJsonParser* p) {
+  while (p->pos < p->len) {
+    char c = p->s[p->pos];
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') p->pos++;
+    else break;
+  }
+}
+
+static char* jp_parse_string(TLJsonParser* p) {
+  jp_skip_ws(p);
+  if (p->pos >= p->len || p->s[p->pos] != '"') { p->ok = false; return tl_strdup_scoped(""); }
+  p->pos++;
+  TLStrBuf sb = { NULL, 0u, 0u };
+  while (p->pos < p->len) {
+    char c = p->s[p->pos++];
+    if (c == '"') {
+      char* res = sb.buf ? tl_strdup_scoped(sb.buf) : tl_strdup_scoped("");
+      free(sb.buf);
+      return res;
+    }
+    if (c == '\\' && p->pos < p->len) {
+      char e = p->s[p->pos++];
+      if (e == '"' || e == '\\' || e == '/') sb_push_char(&sb, e);
+      else if (e == 'b') sb_push_char(&sb, '\b');
+      else if (e == 'f') sb_push_char(&sb, '\f');
+      else if (e == 'n') sb_push_char(&sb, '\n');
+      else if (e == 'r') sb_push_char(&sb, '\r');
+      else if (e == 't') sb_push_char(&sb, '\t');
+      else if (e == 'u' && p->pos + 4u <= p->len) {
+        unsigned int code = 0u;
+        for (int i = 0; i < 4; i++) {
+          char h = p->s[p->pos++];
+          code <<= 4;
+          if (h >= '0' && h <= '9') code |= (unsigned int)(h - '0');
+          else if (h >= 'a' && h <= 'f') code |= (unsigned int)(h - 'a' + 10);
+          else if (h >= 'A' && h <= 'F') code |= (unsigned int)(h - 'A' + 10);
+        }
+        if (code < 0x80u) sb_push_char(&sb, (char)code);
+        else sb_push_char(&sb, '?');
+      } else {
+        sb_push_char(&sb, e);
+      }
+    } else {
+      sb_push_char(&sb, c);
+    }
+  }
+  free(sb.buf);
+  p->ok = false;
+  return tl_strdup_scoped("");
+}
+
+static void* jp_parse_value(TLJsonParser* p) {
+  jp_skip_ws(p);
+  if (!p->ok || p->pos >= p->len) { p->ok = false; return NULL; }
+  char c = p->s[p->pos];
+  if (c == '"') return jp_parse_string(p);
+  if (c == 't' && p->pos + 4u <= p->len && memcmp(p->s + p->pos, "true", 4) == 0) {
+    p->pos += 4u;
+    return _tl_box_bool(true);
+  }
+  if (c == 'f' && p->pos + 5u <= p->len && memcmp(p->s + p->pos, "false", 5) == 0) {
+    p->pos += 5u;
+    return _tl_box_bool(false);
+  }
+  if (c == 'n' && p->pos + 4u <= p->len && memcmp(p->s + p->pos, "null", 4) == 0) {
+    p->pos += 4u;
+    return NULL;
+  }
+  if (c == '[') {
+    p->pos++;
+    TLArray* arr = array_alloc(0);
+    jp_skip_ws(p);
+    if (p->pos < p->len && p->s[p->pos] == ']') { p->pos++; return arr; }
+    for (;;) {
+      void* el = jp_parse_value(p);
+      if (!p->ok) return arr;
+      array_append_in_place(arr, el);
+      jp_skip_ws(p);
+      if (p->pos < p->len && p->s[p->pos] == ',') { p->pos++; continue; }
+      if (p->pos < p->len && p->s[p->pos] == ']') { p->pos++; break; }
+      p->ok = false;
+      break;
+    }
+    return arr;
+  }
+  if (c == '{') {
+    p->pos++;
+    void* rec = _tl_record_new();
+    jp_skip_ws(p);
+    if (p->pos < p->len && p->s[p->pos] == '}') { p->pos++; return rec; }
+    for (;;) {
+      char* key = jp_parse_string(p);
+      if (!p->ok) return rec;
+      jp_skip_ws(p);
+      if (p->pos >= p->len || p->s[p->pos] != ':') { p->ok = false; return rec; }
+      p->pos++;
+      void* val = jp_parse_value(p);
+      if (!p->ok) return rec;
+      _tl_record_set(rec, key, val);
+      jp_skip_ws(p);
+      if (p->pos < p->len && p->s[p->pos] == ',') { p->pos++; continue; }
+      if (p->pos < p->len && p->s[p->pos] == '}') { p->pos++; break; }
+      p->ok = false;
+      break;
+    }
+    return rec;
+  }
+  if (c == '-' || (c >= '0' && c <= '9')) {
+    char* endp = NULL;
+    double d = strtod(p->s + p->pos, &endp);
+    if (!endp || endp == p->s + p->pos) { p->ok = false; return NULL; }
+    p->pos = (size_t)(endp - p->s);
+    return _tl_box_double(d);
+  }
+  p->ok = false;
+  return NULL;
+}
+
+void* JSON_parse(const char* src) {
+  if (!src) return NULL;
+  TLJsonParser p = { src, 0u, strlen(src), true };
+  void* val = jp_parse_value(&p);
+  return p.ok ? val : NULL;
+}
+
+/* --- Extended FS & OS --- */
+char* OS_env(const char* name) {
+  if (!name || !name[0]) return tl_strdup_scoped("");
+  const char* val = getenv(name);
+  return val ? tl_strdup_scoped(val) : tl_strdup_scoped("");
+}
+
+bool FS_exists(const char* path) {
+  if (!path || !path[0]) return false;
+  struct stat st;
+  return stat(path, &st) == 0;
+}
+
+void* FS_readDir(const char* path) {
+  TLArray* out = array_alloc(0);
+  if (!path || !path[0]) return out;
+  DIR* d = opendir(path);
+  if (!d) return out;
+  struct dirent* ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+    array_append_in_place(out, tl_strdup_scoped(ent->d_name));
+  }
+  closedir(d);
+  return out;
+}
+
+bool FS_mkdir(const char* path) {
+  if (!path || !path[0]) return false;
+  if (mkdir(path, 0755) == 0) return true;
+  if (errno == EEXIST) return true;
+  return false;
+}
+
+bool FS_remove(const char* path) {
+  if (!path || !path[0]) return false;
+  return remove(path) == 0;
+}
+
+/* ============================================================================
+ * 10. OS.sleep, Network I/O (Net.*) & HTTP/1.1 Client/Server (HTTP.*)
+ * ============================================================================ */
+
+void OS_sleep(double ms) {
+  if (ms <= 0.0 || isnan(ms)) return;
+  int64_t total_ms = (int64_t)ms;
+  struct timespec ts;
+  ts.tv_sec = (time_t)(total_ms / 1000);
+  ts.tv_nsec = (long)((total_ms % 1000) * 1000000LL);
+  while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
+  }
+}
+
+static char g_net_last_error[512] = "";
+
+static void net_set_error(const char* msg) {
+  if (!msg || !msg[0]) {
+    g_net_last_error[0] = '\0';
+    return;
+  }
+  snprintf(g_net_last_error, sizeof(g_net_last_error), "%s", msg);
+}
+
+#if !defined(__wasi__)
+static int tl_strncasecmp_ascii(const char* a, const char* b, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    unsigned char ca = (unsigned char)a[i];
+    unsigned char cb = (unsigned char)b[i];
+    if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+    if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+    if (ca != cb) return (int)ca - (int)cb;
+    if (ca == 0) return 0;
+  }
+  return 0;
+}
+
+static void tl_trim_ascii_span(const char* s, size_t* start, size_t* end) {
+  size_t st = *start;
+  size_t en = *end;
+  while (st < en && (s[st] == ' ' || s[st] == '\t' || s[st] == '\r' || s[st] == '\n')) st++;
+  while (en > st && (s[en - 1] == ' ' || s[en - 1] == '\t' || s[en - 1] == '\r' || s[en - 1] == '\n')) en--;
+  *start = st;
+  *end = en;
+}
+#endif
+
+static char* tl_strdup_range(const char* s, size_t len) {
+  char* out = (char*)tl_alloc_zero(len + 1u, NULL);
+  if (len > 0u && s) memcpy(out, s, len);
+  out[len] = '\0';
+  return out;
+}
+
+static char* tl_strdup_lower_range(const char* s, size_t len) {
+  char* out = (char*)tl_alloc_zero(len + 1u, NULL);
+  for (size_t i = 0; i < len; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+    out[i] = (char)c;
+  }
+  out[len] = '\0';
+  return out;
+}
+
+typedef struct {
+  char* protocol;
+  char* host;
+  int port;
+  char* path;
+  char* query;
+} TLUrlParts;
+
+static TLUrlParts tl_parse_url_parts(const char* raw_url) {
+  TLUrlParts out;
+  out.protocol = tl_strdup_scoped("");
+  out.host = tl_strdup_scoped("");
+  out.port = 0;
+  out.path = tl_strdup_scoped("/");
+  out.query = tl_strdup_scoped("");
+  if (!raw_url) return out;
+
+  const char* s = raw_url;
+  while (*s == ' ' || *s == '\t') s++;
+  size_t slen = strlen(s);
+  while (slen > 0 && (s[slen - 1] == ' ' || s[slen - 1] == '\t' || s[slen - 1] == '\r' || s[slen - 1] == '\n')) {
+    slen--;
+  }
+
+  const char* proto_sep = NULL;
+  for (size_t i = 0; i + 2 < slen; i++) {
+    if (s[i] == ':' && s[i + 1] == '/' && s[i + 2] == '/') {
+      proto_sep = s + i;
+      break;
+    }
+  }
+  if (proto_sep) {
+    size_t plen = (size_t)(proto_sep - s);
+    out.protocol = tl_strdup_lower_range(s, plen);
+    s = proto_sep + 3;
+    slen = slen - plen - 3u;
+  }
+
+  for (size_t i = 0; i < slen; i++) {
+    if (s[i] == '#') {
+      slen = i;
+      break;
+    }
+  }
+
+  size_t qpos = slen;
+  for (size_t i = 0; i < slen; i++) {
+    if (s[i] == '?') {
+      qpos = i;
+      break;
+    }
+  }
+  if (qpos < slen) {
+    out.query = tl_strdup_range(s + qpos + 1u, slen - qpos - 1u);
+    slen = qpos;
+  }
+
+  size_t slash_pos = slen;
+  for (size_t i = 0; i < slen; i++) {
+    if (s[i] == '/') {
+      slash_pos = i;
+      break;
+    }
+  }
+  if (slash_pos < slen) {
+    out.path = tl_strdup_range(s + slash_pos, slen - slash_pos);
+  } else {
+    out.path = tl_strdup_scoped("/");
+  }
+
+  const char* auth = s;
+  size_t auth_len = slash_pos;
+  for (size_t i = 0; i < auth_len; i++) {
+    if (auth[i] == '@') {
+      auth += i + 1u;
+      auth_len -= i + 1u;
+      break;
+    }
+  }
+
+  if (auth_len > 0 && auth[0] == '[') {
+    size_t close_b = auth_len;
+    for (size_t i = 1; i < auth_len; i++) {
+      if (auth[i] == ']') { close_b = i; break; }
+    }
+    if (close_b < auth_len) {
+      out.host = tl_strdup_range(auth + 1, close_b - 1u);
+      if (close_b + 1u < auth_len && auth[close_b + 1u] == ':') {
+        out.port = atoi(auth + close_b + 2u);
+      }
+    } else {
+      out.host = tl_strdup_range(auth, auth_len);
+    }
+  } else {
+    size_t colon_pos = auth_len;
+    for (size_t i = auth_len; i > 0; i--) {
+      if (auth[i - 1] == ':') {
+        colon_pos = i - 1;
+        break;
+      }
+    }
+    if (colon_pos < auth_len) {
+      out.host = tl_strdup_range(auth, colon_pos);
+      size_t port_len = auth_len - colon_pos - 1u;
+      if (port_len > 0 && port_len < 12) {
+        char pbuf[16];
+        memcpy(pbuf, auth + colon_pos + 1u, port_len);
+        pbuf[port_len] = '\0';
+        int p = atoi(pbuf);
+        if (p > 0) out.port = p;
+      }
+    } else {
+      out.host = tl_strdup_range(auth, auth_len);
+    }
+  }
+
+  if (out.port <= 0) {
+    if (strcmp(out.protocol, "https") == 0 || strcmp(out.protocol, "wss") == 0) out.port = 443;
+    else if (strcmp(out.protocol, "http") == 0 || strcmp(out.protocol, "ws") == 0) out.port = 80;
+  }
+  return out;
+}
+
+void* Net_parseUrl(const char* url) {
+  TLUrlParts p = tl_parse_url_parts(url);
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "protocol", p.protocol);
+  _tl_record_set(rec, "host", p.host);
+  _tl_record_set(rec, "port", _tl_box_double((double)p.port));
+  _tl_record_set(rec, "path", p.path);
+  _tl_record_set(rec, "query", p.query);
+  return rec;
+}
+
+static bool tl_is_unreserved_byte(unsigned char b) {
+  if (b >= 'A' && b <= 'Z') return true;
+  if (b >= 'a' && b <= 'z') return true;
+  if (b >= '0' && b <= '9') return true;
+  return b == '-' || b == '_' || b == '.' || b == '~';
+}
+
+char* HTTP_urlEncode(const char* s) {
+  if (!s) return tl_strdup_scoped("");
+  static const char hex[] = "0123456789ABCDEF";
+  TLStrBuf sb = { NULL, 0u, 0u };
+  for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+    unsigned char c = *p;
+    if (tl_is_unreserved_byte(c)) {
+      sb_push_char(&sb, (char)c);
+    } else {
+      sb_push_char(&sb, '%');
+      sb_push_char(&sb, hex[(c >> 4) & 0x0f]);
+      sb_push_char(&sb, hex[c & 0x0f]);
+    }
+  }
+  char* out = sb.buf ? tl_strdup_scoped(sb.buf) : tl_strdup_scoped("");
+  free(sb.buf);
+  return out;
+}
+
+static int tl_hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+char* HTTP_urlDecode(const char* s) {
+  if (!s) return tl_strdup_scoped("");
+  TLStrBuf sb = { NULL, 0u, 0u };
+  size_t n = strlen(s);
+  for (size_t i = 0; i < n; i++) {
+    char c = s[i];
+    if (c == '+') {
+      sb_push_char(&sb, ' ');
+    } else if (c == '%' && i + 2u < n) {
+      int h1 = tl_hex_digit(s[i + 1u]);
+      int h2 = tl_hex_digit(s[i + 2u]);
+      if (h1 >= 0 && h2 >= 0) {
+        sb_push_char(&sb, (char)((h1 << 4) | h2));
+        i += 2u;
+      } else {
+        sb_push_char(&sb, c);
+      }
+    } else {
+      sb_push_char(&sb, c);
+    }
+  }
+  char* out = sb.buf ? tl_strdup_scoped(sb.buf) : tl_strdup_scoped("");
+  free(sb.buf);
+  return out;
+}
+
+#if !defined(__wasi__)
+static const char* tl_http_reason(int status) {
+  switch (status) {
+    case 200: return "OK";
+    case 201: return "Created";
+    case 204: return "No Content";
+    case 301: return "Moved Permanently";
+    case 302: return "Found";
+    case 304: return "Not Modified";
+    case 400: return "Bad Request";
+    case 401: return "Unauthorized";
+    case 403: return "Forbidden";
+    case 404: return "Not Found";
+    case 405: return "Method Not Allowed";
+    case 500: return "Internal Server Error";
+    case 502: return "Bad Gateway";
+    case 503: return "Service Unavailable";
+    default: return (status >= 200 && status < 300) ? "OK" : "Status";
+  }
+}
+#endif
+
+static void* tl_make_http_error_response(const char* err_msg) {
+  net_set_error(err_msg);
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "status", _tl_box_double(0.0));
+  _tl_record_set(rec, "ok", _tl_box_bool(false));
+  _tl_record_set(rec, "body", tl_strdup_scoped(""));
+  _tl_record_set(rec, "headers", Map_new());
+  _tl_record_set(rec, "error", tl_strdup_scoped(err_msg ? err_msg : ""));
+  return rec;
+}
+
+static void* tl_make_http_error_request(const char* err_msg) {
+  net_set_error(err_msg);
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "method", tl_strdup_scoped(""));
+  _tl_record_set(rec, "path", tl_strdup_scoped(""));
+  _tl_record_set(rec, "query", tl_strdup_scoped(""));
+  _tl_record_set(rec, "version", tl_strdup_scoped(""));
+  _tl_record_set(rec, "headers", Map_new());
+  _tl_record_set(rec, "body", tl_strdup_scoped(""));
+  _tl_record_set(rec, "error", tl_strdup_scoped(err_msg ? err_msg : ""));
+  return rec;
+}
+
+#if !defined(__wasi__)
+
+#define TL_NET_MAX_SOCKETS 1024
+
+typedef struct {
+  bool in_use;
+  bool is_listener;
+  int fd;
+  int timeout_ms;
+  char* unread;
+  size_t unread_len;
+  size_t unread_pos;
+} TLNetSlot;
+
+static TLNetSlot g_net_slots[TL_NET_MAX_SOCKETS];
+
+static int net_alloc_slot(int fd, bool is_listener) {
+  for (int i = 0; i < TL_NET_MAX_SOCKETS; i++) {
+    if (!g_net_slots[i].in_use) {
+      g_net_slots[i].in_use = true;
+      g_net_slots[i].is_listener = is_listener;
+      g_net_slots[i].fd = fd;
+      g_net_slots[i].timeout_ms = 0;
+      g_net_slots[i].unread = NULL;
+      g_net_slots[i].unread_len = 0u;
+      g_net_slots[i].unread_pos = 0u;
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
+static TLNetSlot* net_get_slot(double handle) {
+  int h = (int)handle;
+  if (h < 1 || h > TL_NET_MAX_SOCKETS) return NULL;
+  TLNetSlot* s = &g_net_slots[h - 1];
+  return s->in_use ? s : NULL;
+}
+
+static int net_send_flags(void) {
+#ifdef MSG_NOSIGNAL
+  return MSG_NOSIGNAL;
+#else
+  return 0;
+#endif
+}
+
+static bool net_write_all_fd(int fd, const char* data, size_t len) {
+  size_t sent = 0u;
+  while (sent < len) {
+    ssize_t n = send(fd, data + sent, len - sent, net_send_flags());
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      net_set_error(strerror(errno));
+      return false;
+    }
+    if (n == 0) {
+      net_set_error("Socket write returned 0");
+      return false;
+    }
+    sent += (size_t)n;
+  }
+  return true;
+}
+
+static int net_connect_tcp_fd(const char* host, int port, int timeout_ms) {
+  if (!host || !host[0] || port <= 0 || port > 65535) {
+    net_set_error("Invalid host or port");
+    return -1;
+  }
+  char port_buf[16];
+  snprintf(port_buf, sizeof(port_buf), "%d", port);
+
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+
+  struct addrinfo* res = NULL;
+  int gai = getaddrinfo(host, port_buf, &hints, &res);
+  if (gai != 0 || !res) {
+    net_set_error(gai_strerror(gai));
+    return -1;
+  }
+
+  int sockfd = -1;
+  int last_errno = 0;
+  for (struct addrinfo* p = res; p != NULL; p = p->ai_next) {
+    int fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+    if (fd < 0) {
+      last_errno = errno;
+      continue;
+    }
+    if (timeout_ms > 0) {
+      struct timeval tv;
+      tv.tv_sec = timeout_ms / 1000;
+      tv.tv_usec = (timeout_ms % 1000) * 1000;
+      setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    }
+    if (connect(fd, p->ai_addr, p->ai_addrlen) == 0) {
+      sockfd = fd;
+      break;
+    }
+    last_errno = errno;
+    close(fd);
+  }
+  freeaddrinfo(res);
+  if (sockfd < 0) {
+    net_set_error(last_errno ? strerror(last_errno) : "Connection failed");
+    return -1;
+  }
+  net_set_error("");
+  return sockfd;
+}
+
+double Net_connect(const char* host, double port) {
+  int fd = net_connect_tcp_fd(host, (int)port, 15000);
+  if (fd < 0) return -1.0;
+  int h = net_alloc_slot(fd, false);
+  if (h < 0) {
+    close(fd);
+    net_set_error("Socket table full");
+    return -1.0;
+  }
+  return (double)h;
+}
+
+double Net_listen(double port) {
+  int p = (int)port;
+  if (p < 0 || p > 65535) {
+    net_set_error("Invalid port");
+    return -1.0;
+  }
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    net_set_error(strerror(errno));
+    return -1.0;
+  }
+  int yes = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  addr.sin_port = htons((uint16_t)p);
+
+  if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0) {
+    net_set_error(strerror(errno));
+    close(fd);
+    return -1.0;
+  }
+  if (listen(fd, 16) != 0) {
+    net_set_error(strerror(errno));
+    close(fd);
+    return -1.0;
+  }
+  int h = net_alloc_slot(fd, true);
+  if (h < 0) {
+    close(fd);
+    net_set_error("Socket table full");
+    return -1.0;
+  }
+  net_set_error("");
+  return (double)h;
+}
+
+double Net_accept(double server_sock) {
+  TLNetSlot* s = net_get_slot(server_sock);
+  if (!s || !s->is_listener) {
+    net_set_error("Invalid listener handle");
+    return -1.0;
+  }
+  struct sockaddr_storage client_addr;
+  socklen_t addrlen = sizeof(client_addr);
+  int cfd = -1;
+  for (;;) {
+    cfd = accept(s->fd, (struct sockaddr*)&client_addr, &addrlen);
+    if (cfd < 0 && errno == EINTR) continue;
+    break;
+  }
+  if (cfd < 0) {
+    net_set_error(strerror(errno));
+    return -1.0;
+  }
+  int h = net_alloc_slot(cfd, false);
+  if (h < 0) {
+    close(cfd);
+    net_set_error("Socket table full");
+    return -1.0;
+  }
+  net_set_error("");
+  return (double)h;
+}
+
+double Net_send(double sock, const char* data) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s || s->is_listener) {
+    net_set_error("Invalid socket handle");
+    return -1.0;
+  }
+  if (!data) return 0.0;
+  size_t len_d = strlen(data);
+  if (!net_write_all_fd(s->fd, data, len_d)) {
+    return -1.0;
+  }
+  net_set_error("");
+  return (double)len_d;
+}
+
+static ssize_t net_slot_read_once(TLNetSlot* s, char* buf, size_t cap) {
+  if (s->unread && s->unread_pos < s->unread_len) {
+    size_t avail = s->unread_len - s->unread_pos;
+    size_t take = avail < cap ? avail : cap;
+    memcpy(buf, s->unread + s->unread_pos, take);
+    s->unread_pos += take;
+    if (s->unread_pos >= s->unread_len) {
+      free(s->unread);
+      s->unread = NULL;
+      s->unread_len = 0u;
+      s->unread_pos = 0u;
+    }
+    return (ssize_t)take;
+  }
+  ssize_t n;
+  do {
+    n = recv(s->fd, buf, cap, 0);
+  } while (n < 0 && errno == EINTR);
+  return n;
+}
+
+char* Net_recv(double sock, double max_bytes) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s || s->is_listener) {
+    net_set_error("Invalid socket handle");
+    return tl_strdup_scoped("");
+  }
+  size_t cap = (max_bytes > 0.0) ? (size_t)max_bytes : 4096u;
+  if (cap > 4194304u) cap = 4194304u;
+  char* buf = (char*)malloc(cap + 1u);
+  if (!buf) abort();
+  ssize_t n = net_slot_read_once(s, buf, cap);
+  if (n < 0) {
+    net_set_error(strerror(errno));
+    free(buf);
+    return tl_strdup_scoped("");
+  }
+  buf[(size_t)n] = '\0';
+  char* out = tl_strdup_range(buf, (size_t)n);
+  free(buf);
+  net_set_error("");
+  return out;
+}
+
+char* Net_recvAll(double sock, double max_bytes) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s || s->is_listener) {
+    net_set_error("Invalid socket handle");
+    return tl_strdup_scoped("");
+  }
+  size_t cap = (max_bytes > 0.0) ? (size_t)max_bytes : 1048576u;
+  if (cap > 16777216u) cap = 16777216u;
+  TLStrBuf sb = { NULL, 0u, 0u };
+  char tmp[4096];
+  while (sb.len < cap) {
+    size_t want = cap - sb.len;
+    if (want > sizeof(tmp)) want = sizeof(tmp);
+    ssize_t n = net_slot_read_once(s, tmp, want);
+    if (n < 0) {
+      net_set_error(strerror(errno));
+      break;
+    }
+    if (n == 0) break;
+    sb_reserve(&sb, (size_t)n);
+    memcpy(sb.buf + sb.len, tmp, (size_t)n);
+    sb.len += (size_t)n;
+    sb.buf[sb.len] = '\0';
+  }
+  char* out = sb.buf ? tl_strdup_range(sb.buf, sb.len) : tl_strdup_scoped("");
+  free(sb.buf);
+  return out;
+}
+
+void Net_close(double sock) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s) return;
+  close(s->fd);
+  free(s->unread);
+  memset(s, 0, sizeof(*s));
+}
+
+double Net_localPort(double sock) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s) {
+    net_set_error("Invalid socket handle");
+    return -1.0;
+  }
+  struct sockaddr_storage ss;
+  socklen_t len_ss = sizeof(ss);
+  if (getsockname(s->fd, (struct sockaddr*)&ss, &len_ss) != 0) {
+    net_set_error(strerror(errno));
+    return -1.0;
+  }
+  if (ss.ss_family == AF_INET) {
+    return (double)ntohs(((struct sockaddr_in*)&ss)->sin_port);
+  }
+  if (ss.ss_family == AF_INET6) {
+    return (double)ntohs(((struct sockaddr_in6*)&ss)->sin6_port);
+  }
+  return -1.0;
+}
+
+bool Net_setTimeout(double sock, double ms) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s) {
+    net_set_error("Invalid socket handle");
+    return false;
+  }
+  int m = ms > 0.0 ? (int)ms : 0;
+  s->timeout_ms = m;
+  struct timeval tv;
+  tv.tv_sec = m / 1000;
+  tv.tv_usec = (m % 1000) * 1000;
+  if (setsockopt(s->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
+      setsockopt(s->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
+    net_set_error(strerror(errno));
+    return false;
+  }
+  net_set_error("");
+  return true;
+}
+
+char* Net_resolve(const char* host) {
+  if (!host || !host[0]) {
+    net_set_error("Empty host");
+    return tl_strdup_scoped("");
+  }
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  struct addrinfo* res = NULL;
+  int rc = getaddrinfo(host, NULL, &hints, &res);
+  if (rc != 0 || !res) {
+    hints.ai_family = AF_UNSPEC;
+    rc = getaddrinfo(host, NULL, &hints, &res);
+    if (rc != 0 || !res) {
+      net_set_error(gai_strerror(rc));
+      return tl_strdup_scoped("");
+    }
+  }
+  char ipbuf[INET6_ADDRSTRLEN] = "";
+  if (res->ai_family == AF_INET) {
+    struct sockaddr_in* in4 = (struct sockaddr_in*)res->ai_addr;
+    inet_ntop(AF_INET, &in4->sin_addr, ipbuf, sizeof(ipbuf));
+  } else if (res->ai_family == AF_INET6) {
+    struct sockaddr_in6* in6 = (struct sockaddr_in6*)res->ai_addr;
+    inet_ntop(AF_INET6, &in6->sin6_addr, ipbuf, sizeof(ipbuf));
+  }
+  freeaddrinfo(res);
+  if (!ipbuf[0]) {
+    net_set_error("Failed to format resolved IP");
+    return tl_strdup_scoped("");
+  }
+  net_set_error("");
+  return tl_strdup_scoped(ipbuf);
+}
+
+char* Net_lastError(void) {
+  return tl_strdup_scoped(g_net_last_error);
+}
+
+static size_t tl_find_header_end(const char* buf, size_t len, size_t* sep_len) {
+  for (size_t i = 0; i + 3u < len; i++) {
+    if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n') {
+      *sep_len = 4u;
+      return i;
+    }
+  }
+  for (size_t i = 0; i + 1u < len; i++) {
+    if (buf[i] == '\n' && buf[i + 1] == '\n') {
+      *sep_len = 2u;
+      return i;
+    }
+  }
+  return (size_t)-1;
+}
+
+static char* tl_decode_chunked_body(const char* raw, size_t raw_len, size_t* out_len) {
+  TLStrBuf sb = { NULL, 0u, 0u };
+  size_t pos = 0u;
+  while (pos < raw_len) {
+    size_t line_end = pos;
+    while (line_end < raw_len && raw[line_end] != '\n') line_end++;
+    size_t hex_len = 0u;
+    bool valid = false;
+    for (size_t i = pos; i < line_end; i++) {
+      char c = raw[i];
+      if (c == ';' || c == '\r') break;
+      int d = tl_hex_digit(c);
+      if (d >= 0) {
+        hex_len = (hex_len << 4) | (size_t)d;
+        valid = true;
+      }
+    }
+    pos = (line_end < raw_len) ? (line_end + 1u) : raw_len;
+    if (!valid || hex_len == 0u) break;
+    if (pos + hex_len > raw_len) hex_len = raw_len - pos;
+    sb_reserve(&sb, hex_len);
+    memcpy(sb.buf + sb.len, raw + pos, hex_len);
+    sb.len += hex_len;
+    sb.buf[sb.len] = '\0';
+    pos += hex_len;
+    if (pos < raw_len && raw[pos] == '\r') pos++;
+    if (pos < raw_len && raw[pos] == '\n') pos++;
+  }
+  *out_len = sb.len;
+  char* res = sb.buf ? tl_strdup_range(sb.buf, sb.len) : tl_strdup_scoped("");
+  free(sb.buf);
+  return res;
+}
+
+static void* http_request_impl(const char* method, const char* url, void* headers, const char* body, int redirects_left) {
+  TLUrlParts u = tl_parse_url_parts(url);
+  if (strcmp(u.protocol, "https") == 0) {
+    return tl_make_http_error_response("HTTPS requires TLS runtime (use http:// in native C binary)");
+  }
+  if (!u.host[0]) {
+    return tl_make_http_error_response("Invalid URL host");
+  }
+  int port = u.port > 0 ? u.port : 80;
+  int fd = net_connect_tcp_fd(u.host, port, 20000);
+  if (fd < 0) {
+    return tl_make_http_error_response(g_net_last_error[0] ? g_net_last_error : "TCP connect failed");
+  }
+
+  const char* m = (method && method[0]) ? method : "GET";
+  const char* b = body ? body : "";
+  size_t blen = strlen(b);
+
+  TLStrBuf req = { NULL, 0u, 0u };
+  sb_push_str(&req, m);
+  sb_push_char(&req, ' ');
+  sb_push_str(&req, u.path && u.path[0] ? u.path : "/");
+  if (u.query && u.query[0]) {
+    sb_push_char(&req, '?');
+    sb_push_str(&req, u.query);
+  }
+  sb_push_str(&req, " HTTP/1.1\r\nHost: ");
+  sb_push_str(&req, u.host);
+  if (port != 80) {
+    char pbuf[16];
+    snprintf(pbuf, sizeof(pbuf), ":%d", port);
+    sb_push_str(&req, pbuf);
+  }
+  sb_push_str(&req, "\r\n");
+
+  bool has_ua = false;
+  bool has_ct = false;
+  if (headers && obj_kind_of(headers) == TL_OBJ_MAP) {
+    TLMap* hm = (TLMap*)headers;
+    for (size_t i = 0; i < hm->entry_len; i++) {
+      if (!hm->entries[i].alive || !hm->entries[i].key) continue;
+      const char* hk = hm->entries[i].key;
+      const char* hv = hm->entries[i].val ? _tl_any_to_string(hm->entries[i].val) : "";
+      size_t klen = strlen(hk);
+      if (klen == 10 && tl_strncasecmp_ascii(hk, "user-agent", 10) == 0) has_ua = true;
+      if (klen == 12 && tl_strncasecmp_ascii(hk, "content-type", 12) == 0) has_ct = true;
+      sb_push_str(&req, hk);
+      sb_push_str(&req, ": ");
+      sb_push_str(&req, hv);
+      sb_push_str(&req, "\r\n");
+    }
+  }
+  if (!has_ua) sb_push_str(&req, "User-Agent: TypeLang/1.0\r\n");
+  sb_push_str(&req, "Connection: close\r\n");
+  if (blen > 0u) {
+    if (!has_ct) sb_push_str(&req, "Content-Type: text/plain; charset=utf-8\r\n");
+    char clen[64];
+    snprintf(clen, sizeof(clen), "Content-Length: %zu\r\n", blen);
+    sb_push_str(&req, clen);
+  }
+  sb_push_str(&req, "\r\n");
+  if (blen > 0u) {
+    sb_reserve(&req, blen);
+    memcpy(req.buf + req.len, b, blen);
+    req.len += blen;
+    req.buf[req.len] = '\0';
+  }
+
+  bool wrote = net_write_all_fd(fd, req.buf, req.len);
+  free(req.buf);
+  if (!wrote) {
+    close(fd);
+    return tl_make_http_error_response(g_net_last_error[0] ? g_net_last_error : "HTTP write failed");
+  }
+
+  TLStrBuf raw = { NULL, 0u, 0u };
+  char chunk[4096];
+  for (;;) {
+    ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      net_set_error(strerror(errno));
+      break;
+    }
+    if (n == 0) break;
+    sb_reserve(&raw, (size_t)n);
+    memcpy(raw.buf + raw.len, chunk, (size_t)n);
+    raw.len += (size_t)n;
+    raw.buf[raw.len] = '\0';
+    if (raw.len > 16777216u) break;
+  }
+  close(fd);
+
+  if (!raw.buf || raw.len == 0u) {
+    free(raw.buf);
+    return tl_make_http_error_response("Empty HTTP response");
+  }
+
+  size_t sep_len = 0u;
+  size_t hdr_end = tl_find_header_end(raw.buf, raw.len, &sep_len);
+  if (hdr_end == (size_t)-1) {
+    free(raw.buf);
+    return tl_make_http_error_response("Malformed HTTP response");
+  }
+
+  int status = 0;
+  size_t line_end = 0u;
+  while (line_end < hdr_end && raw.buf[line_end] != '\n') line_end++;
+  for (size_t i = 0; i < line_end; i++) {
+    if (raw.buf[i] == ' ') {
+      status = atoi(raw.buf + i + 1);
+      break;
+    }
+  }
+
+  void* resp_headers = Map_new();
+  bool is_chunked = false;
+  const char* location = NULL;
+  size_t pos = line_end + 1u;
+  while (pos < hdr_end) {
+    size_t nl = pos;
+    while (nl < hdr_end && raw.buf[nl] != '\n') nl++;
+    size_t colon = pos;
+    while (colon < nl && raw.buf[colon] != ':') colon++;
+    if (colon < nl) {
+      size_t kst = pos, ken = colon;
+      tl_trim_ascii_span(raw.buf, &kst, &ken);
+      size_t vst = colon + 1u, ven = nl;
+      tl_trim_ascii_span(raw.buf, &vst, &ven);
+      char* lkey = tl_strdup_lower_range(raw.buf + kst, ken - kst);
+      char* val = tl_strdup_range(raw.buf + vst, ven - vst);
+      Map_set(resp_headers, lkey, val);
+      if (strcmp(lkey, "transfer-encoding") == 0 && strstr(val, "chunked") != NULL) {
+        is_chunked = true;
+      }
+      if (strcmp(lkey, "location") == 0) {
+        location = val;
+      }
+    }
+    pos = nl + 1u;
+  }
+
+  if (redirects_left > 0 && location && location[0] &&
+      (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
+    char* next_url = NULL;
+    if (strncmp(location, "http://", 7) == 0 || strncmp(location, "https://", 8) == 0) {
+      next_url = tl_strdup_scoped(location);
+    } else {
+      TLStrBuf nb = { NULL, 0u, 0u };
+      sb_push_str(&nb, "http://");
+      sb_push_str(&nb, u.host);
+      if (port != 80) {
+        char pbuf[16];
+        snprintf(pbuf, sizeof(pbuf), ":%d", port);
+        sb_push_str(&nb, pbuf);
+      }
+      if (location[0] != '/') sb_push_char(&nb, '/');
+      sb_push_str(&nb, location);
+      next_url = tl_strdup_scoped(nb.buf);
+      free(nb.buf);
+    }
+    free(raw.buf);
+    return http_request_impl(status == 303 ? "GET" : m, next_url, headers, status == 303 ? "" : b, redirects_left - 1);
+  }
+
+  const char* raw_body = raw.buf + hdr_end + sep_len;
+  size_t raw_body_len = raw.len - hdr_end - sep_len;
+  char* final_body = NULL;
+  if (is_chunked) {
+    size_t dec_len = 0u;
+    final_body = tl_decode_chunked_body(raw_body, raw_body_len, &dec_len);
+  } else {
+    final_body = tl_strdup_range(raw_body, raw_body_len);
+  }
+  free(raw.buf);
+
+  net_set_error("");
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "status", _tl_box_double((double)status));
+  _tl_record_set(rec, "ok", _tl_box_bool(status >= 200 && status < 300));
+  _tl_record_set(rec, "body", final_body);
+  _tl_record_set(rec, "headers", resp_headers);
+  _tl_record_set(rec, "error", tl_strdup_scoped(""));
+  return rec;
+}
+
+void* HTTP_get(const char* url) {
+  return http_request_impl("GET", url, NULL, "", 5);
+}
+
+void* HTTP_post(const char* url, const char* body) {
+  return http_request_impl("POST", url, NULL, body ? body : "", 5);
+}
+
+void* HTTP_request(const char* method, const char* url, void* headers, const char* body) {
+  return http_request_impl(method, url, headers, body, 5);
+}
+
+void* HTTP_readRequest(double sock) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s || s->is_listener) {
+    return tl_make_http_error_request("Invalid socket handle");
+  }
+
+  TLStrBuf acc = { NULL, 0u, 0u };
+  size_t sep_len = 0u;
+  size_t hdr_end = (size_t)-1;
+  char tmp[4096];
+
+  while ((hdr_end = tl_find_header_end(acc.buf ? acc.buf : "", acc.len, &sep_len)) == (size_t)-1) {
+    ssize_t n = net_slot_read_once(s, tmp, sizeof(tmp));
+    if (n <= 0) {
+      if (n < 0) net_set_error(strerror(errno));
+      break;
+    }
+    sb_reserve(&acc, (size_t)n);
+    memcpy(acc.buf + acc.len, tmp, (size_t)n);
+    acc.len += (size_t)n;
+    acc.buf[acc.len] = '\0';
+    if (acc.len > 1048576u) {
+      free(acc.buf);
+      return tl_make_http_error_request("HTTP request headers too large");
+    }
+  }
+
+  if (hdr_end == (size_t)-1) {
+    free(acc.buf);
+    return tl_make_http_error_request(g_net_last_error[0] ? g_net_last_error : "Incomplete HTTP request headers");
+  }
+
+  size_t line_end = 0u;
+  while (line_end < hdr_end && acc.buf[line_end] != '\n') line_end++;
+  size_t rl_st = 0u, rl_en = line_end;
+  tl_trim_ascii_span(acc.buf, &rl_st, &rl_en);
+
+  size_t sp1 = rl_st;
+  while (sp1 < rl_en && acc.buf[sp1] != ' ') sp1++;
+  size_t sp2 = (sp1 < rl_en) ? (sp1 + 1u) : rl_en;
+  while (sp2 < rl_en && acc.buf[sp2] != ' ') sp2++;
+
+  char* req_method = tl_strdup_range(acc.buf + rl_st, sp1 - rl_st);
+  size_t target_st = (sp1 < rl_en) ? (sp1 + 1u) : rl_en;
+  size_t target_len = (sp2 > target_st) ? (sp2 - target_st) : 0u;
+  size_t qpos = target_len;
+  for (size_t i = 0; i < target_len; i++) {
+    if (acc.buf[target_st + i] == '?') { qpos = i; break; }
+  }
+  char* req_path = target_len > 0u ? tl_strdup_range(acc.buf + target_st, qpos) : tl_strdup_scoped("/");
+  char* req_query = (qpos < target_len)
+    ? tl_strdup_range(acc.buf + target_st + qpos + 1u, target_len - qpos - 1u)
+    : tl_strdup_scoped("");
+  size_t ver_st = (sp2 < rl_en) ? (sp2 + 1u) : rl_en;
+  char* req_ver = (ver_st < rl_en)
+    ? tl_strdup_range(acc.buf + ver_st, rl_en - ver_st)
+    : tl_strdup_scoped("HTTP/1.1");
+
+  void* req_headers = Map_new();
+  size_t content_len = 0u;
+  size_t pos = line_end + 1u;
+  while (pos < hdr_end) {
+    size_t nl = pos;
+    while (nl < hdr_end && acc.buf[nl] != '\n') nl++;
+    size_t colon = pos;
+    while (colon < nl && acc.buf[colon] != ':') colon++;
+    if (colon < nl) {
+      size_t kst = pos, ken = colon;
+      tl_trim_ascii_span(acc.buf, &kst, &ken);
+      size_t vst = colon + 1u, ven = nl;
+      tl_trim_ascii_span(acc.buf, &vst, &ven);
+      char* lkey = tl_strdup_lower_range(acc.buf + kst, ken - kst);
+      char* val = tl_strdup_range(acc.buf + vst, ven - vst);
+      Map_set(req_headers, lkey, val);
+      if (strcmp(lkey, "content-length") == 0) {
+        long cl = atol(val);
+        if (cl > 0) content_len = (size_t)cl;
+      }
+    }
+    pos = nl + 1u;
+  }
+
+  size_t body_offset = hdr_end + sep_len;
+  size_t have_body = (acc.len > body_offset) ? (acc.len - body_offset) : 0u;
+  while (have_body < content_len) {
+    ssize_t n = net_slot_read_once(s, tmp, sizeof(tmp));
+    if (n <= 0) break;
+    sb_reserve(&acc, (size_t)n);
+    memcpy(acc.buf + acc.len, tmp, (size_t)n);
+    acc.len += (size_t)n;
+    acc.buf[acc.len] = '\0';
+    have_body = acc.len - body_offset;
+  }
+
+  size_t take_body = have_body < content_len ? have_body : content_len;
+  char* req_body = tl_strdup_range(acc.buf + body_offset, take_body);
+
+  if (have_body > content_len) {
+    size_t rem = have_body - content_len;
+    char* extra = (char*)malloc(rem);
+    if (!extra) abort();
+    memcpy(extra, acc.buf + body_offset + content_len, rem);
+    free(s->unread);
+    s->unread = extra;
+    s->unread_len = rem;
+    s->unread_pos = 0u;
+  }
+
+  free(acc.buf);
+  net_set_error("");
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "method", req_method);
+  _tl_record_set(rec, "path", req_path);
+  _tl_record_set(rec, "query", req_query);
+  _tl_record_set(rec, "version", req_ver);
+  _tl_record_set(rec, "headers", req_headers);
+  _tl_record_set(rec, "body", req_body);
+  _tl_record_set(rec, "error", tl_strdup_scoped(""));
+  return rec;
+}
+
+bool HTTP_writeResponse(double sock, double status, const char* body, const char* content_type) {
+  TLNetSlot* s = net_get_slot(sock);
+  if (!s || s->is_listener) {
+    net_set_error("Invalid socket handle");
+    return false;
+  }
+  int code = (int)status;
+  if (code <= 0) code = 200;
+  const char* b = body ? body : "";
+  size_t blen = strlen(b);
+  const char* ct = (content_type && content_type[0]) ? content_type : "text/plain; charset=utf-8";
+
+  TLStrBuf sb = { NULL, 0u, 0u };
+  char head_line[64];
+  snprintf(head_line, sizeof(head_line), "HTTP/1.1 %d %s\r\nContent-Type: ", code, tl_http_reason(code));
+  sb_push_str(&sb, head_line);
+  sb_push_str(&sb, ct);
+  char tail_hdrs[128];
+  snprintf(tail_hdrs, sizeof(tail_hdrs), "\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", blen);
+  sb_push_str(&sb, tail_hdrs);
+  if (blen > 0u) {
+    sb_reserve(&sb, blen);
+    memcpy(sb.buf + sb.len, b, blen);
+    sb.len += blen;
+    sb.buf[sb.len] = '\0';
+  }
+  bool ok = net_write_all_fd(s->fd, sb.buf ? sb.buf : "", sb.len);
+  free(sb.buf);
+  if (!ok) return false;
+  net_set_error("");
+  return true;
+}
+
+#else
+
+double Net_connect(const char* host, double port) {
+  (void)host; (void)port;
+  net_set_error("Raw TCP sockets are unavailable in WASI");
+  return -1.0;
+}
+double Net_listen(double port) {
+  (void)port;
+  net_set_error("Raw TCP sockets are unavailable in WASI");
+  return -1.0;
+}
+double Net_accept(double server_sock) {
+  (void)server_sock;
+  net_set_error("Raw TCP sockets are unavailable in WASI");
+  return -1.0;
+}
+double Net_send(double sock, const char* data) {
+  (void)sock; (void)data;
+  net_set_error("Raw TCP sockets are unavailable in WASI");
+  return -1.0;
+}
+char* Net_recv(double sock, double max_bytes) {
+  (void)sock; (void)max_bytes;
+  return tl_strdup_scoped("");
+}
+char* Net_recvAll(double sock, double max_bytes) {
+  (void)sock; (void)max_bytes;
+  return tl_strdup_scoped("");
+}
+void Net_close(double sock) {
+  (void)sock;
+}
+double Net_localPort(double sock) {
+  (void)sock;
+  return -1.0;
+}
+bool Net_setTimeout(double sock, double ms) {
+  (void)sock; (void)ms;
+  return false;
+}
+char* Net_resolve(const char* host) {
+  (void)host;
+  return tl_strdup_scoped("");
+}
+char* Net_lastError(void) {
+  return tl_strdup_scoped(g_net_last_error);
+}
+void* HTTP_get(const char* url) {
+  (void)url;
+  return tl_make_http_error_response("HTTP client is unavailable in WASI");
+}
+void* HTTP_post(const char* url, const char* body) {
+  (void)url; (void)body;
+  return tl_make_http_error_response("HTTP client is unavailable in WASI");
+}
+void* HTTP_request(const char* method, const char* url, void* headers, const char* body) {
+  (void)method; (void)url; (void)headers; (void)body;
+  return tl_make_http_error_response("HTTP client is unavailable in WASI");
+}
+void* HTTP_readRequest(double sock) {
+  (void)sock;
+  return tl_make_http_error_request("HTTP server is unavailable in WASI");
+}
+bool HTTP_writeResponse(double sock, double status, const char* body, const char* content_type) {
+  (void)sock; (void)status; (void)body; (void)content_type;
+  return false;
+}
+
+#endif /* !defined(__wasi__) */
+

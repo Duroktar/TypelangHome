@@ -1,0 +1,589 @@
+import { Lexer } from './lexer';
+import { Parser } from './parser';
+import { CoreLowerer } from './core_lower';
+import { CoreLLVMCodeGen } from './core_codegen_llvm';
+
+export interface LLVMTestCase {
+  name: string;
+  stage: number;
+  code: string;
+  expectedOpcodes?: string[];
+  forbiddenPatterns?: RegExp[];
+  validate?: (llvmIR: string) => void;
+}
+
+export const llvmTestCases: LLVMTestCase[] = [
+  // -------------------------------------------------------------------------
+  // Stage 1: Primitives & Constants
+  // -------------------------------------------------------------------------
+  {
+    name: '1.1 Number literal emission',
+    stage: 1,
+    code: `println(42.5);`,
+    expectedOpcodes: ['@printf', '@.fmt_num', 'double 42.5'],
+    forbiddenPatterns: [/bitcast double.*to i8\*/i]
+  },
+  {
+    name: '1.2 Integer formatting emission',
+    stage: 1,
+    code: `println(100);`,
+    expectedOpcodes: ['@printf', '@.fmt_num'],
+    forbiddenPatterns: [/bitcast double.*to i8\*/i]
+  },
+  {
+    name: '1.3 Boolean constants (true & false)',
+    stage: 1,
+    code: `println(true); println(false);`,
+    expectedOpcodes: ['@.fmt_bool_t', '@.fmt_bool_f', 'select i1'],
+    forbiddenPatterns: [/bitcast i1.*to i8\*/i]
+  },
+  {
+    name: '1.4 String literals with interning & escaping',
+    stage: 1,
+    code: `println("Hello, LLVM!"); println("Hello, LLVM!");`,
+    expectedOpcodes: ['@.str.0', 'c"Hello, LLVM!\\00"', '@printf', '@.fmt_str'],
+    validate: (llvmIR) => {
+      // Must intern string so only one @.str.0 constant exists for duplicates
+      const matches = llvmIR.match(/@\.str\.\d+ = private unnamed_addr constant \[13 x i8\]/g);
+      if (!matches || matches.length !== 1) {
+        throw new Error(`Expected exactly 1 interned string declaration, found: ${matches?.length}`);
+      }
+    }
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 2: Operators & Expressions
+  // -------------------------------------------------------------------------
+  {
+    name: '2.1 Floating-point arithmetic (+, -, *, /, %)',
+    stage: 2,
+    code: `
+      let a = 10.0;
+      let b = 3.0;
+      let sum = a + b;
+      let diff = a - b;
+      let prod = a * b;
+      let quot = a / b;
+      let rem = a % b;
+      println(sum);
+    `,
+    expectedOpcodes: [
+      'fadd double',
+      'fsub double',
+      'fmul double',
+      'fdiv double',
+      'frem double'
+    ]
+  },
+  {
+    name: '2.2 Relational comparisons (<, <=, >, >=, ==, !=)',
+    stage: 2,
+    code: `
+      let x = 5.0;
+      let y = 10.0;
+      let eq = x == y;
+      let neq = x != y;
+      let lt = x < y;
+      let lte = x <= y;
+      let gt = x > y;
+      let gte = x >= y;
+      println(eq);
+    `,
+    expectedOpcodes: [
+      'fcmp oeq double',
+      'fcmp one double',
+      'fcmp olt double',
+      'fcmp ole double',
+      'fcmp ogt double',
+      'fcmp oge double'
+    ]
+  },
+  {
+    name: '2.3 Boolean logic (&&, ||, !)',
+    stage: 2,
+    code: `
+      let p = true;
+      let q = false;
+      let andRes = p && q;
+      let orRes = p || q;
+      let notRes = !p;
+      println(andRes);
+    `,
+    expectedOpcodes: [
+      'br i1',
+      'phi i1',
+      'xor i1'
+    ]
+  },
+  {
+    name: '2.4 Unary negation (-)',
+    stage: 2,
+    code: `
+      let x = 42.0;
+      let neg = -x;
+      println(neg);
+    `,
+    expectedOpcodes: [
+      'fneg double'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 3: Variables, Scoping & Stack Slots
+  // -------------------------------------------------------------------------
+  {
+    name: '3.1 Alloca allocation & store/load for numeric let bindings',
+    stage: 3,
+    code: `
+      let a = 10.0;
+      let b = 20.0;
+      let c = a + b;
+      println(c);
+    `,
+    expectedOpcodes: [
+      '%a.var = alloca double',
+      'store double 10.0, ptr %a.var',
+      '%b.var = alloca double',
+      'store double 20.0, ptr %b.var',
+      'load double, ptr %a.var',
+      'load double, ptr %b.var'
+    ]
+  },
+  {
+    name: '3.2 Stack allocation for string & boolean variables',
+    stage: 3,
+    code: `
+      let msg = "Hello Native";
+      let flag = true;
+      println(msg);
+      println(flag);
+    `,
+    expectedOpcodes: [
+      '%msg.var = alloca ptr',
+      '%flag.var = alloca i1',
+      'store ptr',
+      'store i1'
+    ]
+  },
+  {
+    name: '3.3 Variable reassignment & mutation',
+    stage: 3,
+    code: `
+      let counter = 0.0;
+      counter = 1.0;
+      counter = counter + 5.0;
+      println(counter);
+    `,
+    expectedOpcodes: [
+      '%counter.var = alloca double',
+      'store double 0.0, ptr %counter.var',
+      'store double 1.0, ptr %counter.var',
+      'fadd double'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 4: Control Flow & Basic Blocks
+  // -------------------------------------------------------------------------
+  {
+    name: '4.1 If/else conditional branching and SSA phi merge',
+    stage: 4,
+    code: `
+      let x = 15.0;
+      let label = if (x > 10.0) { "Greater" } else { "Smaller" };
+      println(label);
+    `,
+    expectedOpcodes: [
+      'fcmp ogt double',
+      'br i1',
+      'then.',
+      'else.',
+      'merge.',
+      '= phi ptr'
+    ]
+  },
+  {
+    name: '4.2 Statement if-block without else',
+    stage: 4,
+    code: `
+      let count = 5.0;
+      if (count > 0.0) {
+        println("Positive count");
+      }
+    `,
+    expectedOpcodes: [
+      'fcmp ogt double',
+      'br i1',
+      'then.',
+      'else.',
+      'merge.'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 5: Loops & Iteration
+  // -------------------------------------------------------------------------
+  {
+    name: '5.1 While loop with counter condition & back-edge jump',
+    stage: 5,
+    code: `
+      let i = 0.0;
+      let total = 0.0;
+      while (i < 5.0) {
+        total = total + i;
+        i = i + 1.0;
+      }
+      println(total);
+    `,
+    expectedOpcodes: [
+      'while.cond.',
+      'while.body.',
+      'while.merge.',
+      'br i1',
+      'fcmp olt double'
+    ]
+  },
+  {
+    name: '5.2 For loop with init, condition, update, and body',
+    stage: 5,
+    code: `
+      let sum = 0.0;
+      for (let i = 0.0; i < 10.0; i = i + 1.0) {
+        sum = sum + i;
+      }
+      println(sum);
+    `,
+    expectedOpcodes: [
+      'for.cond.',
+      'for.body.',
+      'for.merge.',
+      'fcmp olt double'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 6: Top-Level Functions & Signatures
+  // -------------------------------------------------------------------------
+  {
+    name: '6.1 Top-level typed function with parameters and return value',
+    stage: 6,
+    code: `
+      function add(a: number, b: number): number {
+        return a + b;
+      }
+      let res = add(3.0, 7.0);
+      println(res);
+    `,
+    expectedOpcodes: [
+      'define double @add(double %arg.a, double %arg.b) {',
+      '%a.addr = alloca double',
+      '%b.addr = alloca double',
+      'fadd double',
+      'ret double',
+      'call double @add(double 3.0, double 7.0)'
+    ]
+  },
+  {
+    name: '6.2 Recursive factorial function',
+    stage: 6,
+    code: `
+      function factorial(n: number): number {
+        if (n <= 1.0) {
+          1.0
+        } else {
+          n * factorial(n - 1.0)
+        }
+      }
+      println(factorial(5.0));
+    `,
+    expectedOpcodes: [
+      'define double @factorial(double %arg.n) {',
+      'call double @factorial(',
+      'fmul double',
+      '= phi double'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 7: Higher-Order Functions & Lambdas
+  // -------------------------------------------------------------------------
+  {
+    name: '7.1 First-class anonymous lambda and function pointer call',
+    stage: 7,
+    code: `
+      let square = (x: number) => x * x;
+      let res = square(6.0);
+      println(res);
+    `,
+    expectedOpcodes: [
+      'define internal ptr @.lambda_',
+      'call ptr @_tl_make_closure(ptr @.lambda_',
+      'fmul double'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 8: Tagged Unions (GADTs) & Heap Layouts
+  // -------------------------------------------------------------------------
+  {
+    name: '8.1 GADT constructor allocation & struct tagging',
+    stage: 8,
+    code: `
+      type Expr<a> =
+        | Lit(val: a): Expr<a>
+        | Succ(prev: Expr<number>): Expr<number>;
+
+      let e1 = Lit(42.0);
+      let e2 = Succ(e1);
+    `,
+    expectedOpcodes: [
+      'call ptr @malloc(i64 16)',
+      'getelementptr inbounds %struct.GADTValue, ptr',
+      'store i32',
+      'store i32 0, ptr',
+      'store i32 1, ptr'
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // Stage 9: Pattern Matching Engine
+  // -------------------------------------------------------------------------
+  {
+    name: '9.1 Pattern matching switch table & arm deconstruction',
+    stage: 9,
+    code: `
+      type Option<a> =
+        | Some(val: a): Option<a>
+        | None: Option<a>;
+
+      function unwrapOr(opt: Option<number>, fallback: number): number {
+        match (opt) {
+          Some(v) => v,
+          None => fallback
+        }
+      }
+
+      let o1 = Some(99.0);
+      let res = unwrapOr(o1, 0.0);
+      println(res);
+    `,
+    expectedOpcodes: [
+      'switch i32',
+      'label %match.arm0',
+      'label %match.arm1',
+      'match.merge.',
+      '= phi '
+    ]
+  },
+
+  // -------------------------------------------------------------------------
+  // STAGE 10: Typed Extern C FFI & Frame Arena Lifecycle
+  // -------------------------------------------------------------------------
+  {
+    name: '10.1 Typed extern function C ABI declarations and marshaling',
+    stage: 10,
+    code: `
+      extern function c_add(a: i32, b: i32): i32;
+      extern function c_mix(x: f32, flag: boolean): float as "native_mix";
+      extern function c_ping(): void;
+
+      let sum = c_add(10.0, 32.0);
+      let m = c_mix(1.5, true);
+      c_ping();
+      println(sum + m);
+    `,
+    expectedOpcodes: [
+      '; Extern C FFI Declarations',
+      'declare i32 @c_add(i32, i32)',
+      'declare float @native_mix(float, i1)',
+      'declare void @c_ping()',
+      'fptosi double',
+      'to i32',
+      'sitofp i32',
+      'fptrunc double',
+      'to float',
+      'fpext float',
+      'call void @c_ping()'
+    ]
+  },
+  {
+    name: '10.2 Typed extern module declarations & built-in declare deduplication',
+    stage: 10,
+    code: `
+      extern function puts(s: string): i32;
+      extern module NativeLib {
+        fn scale_i64(n: i64, s: string): i64 as "nl_scale_i64";
+        function flag_it(v: boolean): void as "nl_flag_it";
+      }
+
+      let x = NativeLib.scale_i64(7.0, "ok");
+      NativeLib.flag_it(true);
+      puts("hello");
+      println(x);
+    `,
+    expectedOpcodes: [
+      'declare i64 @nl_scale_i64(i64, ptr)',
+      'declare void @nl_flag_it(i1)',
+      'call i64 @nl_scale_i64(',
+      'call void @nl_flag_it('
+    ],
+    validate: (ir: string) => {
+      const putsDecls = ir.match(/^declare .*@puts\(/gm) || [];
+      if (putsDecls.length !== 1) {
+        throw new Error(`Expected exactly 1 declaration for @puts, found ${putsDecls.length}`);
+      }
+      const scaleDecls = ir.match(/^declare .*@nl_scale_i64\(/gm) || [];
+      if (scaleDecls.length !== 1) {
+        throw new Error(`Expected exactly 1 declaration for @nl_scale_i64, found ${scaleDecls.length}`);
+      }
+    }
+  },
+  {
+    name: '10.3 Frame arena lifecycle calls emit void LLVM calls',
+    stage: 10,
+    code: `
+      tl_frame_begin();
+      let tmp = 1.0 + 2.0;
+      println(tmp);
+      tl_frame_end();
+    `,
+    expectedOpcodes: [
+      'declare void @tl_frame_begin()',
+      'declare void @tl_frame_end()',
+      'call void @tl_frame_begin()',
+      'call void @tl_frame_end()'
+    ]
+  },
+  {
+    name: '10.4 Native stdlib helpers emit typed Array, String, and Math bitwise calls',
+    stage: 10,
+    code: `
+      let nums = [1.0, 2.0, 3.0];
+      let pushed = Array_push(nums, 4.0);
+      let sliced = Array_slice(pushed, 1.0, 3.0);
+      let merged = Array_concat(sliced, [9.0]);
+      let joined = Array_join(merged, ",");
+      let popped = Array_pop(merged);
+      let mapped = Array_map(nums, (x: number) => x + 1.0);
+      let filtered = Array_filter(mapped, (x: number) => x > 2.0);
+      let total = Array_reduce(filtered, (acc: number, x: number) => acc + x, 0.0);
+
+      let s = String_trim("  Hello TypeLang  ");
+      let up = String_toUpperCase(s);
+      let lo = String_toLowerCase(up);
+      let parts = String_split(lo, " ");
+      let sl = String_slice(lo, 0.0, 5.0);
+      let sub = String_substring(lo, 6.0, 14.0);
+      let has = String_contains(lo, "type");
+      let starts = String_startsWith(lo, "hello");
+      let ends = String_endsWith(lo, "lang");
+      let idx = String_indexOf(lo, "type");
+      let rep = String_replace(lo, "type", "native");
+      let cat = String_concat(sl, sub);
+
+      let bits = Math_bitwise_and(Math_bitwise_or(6.0, 3.0), Math_bitwise_xor(7.0, 2.0));
+      let inv = Math_bitwise_not(0.0);
+      let sh = Math_bitwise_shr(Math_bitwise_shl(1.0, 4.0), 2.0);
+
+      println(joined);
+      println(rep);
+      println(cat);
+      println(parts);
+      println(popped);
+      println(total);
+      println(has);
+      println(starts);
+      println(ends);
+      println(idx + bits + inv + sh);
+    `,
+    expectedOpcodes: [
+      'declare ptr @Array_push(ptr, ptr)',
+      'declare ptr @Array_pop(ptr)',
+      'declare ptr @Array_slice(ptr, double, double)',
+      'declare ptr @Array_concat(ptr, ptr)',
+      'declare ptr @Array_join(ptr, ptr)',
+      'declare ptr @Array_map(ptr, ptr)',
+      'declare ptr @Array_filter(ptr, ptr)',
+      'declare ptr @Array_reduce(ptr, ptr, ptr)',
+      'declare ptr @String_trim(ptr)',
+      'declare ptr @String_toUpperCase(ptr)',
+      'declare ptr @String_toLowerCase(ptr)',
+      'declare ptr @String_split(ptr, ptr)',
+      'declare ptr @String_slice(ptr, double, double)',
+      'declare ptr @String_substring(ptr, double, double)',
+      'declare i1 @String_contains(ptr, ptr)',
+      'declare i1 @String_startsWith(ptr, ptr)',
+      'declare i1 @String_endsWith(ptr, ptr)',
+      'declare double @String_indexOf(ptr, ptr)',
+      'declare ptr @String_replace(ptr, ptr, ptr)',
+      'declare ptr @String_concat(ptr, ptr)',
+      'declare double @Math_bitwise_and(double, double)',
+      'declare double @Math_bitwise_or(double, double)',
+      'declare double @Math_bitwise_xor(double, double)',
+      'declare double @Math_bitwise_not(double)',
+      'declare double @Math_bitwise_shl(double, double)',
+      'declare double @Math_bitwise_shr(double, double)',
+      'call ptr @Array_push(',
+      'call ptr @Array_reduce(',
+      'call i1 @String_contains(',
+      'call double @String_indexOf(',
+      'call double @Math_bitwise_shl('
+    ]
+  }
+];
+
+export function runLLVMUnitTests(options: { filter?: string } = {}): { total: number; passed: number; failed: number; errors: string[] } {
+  let passed = 0;
+  let failed = 0;
+  const errors: string[] = [];
+  const filterLower = options.filter?.trim().toLowerCase();
+  const cases = filterLower
+    ? llvmTestCases.filter(t => t.name.toLowerCase().includes(filterLower))
+    : llvmTestCases;
+
+  for (const test of cases) {
+    try {
+      const lexer = new Lexer(test.code);
+      const parser = new Parser(lexer.tokenize());
+      const ast = parser.parseProgram();
+      const coreProgram = new CoreLowerer().lower(ast);
+      const generator = new CoreLLVMCodeGen();
+      const llvmIR = generator.generate(coreProgram);
+
+      // 1. Basic structural validation
+      if (!llvmIR.includes('define i32 @main(') || !llvmIR.includes('ret i32 0')) {
+        throw new Error(`Generated LLVM IR missing valid main() function wrapper.`);
+      }
+
+      // 2. Expected opcodes check
+      if (test.expectedOpcodes) {
+        for (const op of test.expectedOpcodes) {
+          if (!llvmIR.includes(op)) {
+            throw new Error(`Missing expected LLVM opcode/symbol: "${op}"`);
+          }
+        }
+      }
+
+      // 3. Forbidden pattern check
+      if (test.forbiddenPatterns) {
+        for (const pattern of test.forbiddenPatterns) {
+          if (pattern.test(llvmIR)) {
+            throw new Error(`LLVM IR contained forbidden invalid pattern: ${pattern}`);
+          }
+        }
+      }
+
+      // 4. Custom validation callback
+      if (test.validate) {
+        test.validate(llvmIR);
+      }
+
+      passed++;
+    } catch (err: any) {
+      failed++;
+      errors.push(`[${test.name}]: ${err.message || String(err)}`);
+    }
+  }
+
+  return { total: cases.length, passed, failed, errors };
+}

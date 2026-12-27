@@ -1,0 +1,221 @@
+{
+  "name": "typelang-vscode-ext",
+  "publisher": "typelang",
+  "displayName": "TypeLang",
+  "description": "Syntax highlighting, incremental type checking, diagnostics, refactoring, and DAP debugging for TypeLang (.tl).",
+  "version": "0.5.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Debuggers"
+  ],
+  "keywords": [
+    "typelang",
+    "language",
+    "lsp",
+    "dap",
+    "debugger",
+    "compiler",
+    "llvm",
+    "gadt",
+    "type-checking"
+  ],
+  "activationEvents": [
+    "onLanguage:typelang",
+    "onDebugResolve:typelang",
+    "onDebugInitialConfigurations"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "typelang",
+        "aliases": [
+          "TypeLang",
+          "typelang"
+        ],
+        "extensions": [
+          ".tl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "typelang",
+        "scopeName": "source.tl",
+        "path": "./syntaxes/typelang.tmLanguage.json"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "typelang"
+      }
+    ],
+    "commands": [
+      {
+        "command": "typelang.selectCompilerEngine",
+        "title": "TypeLang: Select Compiler Engine (TypeScript / Native)"
+      },
+      {
+        "command": "typelang.toggleCompilerEngine",
+        "title": "TypeLang: Toggle Compiler Engine"
+      },
+      {
+        "command": "typelang.installNativeCompiler",
+        "title": "TypeLang: Install / Configure Native Compiler"
+      }
+    ],
+    "configuration": {
+      "title": "TypeLang",
+      "properties": {
+        "typelang.compiler.engine": {
+          "type": "string",
+          "enum": [
+            "typescript",
+            "native"
+          ],
+          "enumDescriptions": [
+            "Use the bundled full-featured TypeScript compiler and type checker (default).",
+            "Use the native LLVM/Clang-compiled TypeLang compiler binary when available."
+          ],
+          "default": "typescript",
+          "description": "Select whether the TypeLang LSP uses the original TypeScript compiler or the new native compiler binary."
+        },
+        "typelang.compiler.nativePath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to the native TypeLang compiler binary (typelang-native). Leave empty to auto-detect on PATH or ~/.local/bin."
+        },
+        "typelang.compiler.fallbackToTypeScript": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically fall back to the TypeScript compiler if the native binary is unavailable or does not yet support a file."
+        },
+        "typelang.compiler.downloadBaseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Optional base URL of a TypeLang Downloads server hosting /downloads/native-manifest.json for one-click native compiler installation."
+        }
+      }
+    },
+    "debuggers": [
+      {
+        "type": "typelang",
+        "label": "TypeLang",
+        "program": "./dist/dap.cjs",
+        "runtime": "node",
+        "languages": [
+          "typelang"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the TypeLang (.tl) entry file to debug.",
+                "default": "${file}"
+              },
+              "projectRoot": {
+                "type": "string",
+                "description": "Optional TypeLang project root containing typelang.toml, typelang.jsonc, or typelang.json."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for resolving relative paths and imports.",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause execution on the first executable statement.",
+                "default": false
+              },
+              "noCheck": {
+                "type": "boolean",
+                "description": "Skip static type checking before starting the debug session.",
+                "default": false
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional command-line arguments passed to the debugged program.",
+                "default": []
+              },
+              "allowUnsafeEval": {
+                "type": "boolean",
+                "description": "Allow unsafe host evaluation features during debugging.",
+                "default": false
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "typelang",
+            "request": "launch",
+            "name": "TypeLang: Debug Active File",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}",
+            "stopOnEntry": false
+          },
+          {
+            "type": "typelang",
+            "request": "launch",
+            "name": "TypeLang: Debug Project Entry",
+            "projectRoot": "${workspaceFolder}",
+            "cwd": "${workspaceFolder}",
+            "stopOnEntry": false
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "TypeLang: Debug Active File",
+            "description": "Launch the currently open .tl file in the TypeLang debugger.",
+            "body": {
+              "type": "typelang",
+              "request": "launch",
+              "name": "TypeLang: Debug Active File",
+              "program": "^\"\\${file}\"",
+              "cwd": "^\"\\${workspaceFolder}\"",
+              "stopOnEntry": false
+            }
+          },
+          {
+            "label": "TypeLang: Debug Project Entry",
+            "description": "Launch the project entry point resolved from typelang.toml / typelang.jsonc / typelang.json.",
+            "body": {
+              "type": "typelang",
+              "request": "launch",
+              "name": "TypeLang: Debug Project Entry",
+              "projectRoot": "^\"\\${workspaceFolder}\"",
+              "cwd": "^\"\\${workspaceFolder}\"",
+              "stopOnEntry": false
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "main": "./dist/extension.cjs",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.cjs && esbuild ../lsp/src/server.ts --bundle --platform=node --format=cjs --tsconfig=../lsp/tsconfig.json --outfile=dist/server.cjs && esbuild ../dap/server.ts --bundle --platform=node --format=cjs --tsconfig=../../tsconfig.json --outfile=dist/dap.cjs",
+    "lint": "tsc --noEmit",
+    "package": "npm run build && vsce package --allow-missing-repository --skip-license"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/vscode": "^1.75.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^6.0.0"
+  }
+}

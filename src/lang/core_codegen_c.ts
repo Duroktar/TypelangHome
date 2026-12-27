@@ -1,0 +1,1829 @@
+// ============================================================================
+// TypeLang Core-to-C11 Code Generator
+// Compiles CoreProgram directly into strict ISO C11 (zero GNU extensions,
+// warning-free under -std=c11 -Wall -Wextra -Werror) backed by
+// runtime/tl_llvm_runtime.{h,c} and native typed extern C FFI.
+// ============================================================================
+
+import {
+  CoreProgram,
+  CoreDecl,
+  CoreExternDecl,
+  CoreExpr,
+  CorePattern,
+  CoreCaseArm,
+  CoreType,
+  CoreADTConstructorInfo,
+} from './core';
+
+type ExternCType = 'double' | 'float' | 'int32_t' | 'int64_t' | 'bool' | 'const char*' | 'void';
+
+interface CExternSig {
+  name: string;
+  cSymbol: string;
+  retType: ExternCType;
+  paramTypes: ExternCType[];
+}
+
+interface CVarBinding {
+  cName: string;
+  isCell: boolean;
+}
+
+const BUILTIN_C_SYMBOLS = new Set([
+  'printf', 'puts', 'malloc', 'free', 'strlen', 'strcpy', 'strcat', 'strcmp',
+  'to_string', 'concat', 'Math_min', 'Math_max', 'Math_atan2', 'Math_log', 'Math_random',
+  'Math_sqrt', 'Math_pow', 'Math_abs', 'Math_floor', 'Math_ceil', 'Math_sin', 'Math_cos', 'Math_round',
+  'Math_bitwise_and', 'Math_bitwise_or', 'Math_bitwise_xor', 'Math_bitwise_not',
+  'Math_bitwise_shl', 'Math_bitwise_shr',
+  'parse_int', 'parse_float', 'time_now', 'len', 'map', 'filter', 'flatMap',
+  'Array_map', 'Array_filter', 'Array_reduce', 'Array_push', 'Array_pop',
+  'Array_slice', 'Array_concat', 'Array_join',
+  'String_concat', 'String_trim', 'String_toUpperCase', 'String_toLowerCase',
+  'String_split', 'String_slice', 'String_substring', 'String_contains',
+  'String_startsWith', 'String_endsWith', 'String_indexOf', 'String_replace',
+  'tl_frame_begin', 'tl_frame_end', 'tl_frame_alloc', 'tl_frame_bytes_used',
+]);
+
+export class CoreCCodeGen {
+  private tempCounter = 0;
+  private lambdaCounter = 0;
+  private fnCNameMap: Map<string, string> = new Map();
+  private fnArityMap: Map<string, number> = new Map();
+  private fnWrapperMap: Map<string, string> = new Map();
+  private globalCNameMap: Map<string, string> = new Map();
+  private externSigs: Map<string, CExternSig> = new Map();
+  private adtCtors: Map<string, CoreADTConstructorInfo> = new Map();
+  private helperProtos: string[] = [];
+  private helperDefs: string[] = [];
+  private inMain = false;
+  private switchFallFlagStack: (string | null)[] = [];
+
+  public generate(program: CoreProgram): string {
+    this.tempCounter = 0;
+    this.lambdaCounter = 0;
+    this.fnCNameMap.clear();
+    this.fnArityMap.clear();
+    this.fnWrapperMap.clear();
+    this.globalCNameMap.clear();
+    this.externSigs.clear();
+    this.adtCtors.clear();
+    this.helperProtos = [];
+    this.helperDefs = [];
+    this.inMain = false;
+    this.switchFallFlagStack = [];
+
+    if (program.adtConstructors) {
+      for (const [k, v] of Object.entries(program.adtConstructors)) {
+        this.adtCtors.set(k, v);
+      }
+    }
+
+    for (const ext of program.externDecls || []) {
+      this.externSigs.set(ext.name, this.buildExternSig(ext));
+    }
+
+    // Assign collision-free C symbol names for top-level functions
+    const usedFnNames = new Set<string>();
+    for (const decl of program.decls) {
+      const base = `tl_fn_${this.sanitize(decl.name)}`;
+      let candidate = base;
+      let idx = 1;
+      while (usedFnNames.has(candidate)) {
+        candidate = `${base}_${idx++}`;
+      }
+      usedFnNames.add(candidate);
+      this.fnCNameMap.set(decl.name, candidate);
+      this.fnArityMap.set(decl.name, decl.params.length);
+    }
+
+    // Assign globals referenced inside CoreDecl functions or marked isGlobal
+    const declFreeVars = new Set<string>();
+    for (const decl of program.decls) {
+      const bound = new Set(decl.params.map(p => p.name));
+      for (const fv of this.collectFreeVars(decl.body, bound)) {
+        declFreeVars.add(fv);
+      }
+    }
+    const usedGlobalNames = new Set<string>();
+    const registerGlobal = (name: string) => {
+      if (!declFreeVars.has(name) || this.globalCNameMap.has(name)) return;
+      const base = `tl_g_${this.sanitize(name)}`;
+      let candidate = base;
+      let idx = 1;
+      while (usedGlobalNames.has(candidate)) {
+        candidate = `${base}_${idx++}`;
+      }
+      usedGlobalNames.add(candidate);
+      this.globalCNameMap.set(name, candidate);
+    };
+    for (const g of program.globalNames || []) registerGlobal(g);
+    let scan: CoreExpr | undefined = program.mainExpr;
+    while (scan && scan.kind === 'e_let') {
+      if (scan.isGlobal) registerGlobal(scan.name);
+      scan = scan.body;
+    }
+
+    // Emit declarations & bodies
+    const userProtos: string[] = [];
+    const userDefs: string[] = [];
+    for (const decl of program.decls) {
+      const cName = this.fnCNameMap.get(decl.name)!;
+      const params = decl.params.map((_, i) => `void* _p${i}`);
+      userProtos.push(`static TL_MAYBE_UNUSED void* ${cName}(${params.length > 0 ? params.join(', ') : 'void'});`);
+    }
+
+    for (const decl of program.decls) {
+      userDefs.push(this.compileDecl(decl));
+    }
+
+    const mainBody = this.compileMain(program.mainExpr);
+
+    const out: string[] = [
+      '/* ============================================================================',
+      ' * Generated by TypeLang Core-to-C11 Code Generator',
+      ' * Strict ISO C11 backed by runtime/tl_llvm_runtime.{h,c}',
+      ' * ============================================================================ */',
+      '#include <stdbool.h>',
+      '#include <stddef.h>',
+      '#include <stdint.h>',
+      '#include <stdio.h>',
+      '#include <stdlib.h>',
+      '#include <string.h>',
+      '#include <math.h>',
+      '#include "tl_llvm_runtime.h"',
+      '',
+      '#if defined(__GNUC__) || defined(__clang__)',
+      '#define TL_MAYBE_UNUSED __attribute__((unused))',
+      '#else',
+      '#define TL_MAYBE_UNUSED',
+      '#endif',
+      '',
+    ];
+
+    // Extern C FFI declarations (deduplicated against runtime header)
+    const emittedExterns = new Set<string>();
+    const externLines: string[] = [];
+    for (const sig of this.externSigs.values()) {
+      if (BUILTIN_C_SYMBOLS.has(sig.cSymbol) || emittedExterns.has(sig.cSymbol)) continue;
+      emittedExterns.add(sig.cSymbol);
+      const pList = sig.paramTypes.length > 0 ? sig.paramTypes.join(', ') : 'void';
+      externLines.push(`extern ${sig.retType} ${sig.cSymbol}(${pList});`);
+    }
+    if (externLines.length > 0) {
+      out.push('/* Extern C FFI Declarations */');
+      out.push(...externLines);
+      out.push('');
+    }
+
+    if (this.globalCNameMap.size > 0) {
+      out.push('/* Top-level globals */');
+      for (const [, cGlob] of this.globalCNameMap) {
+        out.push(`static void* ${cGlob} = NULL;`);
+      }
+      out.push('');
+    }
+
+    if (userProtos.length > 0) {
+      out.push('/* Forward declarations */');
+      out.push(...userProtos);
+      out.push('');
+    }
+
+    if (this.helperProtos.length > 0) {
+      out.push('/* Lambda & closure wrappers */');
+      out.push(...this.helperProtos);
+      out.push('');
+    }
+
+    if (this.helperDefs.length > 0) {
+      out.push(...this.helperDefs);
+      out.push('');
+    }
+
+    if (userDefs.length > 0) {
+      out.push(...userDefs);
+      out.push('');
+    }
+
+    out.push(mainBody);
+    out.push('');
+    return out.join('\n');
+  }
+
+  private compileDecl(decl: CoreDecl): string {
+    this.inMain = false;
+    const cName = this.fnCNameMap.get(decl.name)!;
+    const paramNames = decl.params.map((_, i) => `_p${i}`);
+    const sig = `static TL_MAYBE_UNUSED void* ${cName}(${paramNames.length > 0 ? paramNames.map(p => `void* ${p}`).join(', ') : 'void'})`;
+    const bodyLines: string[] = [];
+    const env = new Map<string, CVarBinding>();
+    const captured = this.collectCapturedVars(decl.body);
+    const assigned = this.collectAssignedVars(decl.body);
+
+    for (let i = 0; i < decl.params.length; i++) {
+      const pName = decl.params[i].name;
+      const rawParam = paramNames[i];
+      if (captured.has(pName) && assigned.has(pName)) {
+        const cellVar = this.nextTemp('cell');
+        bodyLines.push(`  void* ${cellVar} = _tl_cell_new(${rawParam});`);
+        env.set(pName, { cName: cellVar, isCell: true });
+      } else {
+        bodyLines.push(`  (void)${rawParam};`);
+        env.set(pName, { cName: rawParam, isCell: false });
+      }
+    }
+
+    const res = this.compileExpr(decl.body, env, bodyLines, '  ');
+    bodyLines.push(`  return ${res};`);
+    return `${sig} {\n${bodyLines.join('\n')}\n}`;
+  }
+
+  private compileMain(mainExpr?: CoreExpr): string {
+    this.inMain = true;
+    const lines: string[] = [];
+    if (mainExpr) {
+      const res = this.compileExpr(mainExpr, new Map(), lines, '  ');
+      lines.push(`  (void)${res};`);
+    }
+    lines.push('  return 0;');
+    return `int main(void) {\n${lines.join('\n')}\n}`;
+  }
+
+  private compileExpr(
+    expr: CoreExpr,
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    switch (expr.kind) {
+      case 'e_lit':
+        return this.emitLiteral(expr.value, lines, indent);
+
+      case 'e_var': {
+        if (expr.name === 'Math_PI') {
+          return this.emitTempExpr('_tl_box_double(3.14159265358979323846)', lines, indent);
+        }
+        if (env.has(expr.name)) {
+          const b = env.get(expr.name)!;
+          return b.isCell ? this.emitTempExpr(`_tl_cell_get(${b.cName})`, lines, indent) : b.cName;
+        }
+        if (this.globalCNameMap.has(expr.name)) {
+          return this.globalCNameMap.get(expr.name)!;
+        }
+        if (this.fnCNameMap.has(expr.name)) {
+          return this.ensureFnClosureWrapper(expr.name, lines, indent);
+        }
+        if (this.adtCtors.has(expr.name)) {
+          const info = this.adtCtors.get(expr.name)!;
+          if (info.arity === 0) {
+            return this.emitTempExpr(`_tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, 0)`, lines, indent);
+          }
+          return this.ensureCtorClosureWrapper(info, lines, indent);
+        }
+        if (this.isZeroArgBuiltin(expr.name)) {
+          return this.emitBuiltinCall(expr.name, [], env, lines, indent);
+        }
+        return 'NULL';
+      }
+
+      case 'e_let': {
+        // Detect contiguous chains of local lambda bindings (supports self- and mutual recursion).
+        if (!expr.isGlobal && this.isLocalFnValue(expr.val)) {
+          const chain: { name: string; val: CoreExpr; isMut?: boolean }[] = [];
+          let cur: CoreExpr = expr;
+          while (cur.kind === 'e_let' && !cur.isGlobal && this.isLocalFnValue(cur.val)) {
+            chain.push({ name: cur.name, val: cur.val, isMut: cur.isMut });
+            cur = cur.body;
+          }
+          const chainNames = new Set(chain.map(b => b.name));
+          const recNames = new Set<string>();
+          for (const b of chain) {
+            const fvs = this.collectFreeVars(b.val, new Set());
+            for (const fv of fvs) {
+              if (chainNames.has(fv)) recNames.add(fv);
+            }
+          }
+          if (recNames.size > 0) {
+            const nextEnv = new Map(env);
+            const preCells = new Map<string, string>();
+            for (const b of chain) {
+              if (recNames.has(b.name)) {
+                const cellVar = this.nextTemp('cell');
+                lines.push(`${indent}void* ${cellVar} = _tl_cell_new(NULL);`);
+                nextEnv.set(b.name, { cName: cellVar, isCell: true });
+                preCells.set(b.name, cellVar);
+              }
+            }
+            const bodyAssigned = this.collectAssignedVars(cur);
+            const bodyCaptured = this.collectCapturedVars(cur);
+            for (const b of chain) {
+              const compiledVal = this.compileExpr(b.val, nextEnv, lines, indent);
+              if (preCells.has(b.name)) {
+                lines.push(`${indent}_tl_cell_set(${preCells.get(b.name)!}, ${compiledVal});`);
+              } else {
+                const needCell = (Boolean(b.isMut) || bodyAssigned.has(b.name)) && bodyCaptured.has(b.name);
+                if (needCell) {
+                  const cellVar = this.nextTemp('cell');
+                  lines.push(`${indent}void* ${cellVar} = _tl_cell_new(${compiledVal});`);
+                  nextEnv.set(b.name, { cName: cellVar, isCell: true });
+                } else {
+                  const v = this.nextTemp('v');
+                  lines.push(`${indent}void* ${v} = ${compiledVal};`);
+                  lines.push(`${indent}(void)${v};`);
+                  nextEnv.set(b.name, { cName: v, isCell: false });
+                }
+              }
+            }
+            return this.compileExpr(cur, nextEnv, lines, indent);
+          }
+        }
+
+        const val = this.compileExpr(expr.val, env, lines, indent);
+        if (expr.isGlobal && this.globalCNameMap.has(expr.name)) {
+          const g = this.globalCNameMap.get(expr.name)!;
+          lines.push(`${indent}${g} = ${val};`);
+          return this.compileExpr(expr.body, env, lines, indent);
+        }
+        const needCell =
+          (Boolean(expr.isMut) || this.collectAssignedVars(expr.body).has(expr.name)) &&
+          this.collectCapturedVars(expr.body).has(expr.name);
+        const nextEnv = new Map(env);
+        if (needCell) {
+          const cellVar = this.nextTemp('cell');
+          lines.push(`${indent}void* ${cellVar} = _tl_cell_new(${val});`);
+          nextEnv.set(expr.name, { cName: cellVar, isCell: true });
+        } else {
+          const v = this.nextTemp('v');
+          lines.push(`${indent}void* ${v} = ${val};`);
+          lines.push(`${indent}(void)${v};`);
+          nextEnv.set(expr.name, { cName: v, isCell: false });
+        }
+        return this.compileExpr(expr.body, nextEnv, lines, indent);
+      }
+
+      case 'e_lam': {
+        return this.compileLambda(expr, env, lines, indent);
+      }
+
+      case 'e_app': {
+        const { callee, args } = this.unrollApp(expr);
+        return this.compileCall(callee, args, env, lines, indent);
+      }
+
+      case 'e_con': {
+        return this.compileCon(expr.name, expr.args, env, lines, indent);
+      }
+
+      case 'e_case': {
+        return this.compileCase(expr.scrutinee, expr.arms, env, lines, indent);
+      }
+
+      case 'e_prim': {
+        return this.compilePrim(expr.op, expr.args, env, lines, indent);
+      }
+    }
+  }
+
+  private emitLiteral(value: number | string | boolean | null, lines: string[], indent: string): string {
+    if (value === null || value === undefined) return 'NULL';
+    if (typeof value === 'boolean') {
+      return this.emitTempExpr(`_tl_box_bool(${value ? 'true' : 'false'})`, lines, indent);
+    }
+    if (typeof value === 'number') {
+      const lit = Number.isFinite(value)
+        ? Number.isInteger(value)
+          ? `${value}.0`
+          : String(value)
+        : Number.isNaN(value)
+        ? 'NAN'
+        : value > 0
+        ? 'INFINITY'
+        : '-INFINITY';
+      return this.emitTempExpr(`_tl_box_double(${lit})`, lines, indent);
+    }
+    return this.emitTempExpr(`(void*)${this.cStringLiteral(value)}`, lines, indent);
+  }
+
+  private compileLambda(
+    expr: { kind: 'e_lam'; param: string; paramType?: CoreType; returnType?: CoreType; body: CoreExpr },
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    const params: string[] = [];
+    let cur: CoreExpr = expr;
+    while (cur.kind === 'e_lam') {
+      params.push(cur.param);
+      cur = cur.body;
+    }
+    const body = cur;
+    const boundSet = new Set(params);
+    const freeSet = this.collectFreeVars(body, boundSet);
+    const captures: { name: string; binding: CVarBinding }[] = [];
+    for (const fv of freeSet) {
+      if (env.has(fv)) {
+        captures.push({ name: fv, binding: env.get(fv)! });
+      }
+    }
+
+    const lamName = `_tl_lam_${this.lambdaCounter++}`;
+    const cParams = ['void* _env', ...params.map((_, i) => `void* _p${i}`)];
+    this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${lamName}(${cParams.join(', ')});`);
+
+    const lamLines: string[] = ['  (void)_env;'];
+    const lamEnv = new Map<string, CVarBinding>();
+    for (let i = 0; i < captures.length; i++) {
+      const cap = captures[i];
+      const slotVar = this.nextTemp('cap');
+      lamLines.push(`  void* ${slotVar} = _tl_env_get(_env, ${i});`);
+      lamEnv.set(cap.name, { cName: slotVar, isCell: cap.binding.isCell });
+    }
+    const innerCaptured = this.collectCapturedVars(body);
+    const innerAssigned = this.collectAssignedVars(body);
+    for (let i = 0; i < params.length; i++) {
+      const pName = params[i];
+      const rawParam = `_p${i}`;
+      if (innerCaptured.has(pName) && innerAssigned.has(pName)) {
+        const cellVar = this.nextTemp('cell');
+        lamLines.push(`  void* ${cellVar} = _tl_cell_new(${rawParam});`);
+        lamEnv.set(pName, { cName: cellVar, isCell: true });
+      } else {
+        lamLines.push(`  (void)${rawParam};`);
+        lamEnv.set(pName, { cName: rawParam, isCell: false });
+      }
+    }
+
+    const savedInMain = this.inMain;
+    const savedStack = this.switchFallFlagStack;
+    this.inMain = false;
+    this.switchFallFlagStack = [];
+    const res = this.compileExpr(body, lamEnv, lamLines, '  ');
+    this.inMain = savedInMain;
+    this.switchFallFlagStack = savedStack;
+    lamLines.push(`  return ${res};`);
+    this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${lamName}(${cParams.join(', ')}) {\n${lamLines.join('\n')}\n}`);
+
+    if (captures.length === 0) {
+      return this.emitTempExpr(`_tl_make_closure((void*)${lamName}, NULL)`, lines, indent);
+    }
+    const envVar = this.nextTemp('env');
+    lines.push(`${indent}void* ${envVar} = _tl_env_alloc(${captures.length});`);
+    for (let i = 0; i < captures.length; i++) {
+      lines.push(`${indent}_tl_env_set(${envVar}, ${i}, ${captures[i].binding.cName});`);
+    }
+    return this.emitTempExpr(`_tl_make_closure((void*)${lamName}, ${envVar})`, lines, indent);
+  }
+
+  private ensureFnClosureWrapper(fnName: string, lines: string[], indent: string): string {
+    if (!this.fnWrapperMap.has(fnName)) {
+      const cName = this.fnCNameMap.get(fnName)!;
+      const arity = this.fnArityMap.get(fnName) ?? 0;
+      const wrapName = `_tl_wrap_${cName}`;
+      const args = Array.from({ length: arity }, (_, i) => `_p${i}`);
+      const cParams = ['void* _env', ...args.map(a => `void* ${a}`)];
+      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')});`);
+      this.helperDefs.push(
+        `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')}) {\n  (void)_env;\n  return ${cName}(${args.join(', ')});\n}`
+      );
+      this.fnWrapperMap.set(fnName, wrapName);
+    }
+    const wrap = this.fnWrapperMap.get(fnName)!;
+    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
+  }
+
+  private ensureCtorClosureWrapper(info: CoreADTConstructorInfo, lines: string[], indent: string): string {
+    const key = `__ctor_${info.name}`;
+    if (!this.fnWrapperMap.has(key)) {
+      const wrapName = `_tl_ctor_${this.sanitize(info.name)}`;
+      const args = Array.from({ length: info.arity }, (_, i) => `_p${i}`);
+      const cParams = ['void* _env', ...args.map(a => `void* ${a}`)];
+      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')});`);
+      const callArgs = args.length > 0 ? `, ${args.join(', ')}` : '';
+      this.helperDefs.push(
+        `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')}) {\n  (void)_env;\n  return _tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, ${info.arity}${callArgs});\n}`
+      );
+      this.fnWrapperMap.set(key, wrapName);
+    }
+    const wrap = this.fnWrapperMap.get(key)!;
+    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
+  }
+
+  private compileCall(
+    callee: CoreExpr,
+    args: CoreExpr[],
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    if (callee.kind === 'e_var' && !env.has(callee.name) && !this.globalCNameMap.has(callee.name)) {
+      const name = callee.name;
+
+      // User-defined top-level function call
+      if (this.fnCNameMap.has(name)) {
+        const arity = this.fnArityMap.get(name)!;
+        const cleanArgs = arity === 0 ? [] : args.slice(0, arity);
+        const compiled: string[] = [];
+        for (let i = 0; i < arity; i++) {
+          compiled.push(cleanArgs[i] ? this.compileExpr(cleanArgs[i], env, lines, indent) : 'NULL');
+        }
+        return this.emitTempExpr(`${this.fnCNameMap.get(name)!}(${compiled.join(', ')})`, lines, indent);
+      }
+
+      // Extern C FFI call (typed C ABI marshaling)
+      if (this.externSigs.has(name)) {
+        return this.compileExternCall(this.externSigs.get(name)!, args, env, lines, indent);
+      }
+
+      // ADT constructor call
+      if (this.adtCtors.has(name)) {
+        return this.compileCon(name, args, env, lines, indent);
+      }
+
+      // Built-in stdlib / runtime helper
+      if (this.isBuiltinName(name)) {
+        return this.emitBuiltinCall(name, args, env, lines, indent);
+      }
+    }
+
+    // Dynamic closure invocation
+    const clos = this.compileExpr(callee, env, lines, indent);
+    const cleanArgs =
+      args.length === 1 && args[0].kind === 'e_lit' && args[0].value === null ? [] : args;
+    const compiled = cleanArgs.map(a => this.compileExpr(a, env, lines, indent));
+    const callArgs = [clos, String(compiled.length), ...compiled].join(', ');
+    return this.emitTempExpr(`_tl_call_closure_p(${callArgs})`, lines, indent);
+  }
+
+  private compileExternCall(
+    sig: CExternSig,
+    args: CoreExpr[],
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    const cleanArgs =
+      sig.paramTypes.length === 0 ? [] : args.filter(a => !(args.length === 1 && a.kind === 'e_lit' && a.value === null));
+    const marshaled: string[] = [];
+    for (let i = 0; i < sig.paramTypes.length; i++) {
+      const t = sig.paramTypes[i];
+      const v = cleanArgs[i] ? this.compileExpr(cleanArgs[i], env, lines, indent) : 'NULL';
+      marshaled.push(this.marshalToExternArg(v, t));
+    }
+    const call = `${sig.cSymbol}(${marshaled.join(', ')})`;
+    if (sig.retType === 'void') {
+      lines.push(`${indent}${call};`);
+      return 'NULL';
+    }
+    if (sig.retType === 'double' || sig.retType === 'float' || sig.retType === 'int32_t' || sig.retType === 'int64_t') {
+      return this.emitTempExpr(`_tl_box_double((double)(${call}))`, lines, indent);
+    }
+    if (sig.retType === 'bool') {
+      return this.emitTempExpr(`_tl_box_bool(${call})`, lines, indent);
+    }
+    return this.emitTempExpr(`(void*)(${call})`, lines, indent);
+  }
+
+  private marshalToExternArg(val: string, target: ExternCType): string {
+    switch (target) {
+      case 'int32_t':
+        return `(int32_t)_tl_unbox_double(${val})`;
+      case 'int64_t':
+        return `(int64_t)_tl_unbox_double(${val})`;
+      case 'float':
+        return `(float)_tl_unbox_double(${val})`;
+      case 'double':
+        return `_tl_unbox_double(${val})`;
+      case 'bool':
+        return `_tl_unbox_bool(${val})`;
+      case 'const char*':
+        return `(${val} ? (const char*)_tl_any_to_string(${val}) : "")`;
+      case 'void':
+        return 'NULL';
+    }
+  }
+
+  private isZeroArgBuiltin(name: string): boolean {
+    return (
+      name === 'Math_random' ||
+      name === 'random' ||
+      name === 'time_now' ||
+      name === 'Date_now' ||
+      name === 'Node_now' ||
+      name === 'tl_frame_begin' ||
+      name === 'tl_frame_end' ||
+      name === 'Option_None' ||
+      name === 'Reader_ask' ||
+      name === 'State_get' ||
+      name === 'Ord_Less' ||
+      name === 'Ord_Equal' ||
+      name === 'Ord_Greater' ||
+      name === 'Monoid_Sum_empty' ||
+      name === 'Monoid_Product_empty' ||
+      name === 'Monoid_String_empty' ||
+      name === 'Monoid_Array_empty' ||
+      name === 'Monoid_All_empty' ||
+      name === 'Monoid_Any_empty'
+    );
+  }
+
+  private isBuiltinName(name: string): boolean {
+    return [
+      'println', 'print', 'to_string', 'concat', 'len', 'length', 'Array_len', 'Array_length', 'String_len',
+      'parse_int', 'parse_float', 'String_parseInt', 'String_parseFloat', 'time_now', 'Date_now',
+      'tl_frame_begin', 'tl_frame_end',
+      'Math_min', 'min', 'Math_max', 'max', 'Math_atan2', 'atan2', 'Math_log', 'log', 'Math_random', 'random',
+      'Math_sqrt', 'sqrt', 'Math_pow', 'pow', 'Math_abs', 'abs', 'Math_floor', 'floor', 'Math_ceil', 'ceil',
+      'Math_sin', 'sin', 'Math_cos', 'cos', 'Math_round', 'round',
+      'Math_bitwise_and', 'Math_bitwise_or', 'Math_bitwise_xor', 'Math_bitwise_not',
+      'Math_bitwise_shl', 'Math_bitwise_shr',
+      'map', 'filter', 'flatMap', 'Array_map', 'Array_filter', 'Array_reduce',
+      'Array_push', 'Array_pop', 'Array_slice', 'slice', 'Array_concat', 'Array_join',
+      'String_concat', 'String_trim', 'String_toUpperCase', 'String_toUpper', 'String_toLowerCase', 'String_toLower',
+      'String_split', 'String_slice', 'String_substring', 'String_contains', 'String_startsWith', 'String_endsWith',
+      'String_indexOf', 'String_replace',
+      // Monadic stdlib
+      'Option_Some', 'Option_pure', 'Option_of', 'Option_None', 'Option_isSome', 'Option_isNone',
+      'Option_getOrElse', 'Option_map', 'Option_flatMap', 'Option_filter', 'Option_flatten',
+      'Option_orElse', 'Option_fromNullable',
+      'Result_Ok', 'Result_pure', 'Result_of', 'Result_Err', 'Result_isOk', 'Result_isErr',
+      'Result_getOrElse', 'Result_map', 'Result_mapError', 'Result_flatMap', 'Result_orElse',
+      'Either_Left', 'Either_left', 'Either_Right', 'Either_right', 'Either_pure', 'Either_of',
+      'Either_isLeft', 'Either_isRight', 'Either_getOrElse', 'Either_map', 'Either_mapLeft',
+      'Either_flatMap', 'Either_swap',
+      'Reader_pure', 'Reader_of', 'Reader_ask', 'Reader_asks', 'Reader_run', 'Reader_map', 'Reader_flatMap',
+      'Writer_pure', 'Writer_of', 'Writer_tell', 'Writer_run', 'Writer_value', 'Writer_log',
+      'Writer_map', 'Writer_flatMap',
+      'State_pure', 'State_of', 'State_get', 'State_set', 'State_modify', 'State_run',
+      'State_evalState', 'State_execState', 'State_map', 'State_flatMap',
+      'Task_pure', 'Task_of', 'Task_succeed', 'Task_delay', 'Task_run', 'Task_map', 'Task_flatMap',
+      'IO_pure', 'IO_of', 'IO_delay', 'IO_run', 'IO_map', 'IO_flatMap',
+      // Algebraic stdlib
+      'Setoid_equals', 'Setoid_notEquals',
+      'Ord_Less', 'Ord_Equal', 'Ord_Greater', 'Ord_compare', 'Ord_min', 'Ord_max',
+      'Ord_clamp', 'Ord_between', 'Ord_isLess', 'Ord_isGreater', 'Ord_isEqual',
+      'Semigroup_combine', 'SemiGroup_combine', 'Monoid_combine',
+      'Semigroup_concatAll', 'Semigroup_combineAll', 'SemiGroup_concatAll', 'SemiGroup_combineAll',
+      'Monoid_concatAll', 'Monoid_empty',
+      'Monoid_Sum_empty', 'Monoid_Sum_combine', 'Monoid_Product_empty', 'Monoid_Product_combine',
+      'Monoid_String_empty', 'Monoid_String_combine', 'Monoid_Array_empty', 'Monoid_Array_combine',
+      'Monoid_All_empty', 'Monoid_All_combine', 'Monoid_Any_empty', 'Monoid_Any_combine',
+      'Group_invert', 'Group_subtract',
+      'Functor_map', 'Contravariant_cmap', 'Contravariant_contramap',
+      'Applicative_pure', 'Applicative_ap', 'Applicative_lift2',
+      'Validation_Valid', 'Validation_pure', 'Validation_Invalid', 'Validation_isValid',
+      'Validation_isInvalid', 'Validation_accumulate', 'Validation_getOrElse',
+      'Bifunctor_bimap', 'Foldable_foldLeft',
+      // Node HTTP server simulation
+      'Node_createApp', 'Node_get', 'Node_post', 'Node_use', 'Node_listen',
+      'Node_send', 'Node_json', 'Node_status', 'Node_now',
+    ].includes(name);
+  }
+
+  private emitBuiltinCall(
+    name: string,
+    args: CoreExpr[],
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    const clean =
+      args.length === 1 && args[0].kind === 'e_lit' && args[0].value === null ? [] : args;
+    const a = clean.map(x => this.compileExpr(x, env, lines, indent));
+    const g = (i: number) => a[i] ?? 'NULL';
+    const d = (i: number) => `_tl_unbox_double(${g(i)})`;
+    const s = (i: number) => `_tl_any_to_string(${g(i)})`;
+
+    switch (name) {
+      case 'println':
+        return this.emitTempExpr(`_tl_println(${g(0)})`, lines, indent);
+      case 'print':
+        return this.emitTempExpr(`_tl_print(${g(0)})`, lines, indent);
+      case 'to_string':
+        return this.emitTempExpr(`_tl_to_string_any(${g(0)})`, lines, indent);
+      case 'concat':
+      case 'String_concat':
+        return this.emitTempExpr(`(void*)concat(${s(0)}, ${s(1)})`, lines, indent);
+      case 'len':
+      case 'length':
+      case 'Array_len':
+      case 'Array_length':
+      case 'String_len':
+        return this.emitTempExpr(`_tl_box_double(len(${g(0)}))`, lines, indent);
+      case 'parse_int':
+      case 'String_parseInt':
+        return this.emitTempExpr(`_tl_box_double(parse_int(${s(0)}))`, lines, indent);
+      case 'parse_float':
+      case 'String_parseFloat':
+        return this.emitTempExpr(`_tl_box_double(parse_float(${s(0)}))`, lines, indent);
+      case 'time_now':
+      case 'Date_now':
+        return this.emitTempExpr(`_tl_box_double(time_now())`, lines, indent);
+      case 'tl_frame_begin':
+        lines.push(`${indent}tl_frame_begin();`);
+        return 'NULL';
+      case 'tl_frame_end':
+        lines.push(`${indent}tl_frame_end();`);
+        return 'NULL';
+
+      case 'Math_min':
+      case 'min':
+        return this.emitTempExpr(`_tl_box_double(Math_min(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_max':
+      case 'max':
+        return this.emitTempExpr(`_tl_box_double(Math_max(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_atan2':
+      case 'atan2':
+        return this.emitTempExpr(`_tl_box_double(Math_atan2(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_log':
+      case 'log':
+        return this.emitTempExpr(`_tl_box_double(Math_log(${d(0)}))`, lines, indent);
+      case 'Math_random':
+      case 'random':
+        return this.emitTempExpr(`_tl_box_double(Math_random())`, lines, indent);
+      case 'Math_sqrt':
+      case 'sqrt':
+        return this.emitTempExpr(`_tl_box_double(Math_sqrt(${d(0)}))`, lines, indent);
+      case 'Math_pow':
+      case 'pow':
+        return this.emitTempExpr(`_tl_box_double(Math_pow(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_abs':
+      case 'abs':
+        return this.emitTempExpr(`_tl_box_double(Math_abs(${d(0)}))`, lines, indent);
+      case 'Math_floor':
+      case 'floor':
+        return this.emitTempExpr(`_tl_box_double(Math_floor(${d(0)}))`, lines, indent);
+      case 'Math_ceil':
+      case 'ceil':
+        return this.emitTempExpr(`_tl_box_double(Math_ceil(${d(0)}))`, lines, indent);
+      case 'Math_sin':
+      case 'sin':
+        return this.emitTempExpr(`_tl_box_double(Math_sin(${d(0)}))`, lines, indent);
+      case 'Math_cos':
+      case 'cos':
+        return this.emitTempExpr(`_tl_box_double(Math_cos(${d(0)}))`, lines, indent);
+      case 'Math_round':
+      case 'round':
+        return this.emitTempExpr(`_tl_box_double(Math_round(${d(0)}))`, lines, indent);
+      case 'Math_bitwise_and':
+        return this.emitTempExpr(`_tl_box_double(Math_bitwise_and(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_bitwise_or':
+        return this.emitTempExpr(`_tl_box_double(Math_bitwise_or(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_bitwise_xor':
+        return this.emitTempExpr(`_tl_box_double(Math_bitwise_xor(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_bitwise_not':
+        return this.emitTempExpr(`_tl_box_double(Math_bitwise_not(${d(0)}))`, lines, indent);
+      case 'Math_bitwise_shl':
+        return this.emitTempExpr(`_tl_box_double(Math_bitwise_shl(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_bitwise_shr':
+        return this.emitTempExpr(`_tl_box_double(Math_bitwise_shr(${d(0)}, ${d(1)}))`, lines, indent);
+
+      case 'map':
+      case 'Array_map':
+        return this.emitTempExpr(`Array_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'filter':
+      case 'Array_filter':
+        return this.emitTempExpr(`Array_filter(${g(0)}, ${g(1)})`, lines, indent);
+      case 'flatMap':
+        return this.emitTempExpr(`flatMap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Array_reduce':
+        return this.emitTempExpr(`Array_reduce(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Array_push':
+        return this.emitTempExpr(`Array_push(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Array_pop':
+        return this.emitTempExpr(`Array_pop(${g(0)})`, lines, indent);
+      case 'Array_concat':
+        return this.emitTempExpr(`Array_concat(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Array_slice':
+      case 'slice': {
+        const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
+        return this.emitTempExpr(`Array_slice(${g(0)}, ${d(1)}, ${end})`, lines, indent);
+      }
+      case 'Array_join': {
+        const delim = a.length >= 2 ? s(1) : '""';
+        return this.emitTempExpr(`(void*)Array_join(${g(0)}, ${delim})`, lines, indent);
+      }
+
+      case 'String_trim':
+        return this.emitTempExpr(`(void*)String_trim(${s(0)})`, lines, indent);
+      case 'String_toUpperCase':
+      case 'String_toUpper':
+        return this.emitTempExpr(`(void*)String_toUpperCase(${s(0)})`, lines, indent);
+      case 'String_toLowerCase':
+      case 'String_toLower':
+        return this.emitTempExpr(`(void*)String_toLowerCase(${s(0)})`, lines, indent);
+      case 'String_split':
+        return this.emitTempExpr(`String_split(${s(0)}, ${s(1)})`, lines, indent);
+      case 'String_slice': {
+        const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
+        return this.emitTempExpr(`(void*)String_slice(${s(0)}, ${d(1)}, ${end})`, lines, indent);
+      }
+      case 'String_substring': {
+        const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
+        return this.emitTempExpr(`(void*)String_substring(${s(0)}, ${d(1)}, ${end})`, lines, indent);
+      }
+      case 'String_contains':
+        return this.emitTempExpr(`_tl_box_bool(String_contains(${s(0)}, ${s(1)}))`, lines, indent);
+      case 'String_startsWith':
+        return this.emitTempExpr(`_tl_box_bool(String_startsWith(${s(0)}, ${s(1)}))`, lines, indent);
+      case 'String_endsWith':
+        return this.emitTempExpr(`_tl_box_bool(String_endsWith(${s(0)}, ${s(1)}))`, lines, indent);
+      case 'String_indexOf':
+        return this.emitTempExpr(`_tl_box_double(String_indexOf(${s(0)}, ${s(1)}))`, lines, indent);
+      case 'String_replace':
+        return this.emitTempExpr(`(void*)String_replace(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+
+      // Option
+      case 'Option_Some':
+      case 'Option_pure':
+      case 'Option_of':
+        return this.emitTempExpr(`Option_Some(${g(0)})`, lines, indent);
+      case 'Option_None':
+        return this.emitTempExpr('Option_None()', lines, indent);
+      case 'Option_isSome':
+        return this.emitTempExpr(`Option_isSome(${g(0)})`, lines, indent);
+      case 'Option_isNone':
+        return this.emitTempExpr(`Option_isNone(${g(0)})`, lines, indent);
+      case 'Option_getOrElse':
+        return this.emitTempExpr(`Option_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Option_map':
+        return this.emitTempExpr(`Option_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Option_flatMap':
+        return this.emitTempExpr(`Option_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Option_filter':
+        return this.emitTempExpr(`Option_filter(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Option_flatten':
+        return this.emitTempExpr(`Option_flatten(${g(0)})`, lines, indent);
+      case 'Option_orElse':
+        return this.emitTempExpr(`Option_orElse(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Option_fromNullable':
+        return this.emitTempExpr(`Option_fromNullable(${g(0)})`, lines, indent);
+
+      // Result
+      case 'Result_Ok':
+      case 'Result_pure':
+      case 'Result_of':
+        return this.emitTempExpr(`Result_Ok(${g(0)})`, lines, indent);
+      case 'Result_Err':
+        return this.emitTempExpr(`Result_Err(${g(0)})`, lines, indent);
+      case 'Result_isOk':
+        return this.emitTempExpr(`Result_isOk(${g(0)})`, lines, indent);
+      case 'Result_isErr':
+        return this.emitTempExpr(`Result_isErr(${g(0)})`, lines, indent);
+      case 'Result_getOrElse':
+        return this.emitTempExpr(`Result_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Result_map':
+        return this.emitTempExpr(`Result_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Result_mapError':
+        return this.emitTempExpr(`Result_mapError(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Result_flatMap':
+        return this.emitTempExpr(`Result_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Result_orElse':
+        return this.emitTempExpr(`Result_orElse(${g(0)}, ${g(1)})`, lines, indent);
+
+      // Either
+      case 'Either_Left':
+      case 'Either_left':
+        return this.emitTempExpr(`Either_Left(${g(0)})`, lines, indent);
+      case 'Either_Right':
+      case 'Either_right':
+      case 'Either_pure':
+      case 'Either_of':
+        return this.emitTempExpr(`Either_Right(${g(0)})`, lines, indent);
+      case 'Either_isLeft':
+        return this.emitTempExpr(`Either_isLeft(${g(0)})`, lines, indent);
+      case 'Either_isRight':
+        return this.emitTempExpr(`Either_isRight(${g(0)})`, lines, indent);
+      case 'Either_getOrElse':
+        return this.emitTempExpr(`Either_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Either_map':
+        return this.emitTempExpr(`Either_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Either_mapLeft':
+        return this.emitTempExpr(`Either_mapLeft(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Either_flatMap':
+        return this.emitTempExpr(`Either_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Either_swap':
+        return this.emitTempExpr(`Either_swap(${g(0)})`, lines, indent);
+
+      // Reader
+      case 'Reader_pure':
+      case 'Reader_of':
+        return this.emitTempExpr(`Reader_pure(${g(0)})`, lines, indent);
+      case 'Reader_ask':
+        return this.emitTempExpr('Reader_ask()', lines, indent);
+      case 'Reader_asks':
+        return this.emitTempExpr(`Reader_asks(${g(0)})`, lines, indent);
+      case 'Reader_run':
+        return this.emitTempExpr(`Reader_run(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Reader_map':
+        return this.emitTempExpr(`Reader_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Reader_flatMap':
+        return this.emitTempExpr(`Reader_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+
+      // Writer
+      case 'Writer_pure':
+      case 'Writer_of':
+        return this.emitTempExpr(`Writer_pure(${g(0)})`, lines, indent);
+      case 'Writer_tell':
+        return this.emitTempExpr(`Writer_tell(${g(0)})`, lines, indent);
+      case 'Writer_run':
+        return this.emitTempExpr(`Writer_run(${g(0)})`, lines, indent);
+      case 'Writer_value':
+        return this.emitTempExpr(`Writer_value(${g(0)})`, lines, indent);
+      case 'Writer_log':
+        return this.emitTempExpr(`Writer_log(${g(0)})`, lines, indent);
+      case 'Writer_map':
+        return this.emitTempExpr(`Writer_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Writer_flatMap':
+        return this.emitTempExpr(`Writer_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+
+      // State
+      case 'State_pure':
+      case 'State_of':
+        return this.emitTempExpr(`State_pure(${g(0)})`, lines, indent);
+      case 'State_get':
+        return this.emitTempExpr('State_get()', lines, indent);
+      case 'State_set':
+        return this.emitTempExpr(`State_set(${g(0)})`, lines, indent);
+      case 'State_modify':
+        return this.emitTempExpr(`State_modify(${g(0)})`, lines, indent);
+      case 'State_run':
+        return this.emitTempExpr(`State_run(${g(0)}, ${g(1)})`, lines, indent);
+      case 'State_evalState':
+        return this.emitTempExpr(`State_evalState(${g(0)}, ${g(1)})`, lines, indent);
+      case 'State_execState':
+        return this.emitTempExpr(`State_execState(${g(0)}, ${g(1)})`, lines, indent);
+      case 'State_map':
+        return this.emitTempExpr(`State_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'State_flatMap':
+        return this.emitTempExpr(`State_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+
+      // Task / IO
+      case 'Task_pure':
+      case 'Task_of':
+      case 'Task_succeed':
+      case 'IO_pure':
+      case 'IO_of':
+        return this.emitTempExpr(`Task_pure(${g(0)})`, lines, indent);
+      case 'Task_delay':
+      case 'IO_delay':
+        return this.emitTempExpr(`Task_delay(${g(0)})`, lines, indent);
+      case 'Task_run':
+      case 'IO_run':
+        return this.emitTempExpr(`Task_run(${g(0)})`, lines, indent);
+      case 'Task_map':
+      case 'IO_map':
+        return this.emitTempExpr(`Task_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Task_flatMap':
+      case 'IO_flatMap':
+        return this.emitTempExpr(`Task_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+
+      // Setoid & Ord
+      case 'Setoid_equals':
+        return this.emitTempExpr(`Setoid_equals(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Setoid_notEquals':
+        return this.emitTempExpr(`Setoid_notEquals(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Ord_Less':
+        return this.emitTempExpr('_tl_adt_new_named(0, "Less", 0)', lines, indent);
+      case 'Ord_Equal':
+        return this.emitTempExpr('_tl_adt_new_named(1, "Equal", 0)', lines, indent);
+      case 'Ord_Greater':
+        return this.emitTempExpr('_tl_adt_new_named(2, "Greater", 0)', lines, indent);
+      case 'Ord_compare':
+        return this.emitTempExpr(`Ord_compare(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Ord_min':
+        return this.emitTempExpr(`Ord_min(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Ord_max':
+        return this.emitTempExpr(`Ord_max(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Ord_clamp':
+        return this.emitTempExpr(`Ord_clamp(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Ord_between':
+        return this.emitTempExpr(`Ord_between(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Ord_isLess':
+        return this.emitTempExpr(`Ord_isLess(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Ord_isGreater':
+        return this.emitTempExpr(`Ord_isGreater(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Ord_isEqual':
+        return this.emitTempExpr(`Ord_isEqual(${g(0)}, ${g(1)})`, lines, indent);
+
+      // Semigroup, Monoid & Group
+      case 'Semigroup_combine':
+      case 'SemiGroup_combine':
+      case 'Monoid_combine':
+        return this.emitTempExpr(`Semigroup_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Semigroup_concatAll':
+      case 'Semigroup_combineAll':
+      case 'SemiGroup_concatAll':
+      case 'SemiGroup_combineAll':
+        return this.emitTempExpr(`Semigroup_concatAll(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_concatAll':
+        return this.emitTempExpr(`Monoid_concatAll(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_empty':
+        return this.emitTempExpr(`Monoid_empty(${g(0)})`, lines, indent);
+      case 'Monoid_Sum_empty':
+        return this.emitTempExpr('_tl_box_double(0.0)', lines, indent);
+      case 'Monoid_Sum_combine':
+        return this.emitTempExpr(`Monoid_Sum_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_Product_empty':
+        return this.emitTempExpr('_tl_box_double(1.0)', lines, indent);
+      case 'Monoid_Product_combine':
+        return this.emitTempExpr(`Monoid_Product_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_String_empty':
+        return this.emitTempExpr('(void*)""', lines, indent);
+      case 'Monoid_String_combine':
+        return this.emitTempExpr(`Monoid_String_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_Array_empty':
+        return this.emitTempExpr('_tl_array_new(0)', lines, indent);
+      case 'Monoid_Array_combine':
+        return this.emitTempExpr(`Monoid_Array_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_All_empty':
+        return this.emitTempExpr('_tl_box_bool(true)', lines, indent);
+      case 'Monoid_All_combine':
+        return this.emitTempExpr(`Monoid_All_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Monoid_Any_empty':
+        return this.emitTempExpr('_tl_box_bool(false)', lines, indent);
+      case 'Monoid_Any_combine':
+        return this.emitTempExpr(`Monoid_Any_combine(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Group_invert':
+        return this.emitTempExpr(`Group_invert(${g(0)})`, lines, indent);
+      case 'Group_subtract':
+        return this.emitTempExpr(`Group_subtract(${g(0)}, ${g(1)})`, lines, indent);
+
+      // Functor, Contravariant, Applicative, Validation, Bifunctor, Foldable
+      case 'Functor_map':
+        return this.emitTempExpr(`Functor_map(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Contravariant_cmap':
+      case 'Contravariant_contramap':
+        return this.emitTempExpr(`Contravariant_contramap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Applicative_pure':
+        return this.emitTempExpr(`Option_Some(${g(0)})`, lines, indent);
+      case 'Applicative_ap':
+        return this.emitTempExpr(`Applicative_ap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Applicative_lift2':
+        return this.emitTempExpr(`Applicative_lift2(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Validation_Valid':
+      case 'Validation_pure':
+        return this.emitTempExpr(`Validation_Valid(${g(0)})`, lines, indent);
+      case 'Validation_Invalid':
+        return this.emitTempExpr(`Validation_Invalid(${g(0)})`, lines, indent);
+      case 'Validation_isValid':
+        return this.emitTempExpr(`Validation_isValid(${g(0)})`, lines, indent);
+      case 'Validation_isInvalid':
+        return this.emitTempExpr(`Validation_isInvalid(${g(0)})`, lines, indent);
+      case 'Validation_accumulate':
+        return this.emitTempExpr(`Validation_accumulate(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Validation_getOrElse':
+        return this.emitTempExpr(`Validation_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Bifunctor_bimap':
+        return this.emitTempExpr(`Bifunctor_bimap(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Foldable_foldLeft':
+        return this.emitTempExpr(`Foldable_foldLeft(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+
+      // Node HTTP simulation
+      case 'Node_createApp':
+        return this.emitTempExpr('Node_createApp()', lines, indent);
+      case 'Node_get':
+        return this.emitTempExpr(`Node_get(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Node_post':
+        return this.emitTempExpr(`Node_post(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Node_use':
+        return this.emitTempExpr(`Node_use(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Node_listen':
+        return this.emitTempExpr(`Node_listen(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Node_send':
+        return this.emitTempExpr(`Node_send(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Node_json':
+        return this.emitTempExpr(`Node_json(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Node_status':
+        return this.emitTempExpr(`Node_status(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Node_now':
+        return this.emitTempExpr('Node_now()', lines, indent);
+
+      default:
+        return 'NULL';
+    }
+  }
+
+  private compileCon(
+    name: string,
+    args: CoreExpr[],
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    if (name === 'Record') {
+      const rec = this.nextTemp('rec');
+      lines.push(`${indent}void* ${rec} = _tl_record_new();`);
+      for (let i = 0; i + 1 < args.length; i += 2) {
+        const k = this.compileExpr(args[i], env, lines, indent);
+        const v = this.compileExpr(args[i + 1], env, lines, indent);
+        lines.push(`${indent}_tl_record_set(${rec}, _tl_any_to_string(${k}), ${v});`);
+      }
+      return rec;
+    }
+
+    if (name.startsWith('Tuple') || name === 'Array' || name === 'List') {
+      const compiled = args.map(a => this.compileExpr(a, env, lines, indent));
+      const argStr = compiled.length > 0 ? `, ${compiled.join(', ')}` : '';
+      return this.emitTempExpr(`_tl_array_new(${compiled.length}${argStr})`, lines, indent);
+    }
+
+    const info = this.adtCtors.get(name);
+    const tag = info ? info.tagIndex : 0;
+    const compiled = args.map(a => this.compileExpr(a, env, lines, indent));
+    const argStr = compiled.length > 0 ? `, ${compiled.join(', ')}` : '';
+    return this.emitTempExpr(`_tl_adt_new_named(${tag}, ${this.cStringLiteral(name)}, ${compiled.length}${argStr})`, lines, indent);
+  }
+
+  private compileCase(
+    scrutinee: CoreExpr,
+    arms: CoreCaseArm[],
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    const scr = this.compileExpr(scrutinee, env, lines, indent);
+    const res = this.nextTemp('match_res');
+    const matched = this.nextTemp('matched');
+    lines.push(`${indent}void* ${res} = NULL;`);
+    lines.push(`${indent}bool ${matched} = false;`);
+
+    for (const arm of arms) {
+      const armEnv = new Map(env);
+      const inner = `${indent}  `;
+      const conds: string[] = [];
+      const bindLines: string[] = [];
+      const pat = this.armToPattern(arm);
+      this.compilePattern(pat, scr, armEnv, conds, bindLines);
+
+      lines.push(`${indent}if (!${matched}) {`);
+      const condExpr = conds.length > 0 ? conds.join(' && ') : 'true';
+      lines.push(`${inner}if (${condExpr}) {`);
+      for (const bl of bindLines) lines.push(`${inner}  ${bl}`);
+
+      let guardOk = 'true';
+      if (arm.guard) {
+        const gVal = this.compileExpr(arm.guard, armEnv, lines, `${inner}  `);
+        guardOk = `_tl_unbox_bool(${gVal})`;
+      }
+      lines.push(`${inner}  if (${guardOk}) {`);
+      const bodyLines: string[] = [];
+      const armRes = this.compileExpr(arm.body, armEnv, bodyLines, `${inner}    `);
+      for (const bl of bodyLines) lines.push(bl);
+      lines.push(`${inner}    ${res} = ${armRes};`);
+      lines.push(`${inner}    ${matched} = true;`);
+      lines.push(`${inner}  }`);
+      lines.push(`${inner}}`);
+      lines.push(`${indent}}`);
+    }
+
+    lines.push(`${indent}(void)${matched};`);
+    return res;
+  }
+
+  private armToPattern(arm: CoreCaseArm): CorePattern {
+    if (arm.patternTree) return arm.patternTree;
+    if (arm.patternKind === 'wildcard' || arm.constructorName === '_') {
+      return { kind: 'wildcard' };
+    }
+    if (arm.patternKind === 'literal') {
+      return { kind: 'literal', value: arm.literalValue ?? null };
+    }
+    if (arm.patternKind === 'var' && arm.boundVars.length === 1) {
+      return { kind: 'var', name: arm.boundVars[0] };
+    }
+    if (arm.patternKind === 'record' && arm.recordFields) {
+      return { kind: 'record', fields: arm.recordFields };
+    }
+    if (arm.patternKind === 'tuple') {
+      return { kind: 'tuple', elements: arm.boundVars.map(v => ({ kind: 'var' as const, name: v })) };
+    }
+    return {
+      kind: 'ctor',
+      name: arm.constructorName,
+      args: arm.boundVars.map(v => ({ kind: 'var' as const, name: v })),
+    };
+  }
+
+  private compilePattern(
+    pat: CorePattern,
+    target: string,
+    env: Map<string, CVarBinding>,
+    conds: string[],
+    bindLines: string[]
+  ): void {
+    switch (pat.kind) {
+      case 'wildcard':
+        return;
+      case 'var': {
+        if (pat.name === '_') return;
+        const v = this.nextTemp('pv');
+        bindLines.push(`void* ${v} = ${target};`);
+        bindLines.push(`(void)${v};`);
+        env.set(pat.name, { cName: v, isCell: false });
+        return;
+      }
+      case 'literal': {
+        if (pat.value === null) {
+          conds.push(`(${target} == NULL)`);
+        } else if (typeof pat.value === 'boolean') {
+          conds.push(`_tl_eq_any(${target}, _tl_box_bool(${pat.value ? 'true' : 'false'}))`);
+        } else if (typeof pat.value === 'number') {
+          conds.push(`_tl_eq_any(${target}, _tl_box_double(${Number.isInteger(pat.value) ? `${pat.value}.0` : pat.value}))`);
+        } else {
+          conds.push(`_tl_eq_any(${target}, (void*)${this.cStringLiteral(pat.value)})`);
+        }
+        return;
+      }
+      case 'ctor': {
+        const info = this.adtCtors.get(pat.name);
+        if (info) {
+          conds.push(`(_tl_adt_tag(${target}) == ${info.tagIndex})`);
+        }
+        for (let i = 0; i < pat.args.length; i++) {
+          this.compilePattern(pat.args[i], `_tl_adt_field(${target}, ${i})`, env, conds, bindLines);
+        }
+        return;
+      }
+      case 'tuple': {
+        conds.push(`((int64_t)len(${target}) == ${pat.elements.length})`);
+        for (let i = 0; i < pat.elements.length; i++) {
+          this.compilePattern(pat.elements[i], `_tl_index_get(${target}, _tl_box_double(${i}.0))`, env, conds, bindLines);
+        }
+        return;
+      }
+      case 'record': {
+        for (const f of pat.fields) {
+          const expr = `_tl_record_get(${target}, ${this.cStringLiteral(f.name)})`;
+          if (f.subPattern) {
+            this.compilePattern(f.subPattern, expr, env, conds, bindLines);
+          } else {
+            const v = this.nextTemp('pf');
+            bindLines.push(`void* ${v} = ${expr};`);
+            bindLines.push(`(void)${v};`);
+            env.set(f.bindName || f.name, { cName: v, isCell: false });
+          }
+        }
+        return;
+      }
+      case 'as': {
+        const v = this.nextTemp('pa');
+        bindLines.push(`void* ${v} = ${target};`);
+        bindLines.push(`(void)${v};`);
+        env.set(pat.name, { cName: v, isCell: false });
+        this.compilePattern(pat.inner, target, env, conds, bindLines);
+        return;
+      }
+    }
+  }
+
+  private compilePrim(
+    op: string,
+    args: CoreExpr[],
+    env: Map<string, CVarBinding>,
+    lines: string[],
+    indent: string
+  ): string {
+    switch (op) {
+      case '+':
+        return this.emitTempExpr(
+          `_tl_add_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '-':
+        return this.emitTempExpr(
+          `_tl_sub_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '*':
+        return this.emitTempExpr(
+          `_tl_mul_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '/':
+        return this.emitTempExpr(
+          `_tl_div_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '%':
+        return this.emitTempExpr(
+          `_tl_mod_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '**':
+        return this.emitTempExpr(
+          `_tl_pow_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case 'neg':
+        return this.emitTempExpr(`_tl_neg_any(${this.compileExpr(args[0], env, lines, indent)})`, lines, indent);
+      case '!':
+        return this.emitTempExpr(`_tl_box_bool(!_tl_unbox_bool(${this.compileExpr(args[0], env, lines, indent)}))`, lines, indent);
+      case '==':
+      case '===':
+        return this.emitTempExpr(
+          `_tl_eq_box(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '!=':
+      case '!==':
+        return this.emitTempExpr(
+          `_tl_neq_box(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '<':
+        return this.emitTempExpr(
+          `_tl_lt_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '<=':
+        return this.emitTempExpr(
+          `_tl_le_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '>':
+        return this.emitTempExpr(
+          `_tl_gt_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '>=':
+        return this.emitTempExpr(
+          `_tl_ge_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+          lines,
+          indent
+        );
+      case '&&': {
+        const res = this.nextTemp('and');
+        const lhs = this.compileExpr(args[0], env, lines, indent);
+        lines.push(`${indent}void* ${res} = _tl_box_bool(false);`);
+        lines.push(`${indent}if (_tl_unbox_bool(${lhs})) {`);
+        const rhs = this.compileExpr(args[1], env, lines, `${indent}  `);
+        lines.push(`${indent}  ${res} = _tl_box_bool(_tl_unbox_bool(${rhs}));`);
+        lines.push(`${indent}}`);
+        return res;
+      }
+      case '||': {
+        const res = this.nextTemp('or');
+        const lhs = this.compileExpr(args[0], env, lines, indent);
+        lines.push(`${indent}void* ${res} = _tl_box_bool(true);`);
+        lines.push(`${indent}if (!_tl_unbox_bool(${lhs})) {`);
+        const rhs = this.compileExpr(args[1], env, lines, `${indent}  `);
+        lines.push(`${indent}  ${res} = _tl_box_bool(_tl_unbox_bool(${rhs}));`);
+        lines.push(`${indent}}`);
+        return res;
+      }
+      case 'range':
+      case 'range_inclusive': {
+        const s = this.compileExpr(args[0], env, lines, indent);
+        const e = this.compileExpr(args[1], env, lines, indent);
+        return this.emitTempExpr(
+          `_tl_range(_tl_unbox_double(${s}), _tl_unbox_double(${e}), ${op === 'range_inclusive' ? 'true' : 'false'})`,
+          lines,
+          indent
+        );
+      }
+      case 'assign': {
+        const target = args[0];
+        const rhs = this.compileExpr(args[1], env, lines, indent);
+        const targetName =
+          target?.kind === 'e_lit' && typeof target.value === 'string'
+            ? target.value
+            : target?.kind === 'e_var'
+            ? target.name
+            : null;
+        if (targetName) {
+          if (env.has(targetName)) {
+            const b = env.get(targetName)!;
+            if (b.isCell) {
+              lines.push(`${indent}_tl_cell_set(${b.cName}, ${rhs});`);
+            } else {
+              lines.push(`${indent}${b.cName} = ${rhs};`);
+            }
+          } else if (this.globalCNameMap.has(targetName)) {
+            lines.push(`${indent}${this.globalCNameMap.get(targetName)!} = ${rhs};`);
+          }
+        }
+        return rhs;
+      }
+      case 'field_get': {
+        const obj = this.compileExpr(args[0], env, lines, indent);
+        const key = this.compileExpr(args[1], env, lines, indent);
+        return this.emitTempExpr(`_tl_record_get(${obj}, _tl_any_to_string(${key}))`, lines, indent);
+      }
+      case 'field_assign': {
+        const obj = this.compileExpr(args[0], env, lines, indent);
+        const key = this.compileExpr(args[1], env, lines, indent);
+        const val = this.compileExpr(args[2], env, lines, indent);
+        lines.push(`${indent}_tl_record_set(${obj}, _tl_any_to_string(${key}), ${val});`);
+        return val;
+      }
+      case 'record_update': {
+        const base = this.compileExpr(args[0], env, lines, indent);
+        const copy = this.nextTemp('rec');
+        lines.push(`${indent}void* ${copy} = _tl_record_new();`);
+        lines.push(`${indent}_tl_record_copy(${copy}, ${base});`);
+        for (let i = 1; i + 1 < args.length; i += 2) {
+          const k = this.compileExpr(args[i], env, lines, indent);
+          const v = this.compileExpr(args[i + 1], env, lines, indent);
+          lines.push(`${indent}_tl_record_set(${copy}, _tl_any_to_string(${k}), ${v});`);
+        }
+        return copy;
+      }
+      case 'index': {
+        const target = this.compileExpr(args[0], env, lines, indent);
+        const idx = this.compileExpr(args[1], env, lines, indent);
+        return this.emitTempExpr(`_tl_index_get(${target}, ${idx})`, lines, indent);
+      }
+      case 'index_assign': {
+        const target = this.compileExpr(args[0], env, lines, indent);
+        const idx = this.compileExpr(args[1], env, lines, indent);
+        const val = this.compileExpr(args[2], env, lines, indent);
+        lines.push(`${indent}_tl_index_set(${target}, ${idx}, ${val});`);
+        return val;
+      }
+      case 'make_method': {
+        const clos = this.compileExpr(args[0], env, lines, indent);
+        return this.emitTempExpr(`_tl_mark_method(${clos})`, lines, indent);
+      }
+      case 'method_call': {
+        const obj = this.compileExpr(args[0], env, lines, indent);
+        const methodName = args[1].kind === 'e_lit' && typeof args[1].value === 'string' ? args[1].value : '';
+        const callArgs = args.slice(2).map(a => this.compileExpr(a, env, lines, indent));
+        const extra = callArgs.length > 0 ? `, ${callArgs.join(', ')}` : '';
+        return this.emitTempExpr(
+          `_tl_call_member(${obj}, ${this.cStringLiteral(methodName)}, ${callArgs.length}${extra})`,
+          lines,
+          indent
+        );
+      }
+      case 'if': {
+        const res = this.nextTemp('if');
+        const cond = this.compileExpr(args[0], env, lines, indent);
+        lines.push(`${indent}void* ${res} = NULL;`);
+        lines.push(`${indent}if (_tl_unbox_bool(${cond})) {`);
+        const tVal = this.compileExpr(args[1], env, lines, `${indent}  `);
+        lines.push(`${indent}  ${res} = ${tVal};`);
+        lines.push(`${indent}} else {`);
+        const eVal = this.compileExpr(args[2] ?? { kind: 'e_lit', value: null }, env, lines, `${indent}  `);
+        lines.push(`${indent}  ${res} = ${eVal};`);
+        lines.push(`${indent}}`);
+        return res;
+      }
+      case 'switch': {
+        const res = this.nextTemp('sw');
+        const matched = this.nextTemp('swm');
+        const fall = this.nextTemp('fall');
+        const disc = this.compileExpr(args[0], env, lines, indent);
+        lines.push(`${indent}void* ${res} = NULL;`);
+        lines.push(`${indent}bool ${matched} = false;`);
+        lines.push(`${indent}bool ${fall} = false;`);
+        const numCases = args[1]?.kind === 'e_lit' && typeof args[1].value === 'number' ? args[1].value : 0;
+        let cursor = 2;
+        for (let i = 0; i < numCases; i++) {
+          const numValsExpr = args[cursor];
+          const numVals = numValsExpr?.kind === 'e_lit' && typeof numValsExpr.value === 'number' ? numValsExpr.value : 0;
+          cursor++;
+          const vals = args.slice(cursor, cursor + numVals);
+          cursor += numVals;
+          const body = args[cursor++];
+          const hit = this.nextTemp('hit');
+          lines.push(`${indent}if (!${matched} || ${fall}) {`);
+          lines.push(`${indent}  bool ${hit} = ${fall};`);
+          lines.push(`${indent}  if (!${hit}) {`);
+          const cConds = vals.map(v => `_tl_eq_any(${disc}, ${this.compileExpr(v, env, lines, `${indent}    `)})`);
+          lines.push(`${indent}    if (${cConds.length > 0 ? cConds.join(' || ') : 'false'}) ${hit} = true;`);
+          lines.push(`${indent}  }`);
+          lines.push(`${indent}  if (${hit}) {`);
+          lines.push(`${indent}    ${fall} = false;`);
+          lines.push(`${indent}    ${matched} = true;`);
+          lines.push(`${indent}    do {`);
+          this.switchFallFlagStack.push(fall);
+          const bVal = this.compileExpr(body, env, lines, `${indent}      `);
+          this.switchFallFlagStack.pop();
+          lines.push(`${indent}      ${res} = ${bVal};`);
+          lines.push(`${indent}    } while (0);`);
+          lines.push(`${indent}  }`);
+          lines.push(`${indent}}`);
+        }
+        if (cursor < args.length) {
+          lines.push(`${indent}if (!${matched} || ${fall}) {`);
+          lines.push(`${indent}  ${fall} = false;`);
+          lines.push(`${indent}  do {`);
+          this.switchFallFlagStack.push(fall);
+          const dVal = this.compileExpr(args[cursor], env, lines, `${indent}    `);
+          this.switchFallFlagStack.pop();
+          lines.push(`${indent}    ${res} = ${dVal};`);
+          lines.push(`${indent}  } while (0);`);
+          lines.push(`${indent}}`);
+        }
+        lines.push(`${indent}(void)${matched};`);
+        lines.push(`${indent}(void)${fall};`);
+        return res;
+      }
+      case 'while': {
+        lines.push(`${indent}while (true) {`);
+        const cond = this.compileExpr(args[0], env, lines, `${indent}  `);
+        lines.push(`${indent}  if (!_tl_unbox_bool(${cond})) break;`);
+        this.switchFallFlagStack.push(null);
+        const bodyVal = this.compileExpr(args[1], env, lines, `${indent}  `);
+        this.switchFallFlagStack.pop();
+        lines.push(`${indent}  (void)${bodyVal};`);
+        lines.push(`${indent}}`);
+        return 'NULL';
+      }
+      case 'for': {
+        const firstFlag = this.nextTemp('ff');
+        lines.push(`${indent}bool ${firstFlag} = false;`);
+        lines.push(`${indent}while (true) {`);
+        lines.push(`${indent}  if (${firstFlag}) {`);
+        const upd = this.compileExpr(args[1], env, lines, `${indent}    `);
+        lines.push(`${indent}    (void)${upd};`);
+        lines.push(`${indent}  }`);
+        lines.push(`${indent}  ${firstFlag} = true;`);
+        const cond = this.compileExpr(args[0], env, lines, `${indent}  `);
+        lines.push(`${indent}  if (!_tl_unbox_bool(${cond})) break;`);
+        this.switchFallFlagStack.push(null);
+        const bodyVal = this.compileExpr(args[2], env, lines, `${indent}  `);
+        this.switchFallFlagStack.pop();
+        lines.push(`${indent}  (void)${bodyVal};`);
+        lines.push(`${indent}}`);
+        return 'NULL';
+      }
+      case 'break': {
+        const swFall = this.switchFallFlagStack.length > 0 ? this.switchFallFlagStack[this.switchFallFlagStack.length - 1] : null;
+        if (swFall) {
+          lines.push(`${indent}${swFall} = false; break;`);
+        } else {
+          lines.push(`${indent}break;`);
+        }
+        return 'NULL';
+      }
+      case 'continue': {
+        const swFall = this.switchFallFlagStack.length > 0 ? this.switchFallFlagStack[this.switchFallFlagStack.length - 1] : null;
+        if (swFall) {
+          lines.push(`${indent}${swFall} = true; break;`);
+        } else {
+          lines.push(`${indent}continue;`);
+        }
+        return 'NULL';
+      }
+      case 'return': {
+        const rv = this.compileExpr(args[0] ?? { kind: 'e_lit', value: null }, env, lines, indent);
+        if (this.inMain) {
+          lines.push(`${indent}return (int)_tl_unbox_double(${rv});`);
+        } else {
+          lines.push(`${indent}return ${rv};`);
+        }
+        return 'NULL';
+      }
+      default:
+        return 'NULL';
+    }
+  }
+
+  private buildExternSig(ext: CoreExternDecl): CExternSig {
+    return {
+      name: ext.name,
+      cSymbol: ext.cSymbol || ext.name,
+      retType: this.coreTypeToExternC(ext.returnType),
+      paramTypes: (ext.params || []).map(p => this.coreTypeToExternC(p.type)),
+    };
+  }
+
+  private coreTypeToExternC(ct?: CoreType): ExternCType {
+    if (!ct) return 'const char*';
+    if (ct.kind === 't_primitive' || ct.kind === 't_var' || (ct.kind === 't_con' && (!ct.args || ct.args.length === 0))) {
+      switch (ct.name) {
+        case 'void':
+        case 'unit':
+        case 'null':
+          return 'void';
+        case 'boolean':
+        case 'bool':
+          return 'bool';
+        case 'i32':
+        case 'int':
+          return 'int32_t';
+        case 'i64':
+        case 'long':
+          return 'int64_t';
+        case 'f32':
+        case 'float':
+          return 'float';
+        case 'f64':
+        case 'double':
+        case 'number':
+          return 'double';
+        case 'string':
+          return 'const char*';
+        default:
+          return 'const char*';
+      }
+    }
+    return 'const char*';
+  }
+
+  private isLocalFnValue(expr: CoreExpr): boolean {
+    if (expr.kind === 'e_lam') return true;
+    return expr.kind === 'e_prim' && expr.op === 'make_method' && expr.args[0]?.kind === 'e_lam';
+  }
+
+  private unrollApp(expr: CoreExpr): { callee: CoreExpr; args: CoreExpr[] } {
+    const args: CoreExpr[] = [];
+    let cur: CoreExpr = expr;
+    while (cur.kind === 'e_app') {
+      args.unshift(cur.arg);
+      cur = cur.fn;
+    }
+    return { callee: cur, args };
+  }
+
+  private collectFreeVars(expr: CoreExpr, bound: Set<string>, out = new Set<string>()): Set<string> {
+    switch (expr.kind) {
+      case 'e_var':
+        if (!bound.has(expr.name)) out.add(expr.name);
+        break;
+      case 'e_lam': {
+        const inner = new Set(bound);
+        inner.add(expr.param);
+        this.collectFreeVars(expr.body, inner, out);
+        break;
+      }
+      case 'e_let': {
+        this.collectFreeVars(expr.val, bound, out);
+        const inner = new Set(bound);
+        inner.add(expr.name);
+        this.collectFreeVars(expr.body, inner, out);
+        break;
+      }
+      case 'e_app':
+        this.collectFreeVars(expr.fn, bound, out);
+        this.collectFreeVars(expr.arg, bound, out);
+        break;
+      case 'e_con':
+        for (const a of expr.args) this.collectFreeVars(a, bound, out);
+        break;
+      case 'e_prim':
+        if (expr.op === 'assign' && expr.args[0]?.kind === 'e_lit' && typeof expr.args[0].value === 'string') {
+          if (!bound.has(expr.args[0].value)) out.add(expr.args[0].value);
+        }
+        for (const a of expr.args) this.collectFreeVars(a, bound, out);
+        break;
+      case 'e_case':
+        this.collectFreeVars(expr.scrutinee, bound, out);
+        for (const arm of expr.arms) {
+          const inner = new Set(bound);
+          for (const v of arm.boundVars) inner.add(v);
+          if (arm.patternTree) this.collectPatternVars(arm.patternTree, inner);
+          if (arm.guard) this.collectFreeVars(arm.guard, inner, out);
+          this.collectFreeVars(arm.body, inner, out);
+        }
+        break;
+      case 'e_lit':
+        break;
+    }
+    return out;
+  }
+
+  private collectCapturedVars(expr: CoreExpr, out = new Set<string>()): Set<string> {
+    switch (expr.kind) {
+      case 'e_lam': {
+        const free = this.collectFreeVars(expr.body, new Set([expr.param]));
+        for (const fv of free) out.add(fv);
+        this.collectCapturedVars(expr.body, out);
+        break;
+      }
+      case 'e_let':
+        this.collectCapturedVars(expr.val, out);
+        this.collectCapturedVars(expr.body, out);
+        break;
+      case 'e_app':
+        this.collectCapturedVars(expr.fn, out);
+        this.collectCapturedVars(expr.arg, out);
+        break;
+      case 'e_con':
+      case 'e_prim':
+        for (const a of expr.args) this.collectCapturedVars(a, out);
+        break;
+      case 'e_case':
+        this.collectCapturedVars(expr.scrutinee, out);
+        for (const arm of expr.arms) {
+          if (arm.guard) this.collectCapturedVars(arm.guard, out);
+          this.collectCapturedVars(arm.body, out);
+        }
+        break;
+      default:
+        break;
+    }
+    return out;
+  }
+
+  private collectAssignedVars(expr: CoreExpr, out = new Set<string>()): Set<string> {
+    switch (expr.kind) {
+      case 'e_prim':
+        if (expr.op === 'assign') {
+          const target = expr.args[0];
+          if (target?.kind === 'e_lit' && typeof target.value === 'string') {
+            out.add(target.value);
+          } else if (target?.kind === 'e_var') {
+            out.add(target.name);
+          }
+        }
+        for (const a of expr.args) this.collectAssignedVars(a, out);
+        break;
+      case 'e_let':
+        this.collectAssignedVars(expr.val, out);
+        this.collectAssignedVars(expr.body, out);
+        break;
+      case 'e_lam':
+        this.collectAssignedVars(expr.body, out);
+        break;
+      case 'e_app':
+        this.collectAssignedVars(expr.fn, out);
+        this.collectAssignedVars(expr.arg, out);
+        break;
+      case 'e_con':
+        for (const a of expr.args) this.collectAssignedVars(a, out);
+        break;
+      case 'e_case':
+        this.collectAssignedVars(expr.scrutinee, out);
+        for (const arm of expr.arms) {
+          if (arm.guard) this.collectAssignedVars(arm.guard, out);
+          this.collectAssignedVars(arm.body, out);
+        }
+        break;
+      default:
+        break;
+    }
+    return out;
+  }
+
+  private collectPatternVars(pat: CorePattern, out: Set<string>): void {
+    switch (pat.kind) {
+      case 'var':
+        out.add(pat.name);
+        break;
+      case 'as':
+        out.add(pat.name);
+        this.collectPatternVars(pat.inner, out);
+        break;
+      case 'ctor':
+        for (const a of pat.args) this.collectPatternVars(a, out);
+        break;
+      case 'tuple':
+        for (const e of pat.elements) this.collectPatternVars(e, out);
+        break;
+      case 'record':
+        for (const f of pat.fields) {
+          if (f.subPattern) this.collectPatternVars(f.subPattern, out);
+          else out.add(f.bindName || f.name);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private emitTempExpr(cExpr: string, lines: string[], indent: string): string {
+    const t = this.nextTemp('t');
+    lines.push(`${indent}void* ${t} = ${cExpr};`);
+    return t;
+  }
+
+  private nextTemp(prefix: string): string {
+    return `_${prefix}_${this.tempCounter++}`;
+  }
+
+  private sanitize(name: string): string {
+    return name.replace(/[^a-zA-Z0-9_]/g, '_');
+  }
+
+  private cStringLiteral(s: string): string {
+    let out = '"';
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\') out += '\\\\';
+      else if (ch === '"') out += '\\"';
+      else if (ch === '\n') out += '\\n';
+      else if (ch === '\r') out += '\\r';
+      else if (ch === '\t') out += '\\t';
+      else if (ch.charCodeAt(0) < 32) {
+        out += `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`;
+      } else {
+        out += ch;
+      }
+    }
+    return `${out}"`;
+  }
+}

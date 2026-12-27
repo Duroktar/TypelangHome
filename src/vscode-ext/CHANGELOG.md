@@ -1,0 +1,91 @@
+# Changelog
+
+All notable changes to the **TypeLang** VS Code extension are documented in this file.
+
+## [0.5.0] - 2026-12-24
+
+Added the opaque-pointer LLVM/Clang native & WebAssembly toolchain, prebuilt native self-hosted compiler artifacts, target benchmarks, and live TypeScript/Native compiler switching in the LSP and VS Code extension.
+
+- Added `typelang.compiler.engine` (`typescript` | `native`), `typelang.compiler.nativePath`, and `typelang.compiler.fallbackToTypeScript` VS Code settings with a live status bar indicator and QuickPick commands (`TypeLang: Select Compiler Engine`, `TypeLang: Toggle Compiler Engine`).
+- Added the engine resolver module (`engine.ts`) in the TypeLang LSP server with `typelang/getEngineStatus` and `typelang/setEngine` custom requests, automatic native binary discovery, and graceful TypeScript fallback.
+- Migrated the LLVM IR pipeline and SSA VM to modern opaque pointers (`ptr`) for Clang 15+, adding both `wasm32-wasip1` (WASI) and freestanding `wasm32-unknown-unknown` (`wasm-js`) targets with generated `.mjs` host loaders.
+- Fixed edge cases uncovered by TDD across short-circuiting `&&`/`||`, dynamic `+=`, `switch` early `return`/`continue` typing, negative numeric patterns, guarded `match` fallback ordering, high-arity closures, nested WASM frame arenas, and C99 `Math.round` parity.
+- Added prebuilt self-hosted native compiler downloads (`linux-x64`, `wasm-wasi`, `wasm-js`) and cross-target performance benchmarks to the Downloads page.
+
+## [0.4.2] - 2026-12-21
+
+Added inline variable value display while debugging TypeLang in VS Code.
+
+- Added `getInlineValues` in the TypeLang LSP analyzer (scope-aware AST/token lookup for parameters, local/captured variables, `match` pattern bindings, `for` loop variables, and field-access expressions up to the stopped line, skipping sibling functions, unexecuted lines, callees, strings, and duplicates per line).
+- Added the `typelang/inlineValues` custom LSP request and `experimental.inlineValuesProvider` capability in the language server.
+- Registered `vscode.languages.registerInlineValuesProvider` in the VS Code extension client to resolve variable lookups and evaluatable expressions against active DAP debug sessions.
+
+## [0.4.1] - 2026-12-21
+
+Hardened multi-file Core IR bundling and native C11 module compilation across submodules, wildcard imports, cross-module mutable globals, and imported C FFI wrappers.
+
+- Fixed `CoreLowerer` to register nested `module` and `extern module` declarations as parent module members and bind imported submodules via `modAliases` for named and wildcard (`{ * }`) imports.
+- Fixed `CoreCCodeGen.collectFreeVars` to track write-only `assign` targets so functions and closures that mutate module-level `let mut` globals or captured variables without reading them always emit the shared global/cell.
+- Extended `npm run test:c-examples` to bundle multi-file canonical examples via `compileAndBundleWorkspace` (49/49 passing under `-std=c11 -O2 -Wall -Wextra -Werror` with exact `LLVMInterpreter` stdout parity) and added multi-file Core IR and native C11 CLI integration tests.
+
+## [0.4.0] - 2026-12-21
+
+Added the strict ISO C11 native backend (`--target c` / `--backend auto|llvm|c`) with typed `extern` C FFI, frame arena runtime, and full single-file canonical example parity.
+
+- Added `CoreCCodeGen` emitting strict ISO C11 (`-std=c11 -O2 -Wall -Wextra -Werror`) backed by `runtime/tl_llvm_runtime.{h,c}` and typed C ABI `extern` marshaling.
+- Added `TL_MAYBE_UNUSED`, self/mutually-recursive local closure chains, `switch` fallthrough (`continue`) lowering, named ADT tags, deep record/array equality, and exact JS-matching double formatting.
+- Added in-place `arr.push()` / built-in Array & String method dispatch in `_tl_call_member`, dual `(arr, fn)` / `(fn, arr)` order support for `map` / `filter` / `flatMap`, and monadic/algebraic/Node stdlib runtime helpers (`Option`, `Result`, `Either`, `Reader`, `Writer`, `State`, `Task`, `Setoid`, `Ord`, `Semigroup`, `Monoid`, `Group`, `Functor`, `Applicative`, `Validation`, `Bifunctor`, `Foldable`).
+- Added `npm run test:c-examples` verifying 47/47 single-file non-extern canonical examples with exact stdout parity against `LLVMInterpreter`.
+
+## [0.3.2] - 2026-12-20
+
+Fixed breakpoints on the last (returning) line of functions, blocks, and branches.
+
+- Added executable line tracking and `onStepExpr` debug hooks for implicit trailing block return expressions (`e_block.result`), `if` / `else` branches, `match` arms, `switch` cases, and `where` bodies so breakpoints verify and pause right before returning.
+
+## [0.3.1] - 2026-12-20
+
+Fixed missing red breakpoint dots in the VS Code editor gutter for `.tl` files.
+
+- Added `contributes.breakpoints` for language `typelang` in the extension manifest so line breakpoints and conditional breakpoints can be toggled directly in the editor gutter (`F9` or click).
+
+## [0.3.0] - 2026-12-20
+
+Integrated **Debug Adapter Protocol (DAP)** support backed by the TypeLang AST evaluator for exact source stepping across single-file and multi-module projects.
+
+- Added bundled **TypeLang DAP Adapter** (`dist/dap.cjs`) running the debuggee inside an isolated worker thread with `Atomics`-synchronized pausing and live inspection.
+- Added **Line Breakpoints & Conditional Breakpoints** with executable-line snapping across entry files and imported modules.
+- Added **Exception Breakpoints** (`All Exceptions` and `Uncaught Exceptions`) with stack frame capture and `exceptionInfo` reporting.
+- Added **Step Over, Step Into, Step Out, Continue & Pause** with call stack inspection, `Locals` / `Closure` / `Module` scopes, expandable arrays/records/GADT values, Debug Console stdout, hover evaluation, and live Watch expressions.
+- Added **VS Code Launch Presets** (`TypeLang: Debug Active File` and `TypeLang: Debug Project Entry`) plus a `DebugConfigurationProvider` supporting F5 debugging without a `launch.json`.
+- Added the **`typelang debug`** CLI command supporting both an interactive terminal debugger and raw stdio `--dap` mode.
+
+## [0.2.0] - 2026-12-19
+
+Full LSP refactoring & quick-fix support plus single-source versioning synced with the TypeLang compiler and CLI.
+
+- Added cross-file **Rename Symbol** (`F2`) with `prepareRename` validation and multi-file `WorkspaceEdit` support.
+- Added **Find All References** (`Shift+F12`) respecting lexical scoping and strict `export` boundaries across workspace files.
+- Added **Signature Help** triggered on `(` and `,` for functions, module methods, and constructors.
+- Added **Document Formatting** (`Shift+Alt+F` / Format Document) powered by `formatTypeLangCode`.
+- Added **Code Actions & Quick Fixes** (`Ctrl+.` / `Cmd+.`) for compiler diagnostic quick fixes and missing-import suggestions from workspace exports.
+- Adopted a single-source-of-truth versioning workflow syncing root `package.json`, `src/lang/version.ts`, `src/lsp/package.json`, `src/vscode-ext/package.json`, and extension manifest metadata.
+- Updated `CHANGELOG.md` parsing so `.vsix` release manifests stay automatically synchronized with changelog entries.
+
+## [0.1.0] - 2026-12-19
+
+Incremental Language Server, responsive typing debounce, and version parity with the TypeLang compiler.
+
+- Synced extension version to `0.1.0` to match the TypeLang compiler and CLI.
+- Bundled the optimized incremental Language Server with SHA-256 content-hash caching and targeted reverse-dependency invalidation.
+- Added trailing edit debounce (140ms) with a 500ms max-wait cap for smooth typing under rapid or automated edits.
+- Removed the redundant standalone double-check on valid files during workspace validation.
+- Added bounded `(filePath, contentHash)` analysis caching for repeated hover, definition, and completion requests.
+- Updated workspace file watcher to track `**/*.{tl,toml,jsonc,lock}` instead of boilerplate `.clientrc`.
+- Added bundled `README.md` and `CHANGELOG.md` for VS Code's Extensions panel.
+
+## [0.0.1] - 2026-01-15
+
+Initial extension scaffold with TextMate highlighting and LSP entrypoint.
+
+- Initial VS Code extension scaffold with TextMate grammar (`source.tl`), language configuration, and LSP client/server entrypoint.

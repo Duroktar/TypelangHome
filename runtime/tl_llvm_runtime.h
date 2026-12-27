@@ -1,0 +1,360 @@
+#ifndef TL_LLVM_RUNTIME_H
+#define TL_LLVM_RUNTIME_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ============================================================================
+ * TypeLang Native LLVM IR C Runtime Library
+ * Implements every @_tl_* and stdlib helper emitted by CoreLLVMCodeGen.
+ * Pure C11, zero dependencies beyond libc + libm.
+ * ============================================================================ */
+
+/* Frame arena allocator for zero-leak 60 FPS game/simulation loops */
+void tl_frame_begin(void);
+void tl_frame_end(void);
+void* tl_frame_alloc(size_t size);
+size_t tl_frame_bytes_used(void);
+
+/* Boxing / unboxing & dynamic equality/formatting */
+void* _tl_box_double(double v);
+void* _tl_box_bool(bool b);
+double _tl_unbox_double(void* p);
+bool _tl_unbox_bool(void* p);
+bool _tl_eq_any(void* a, void* b);
+char* _tl_bool_to_string(bool b);
+char* _tl_any_to_string(void* p);
+
+/* Records / arrays */
+void* _tl_record_new(void);
+void* _tl_record_new_static(int32_t count, ...);
+void _tl_record_set(void* rec, const char* key, void* val);
+void _tl_record_set_slot(void* rec, int32_t slot, const char* key, void* val);
+void _tl_record_copy(void* dst, void* src);
+void* _tl_record_get(void* rec, const char* key);
+void* _tl_record_get_slot(void* rec, int32_t slot, const char* key);
+void _tl_array_register(void* arr);
+void* _tl_array_push(void* arr, void* val);
+void* _tl_num_array_empty(void);
+void* _tl_num_array_new(int32_t count, ...);
+void* _tl_num_array_from(void* arr);
+void _tl_num_array_register(void* arr);
+void* _tl_num_array_push(void* arr, double val);
+double _tl_num_array_get(void* arr, double idx);
+void _tl_num_array_set(void* arr, double idx, double val);
+
+/* Closure environments & mutable cells */
+void* _tl_env_alloc(int32_t count);
+void _tl_env_set(void* env, int32_t idx, void* val);
+void* _tl_env_get(void* env, int32_t idx);
+void* _tl_cell_new(void* val);
+void* _tl_cell_get(void* cell);
+void _tl_cell_set(void* cell, void* val);
+
+/* Closures, function refs, methods & dynamic calls */
+void* _tl_make_closure(void* fn_ptr, void* env);
+void* _tl_make_fn_ref(void* fn_ptr);
+void* _tl_mark_method(void* clos);
+void* _tl_call_closure_d(void* clos, ...);
+void* _tl_call_closure_b(void* clos, ...);
+void* _tl_call_closure_p(void* clos, ...);
+void* _tl_call_closure_argv(void* clos, int32_t argc, void** argv);
+void* _tl_call_member(void* obj, const char* name, int32_t argc, ...);
+void* _tl_call_member_argv(void* obj, const char* name, int32_t argc, void** argv);
+
+/* Ranges & collection helpers */
+void* _tl_range(double start, double end, bool inclusive);
+void* map(void* collection, void* fn);
+void* filter(void* collection, void* fn);
+void* flatMap(void* collection, void* fn);
+void* Array_map(void* arr, void* fn);
+void* Array_filter(void* arr, void* fn);
+void* Array_reduce(void* arr, void* fn, void* init);
+void* Array_push(void* arr, void* val);
+void* Array_pop(void* arr);
+void* Array_slice(void* arr, double start, double end);
+void* Array_concat(void* a, void* b);
+char* Array_join(void* arr, const char* delim);
+void* Array_reverse(void* arr);
+bool Array_includes(void* arr, void* val);
+double Array_indexOf(void* arr, void* val);
+void* Array_find(void* arr, void* pred);
+bool Array_some(void* arr, void* pred);
+bool Array_every(void* arr, void* pred);
+void* Array_flatMap(void* arr, void* fn);
+void* Array_sort(void* arr);
+void* Array_range(double start, double end);
+
+/* String stdlib helpers */
+char* String_concat(const char* a, const char* b);
+char* String_trim(const char* s);
+char* String_toUpperCase(const char* s);
+char* String_toLowerCase(const char* s);
+void* String_split(const char* s, const char* delim);
+char* String_slice(const char* s, double start, double end);
+char* String_substring(const char* s, double start, double end);
+bool String_contains(const char* s, const char* needle);
+bool String_startsWith(const char* s, const char* prefix);
+bool String_endsWith(const char* s, const char* suffix);
+double String_indexOf(const char* s, const char* needle);
+char* String_replace(const char* s, const char* search, const char* replacement);
+double String_charCodeAt(const char* s, double idx);
+char* String_fromCharCode(double code);
+char* String_repeat(const char* s, double count);
+char* String_padStart(const char* s, double target_len, const char* pad);
+char* String_padEnd(const char* s, double target_len, const char* pad);
+double String_lastIndexOf(const char* s, const char* needle);
+char* String_replaceAll(const char* s, const char* search, const char* replacement);
+bool String_isEmpty(const char* s);
+
+/* Map / Set / JSON stdlib helpers */
+void* Map_new(void);
+void* Map_set(void* map, const char* key, void* val);
+void* Map_get(void* map, const char* key);
+bool Map_has(void* map, const char* key);
+bool Map_delete(void* map, const char* key);
+void* Map_keys(void* map);
+void* Map_values(void* map);
+void* Map_entries(void* map);
+double Map_size(void* map);
+void Map_clear(void* map);
+
+void* Set_new(void);
+void* Set_add(void* set, void* val);
+bool Set_has(void* set, void* val);
+bool Set_delete(void* set, void* val);
+void* Set_values(void* set);
+double Set_size(void* set);
+void Set_clear(void* set);
+
+void* JSON_parse(const char* src);
+char* JSON_stringify(void* val);
+
+/* Self-hosting OS / FS / IO / diagnostics helpers */
+void tl_set_args(int argc, char** argv);
+void* OS_args(void);
+double OS_argCount(void);
+char* OS_env(const char* name);
+void OS_exit(double code);
+void OS_sleep(double ms);
+char* FS_readFile(const char* path);
+void FS_writeFile(const char* path, const char* content);
+bool FS_exists(const char* path);
+void* FS_readDir(const char* path);
+bool FS_mkdir(const char* path);
+bool FS_remove(const char* path);
+void IO_eprintln(const char* msg);
+void _tl_panic(const char* msg, int32_t code);
+void _tl_print_str(const char* s);
+void _tl_println_str(const char* s);
+void _tl_print_num(double n);
+void _tl_println_num(double n);
+void _tl_print_bool(bool b);
+void _tl_println_bool(bool b);
+
+/* Network I/O & HTTP/1.1 stdlib helpers */
+double Net_connect(const char* host, double port);
+double Net_listen(double port);
+double Net_accept(double server_sock);
+double Net_send(double sock, const char* data);
+char* Net_recv(double sock, double max_bytes);
+char* Net_recvAll(double sock, double max_bytes);
+void Net_close(double sock);
+double Net_localPort(double sock);
+bool Net_setTimeout(double sock, double ms);
+char* Net_resolve(const char* host);
+char* Net_lastError(void);
+void* Net_parseUrl(const char* url);
+
+void* HTTP_get(const char* url);
+void* HTTP_post(const char* url, const char* body);
+void* HTTP_request(const char* method, const char* url, void* headers, const char* body);
+void* HTTP_readRequest(double sock);
+bool HTTP_writeResponse(double sock, double status, const char* body, const char* content_type);
+char* HTTP_urlEncode(const char* s);
+char* HTTP_urlDecode(const char* s);
+
+/* Core stdlib helpers */
+char* to_string(double v);
+char* concat(const char* a, const char* b);
+double len(void* p);
+double parse_int(const char* s);
+double parse_float(const char* s);
+double time_now(void);
+
+double Math_min(double a, double b);
+double Math_max(double a, double b);
+double Math_atan2(double a, double b);
+double Math_log(double a);
+double Math_random(void);
+double Math_sqrt(double a);
+double Math_pow(double a, double b);
+double Math_abs(double a);
+double Math_floor(double a);
+double Math_ceil(double a);
+double Math_sin(double a);
+double Math_cos(double a);
+double Math_round(double a);
+double Math_bitwise_and(double a, double b);
+double Math_bitwise_or(double a, double b);
+double Math_bitwise_xor(double a, double b);
+double Math_bitwise_not(double a);
+double Math_bitwise_shl(double a, double b);
+double Math_bitwise_shr(double a, double b);
+
+/* Core-to-C11 backend helpers (ADT, arrays, indexing, print, dynamic ops) */
+void* _tl_adt_new(int32_t tag, int32_t arity, ...);
+void* _tl_adt_new_named(int32_t tag, const char* ctor_name, int32_t arity, ...);
+int32_t _tl_adt_tag(void* p);
+void* _tl_adt_field(void* p, int32_t idx);
+void* _tl_array_new(int32_t count, ...);
+void* _tl_index_get(void* target, void* idx);
+void _tl_index_set(void* target, void* idx, void* val);
+void* _tl_print(void* p);
+void* _tl_println(void* p);
+void* _tl_to_string_any(void* p);
+void* _tl_add_any(void* a, void* b);
+void* _tl_sub_any(void* a, void* b);
+void* _tl_mul_any(void* a, void* b);
+void* _tl_div_any(void* a, void* b);
+void* _tl_mod_any(void* a, void* b);
+void* _tl_pow_any(void* a, void* b);
+void* _tl_neg_any(void* a);
+void* _tl_lt_any(void* a, void* b);
+void* _tl_le_any(void* a, void* b);
+void* _tl_gt_any(void* a, void* b);
+void* _tl_ge_any(void* a, void* b);
+void* _tl_eq_box(void* a, void* b);
+void* _tl_neq_box(void* a, void* b);
+
+/* Monadic stdlib helpers (Option, Result, Either, Reader, Writer, State, Task/IO) */
+void* Option_Some(void* val);
+void* Option_pure(void* val);
+void* Option_None(void);
+void* Option_isSome(void* opt);
+void* Option_isNone(void* opt);
+void* Option_getOrElse(void* opt, void* fallback);
+void* Option_map(void* opt, void* fn);
+void* Option_flatMap(void* opt, void* fn);
+void* Option_filter(void* opt, void* pred);
+void* Option_flatten(void* opt);
+void* Option_orElse(void* opt, void* fallback);
+void* Option_fromNullable(void* val);
+void* Option_fold(void* opt, void* fallback, void* fn);
+void* Option_toResult(void* opt, void* err);
+
+void* Result_Ok(void* val);
+void* Result_pure(void* val);
+void* Result_Err(void* err);
+void* Result_isOk(void* res);
+void* Result_isErr(void* res);
+void* Result_getOrElse(void* res, void* fallback);
+void* Result_map(void* res, void* fn);
+void* Result_mapError(void* res, void* fn);
+void* Result_flatMap(void* res, void* fn);
+void* Result_orElse(void* res, void* fallback);
+void* Result_fold(void* res, void* on_err, void* on_ok);
+void* Result_toOption(void* res);
+
+void* Either_Left(void* val);
+void* Either_Right(void* val);
+void* Either_pure(void* val);
+void* Either_isLeft(void* e);
+void* Either_isRight(void* e);
+void* Either_getOrElse(void* e, void* fallback);
+void* Either_map(void* e, void* fn);
+void* Either_mapLeft(void* e, void* fn);
+void* Either_flatMap(void* e, void* fn);
+void* Either_swap(void* e);
+void* Either_fold(void* e, void* on_left, void* on_right);
+
+void* Reader_pure(void* val);
+void* Reader_ask(void);
+void* Reader_asks(void* fn);
+void* Reader_run(void* rd, void* env_val);
+void* Reader_map(void* rd, void* fn);
+void* Reader_flatMap(void* rd, void* fn);
+
+void* Writer_pure(void* val);
+void* Writer_tell(void* msg);
+void* Writer_run(void* w);
+void* Writer_value(void* w);
+void* Writer_log(void* w);
+void* Writer_map(void* w, void* fn);
+void* Writer_flatMap(void* w, void* fn);
+
+void* State_pure(void* val);
+void* State_get(void);
+void* State_set(void* s);
+void* State_modify(void* fn);
+void* State_run(void* st, void* s);
+void* State_evalState(void* st, void* s);
+void* State_execState(void* st, void* s);
+void* State_map(void* st, void* fn);
+void* State_flatMap(void* st, void* fn);
+
+void* Task_pure(void* val);
+void* Task_succeed(void* val);
+void* Task_delay(void* fn);
+void* Task_run(void* t);
+void* Task_map(void* t, void* fn);
+void* Task_flatMap(void* t, void* fn);
+
+/* Algebraic stdlib helpers */
+void* Setoid_equals(void* a, void* b);
+void* Setoid_notEquals(void* a, void* b);
+void* Ord_compare(void* a, void* b);
+void* Ord_min(void* a, void* b);
+void* Ord_max(void* a, void* b);
+void* Ord_clamp(void* val, void* lo, void* hi);
+void* Ord_between(void* val, void* lo, void* hi);
+void* Ord_isLess(void* a, void* b);
+void* Ord_isGreater(void* a, void* b);
+void* Ord_isEqual(void* a, void* b);
+void* Semigroup_combine(void* a, void* b);
+void* SemiGroup_combine(void* a, void* b);
+void* Semigroup_concatAll(void* arr, void* fallback);
+void* Monoid_concatAll(void* arr, void* empty_val);
+void* Monoid_empty(void* kind);
+void* Monoid_All_combine(void* a, void* b);
+void* Monoid_Any_combine(void* a, void* b);
+void* Monoid_Sum_combine(void* a, void* b);
+void* Monoid_Product_combine(void* a, void* b);
+void* Monoid_String_combine(void* a, void* b);
+void* Monoid_Array_combine(void* a, void* b);
+void* Group_invert(void* a);
+void* Group_subtract(void* a, void* b);
+void* Functor_map(void* fa, void* fn);
+void* Contravariant_contramap(void* fa, void* fn);
+void* Applicative_ap(void* ff, void* fa);
+void* Applicative_lift2(void* fn, void* fa, void* fb);
+void* Validation_Valid(void* val);
+void* Validation_Invalid(void* err);
+void* Validation_isValid(void* v);
+void* Validation_isInvalid(void* v);
+void* Validation_accumulate(void* v1, void* v2, void* fn);
+void* Validation_getOrElse(void* v, void* fallback);
+void* Bifunctor_bimap(void* fab, void* f, void* g);
+void* Foldable_foldLeft(void* fa, void* init, void* fn);
+
+/* Node HTTP server simulation helpers */
+void* Node_createApp(void);
+void* Node_get(void* app, void* path, void* handler);
+void* Node_post(void* app, void* path, void* handler);
+void* Node_use(void* app, void* mw);
+void* Node_listen(void* app, void* port, void* cb);
+void* Node_send(void* res, void* body);
+void* Node_json(void* res, void* data);
+void* Node_status(void* res, void* code);
+void* Node_now(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TL_LLVM_RUNTIME_H */

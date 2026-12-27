@@ -1,0 +1,80 @@
+{
+  "name": "typelang-compiler",
+  "displayName": "TypeLang Compiler CLI",
+  "version": "0.5.0",
+  "license": "MIT",
+  "nodeEngine": "Node.js 18+",
+  "optionalNativeToolchain": "clang 15+ (for --target native, wasm-wasi, wasm-js) or gcc (for --backend c)",
+  "builtAt": "2026-12-27T01:32:58.836Z",
+  "includedFiles": [
+    {
+      "path": "lib/typelang.cjs",
+      "description": "Standalone compiler CLI (all npm deps inlined)"
+    },
+    {
+      "path": "runtime/tl_llvm_runtime.{c,h}",
+      "description": "Native C11, LLVM opaque-ptr & WASI runtime"
+    },
+    {
+      "path": "runtime/tl_wasm_freestanding.c",
+      "description": "Freestanding WebAssembly (wasm-js) runtime"
+    },
+    {
+      "path": "selfhost/pass*.tl",
+      "description": "Staged self-hosted compiler source passes (0–7)"
+    },
+    {
+      "path": "bin/typelang, bin/tlc",
+      "description": "OS launcher scripts (.cmd on Windows)"
+    },
+    {
+      "path": "install.sh / install.ps1",
+      "description": "User-directory installer and PATH setup"
+    },
+    {
+      "path": "README.md",
+      "description": "Quick-start guide and prerequisites"
+    }
+  ],
+  "platforms": {
+    "macos": {
+      "id": "macos",
+      "label": "macOS",
+      "format": "tar.gz",
+      "filename": "typelang-0.5.0-macos.tar.gz",
+      "downloadUrl": "/downloads/typelang-0.5.0-macos.tar.gz",
+      "sizeBytes": 544489,
+      "sha256": "974fc6226c96b0b694d13f03a629b0a7d9112551fd4351a92c0e69acc1f36b83",
+      "installCommand": "tar -xzf typelang-0.5.0-macos.tar.gz && sh ./typelang-0.5.0-macos/install.sh",
+      "checksumCommand": "shasum -a 256 typelang-0.5.0-macos.tar.gz",
+      "extractHint": "Installs to ~/.local/share/typelang and links launchers into ~/.local/bin.",
+      "launcherNote": "Includes executable typelang, tlc, and install.sh"
+    },
+    "linux": {
+      "id": "linux",
+      "label": "Linux",
+      "format": "tar.gz",
+      "filename": "typelang-0.5.0-linux.tar.gz",
+      "downloadUrl": "/downloads/typelang-0.5.0-linux.tar.gz",
+      "sizeBytes": 544486,
+      "sha256": "eb1dacc23bcf40d5f80910c0535f8a03164685644da0630dd22f18b9b305e519",
+      "installCommand": "tar -xzf typelang-0.5.0-linux.tar.gz && sh ./typelang-0.5.0-linux/install.sh",
+      "checksumCommand": "sha256sum typelang-0.5.0-linux.tar.gz",
+      "extractHint": "Installs to ~/.local/share/typelang and links launchers into ~/.local/bin.",
+      "launcherNote": "Includes executable typelang, tlc, and install.sh"
+    },
+    "windows": {
+      "id": "windows",
+      "label": "Windows",
+      "format": "zip",
+      "filename": "typelang-0.5.0-windows.zip",
+      "downloadUrl": "/downloads/typelang-0.5.0-windows.zip",
+      "sizeBytes": 546928,
+      "sha256": "c4dc638f20761c107b2a6b52b1d7b990e6fb2a0585a5aba79da9f5eabd598425",
+      "installCommand": "Expand-Archive .\\typelang-0.5.0-windows.zip -DestinationPath . && .\\typelang-0.5.0-windows\\install.ps1",
+      "checksumCommand": "Get-FileHash .\\typelang-0.5.0-windows.zip -Algorithm SHA256",
+      "extractHint": "Installs to %LOCALAPPDATA%\\TypeLang and adds bin\\ to your user PATH.",
+      "launcherNote": "Includes typelang.cmd, tlc.cmd, and install.ps1"
+    }
+  }
+}

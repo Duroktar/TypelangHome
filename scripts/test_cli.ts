@@ -1,0 +1,1704 @@
+// ============================================================================
+// TypeLang CLI Automated Test Suite
+// ============================================================================
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { execFileSync, spawn } from 'child_process';
+import { runCli, cliRegistry } from '../src/cli/index';
+import { Command, CommandContext } from '../src/cli/types';
+import { parseManifestText, parseLockfile, stringifyLockfile } from '../src/lang/manifest';
+import { executeBrowserCliCommand } from '../src/lang/browser_cli';
+import { VirtualSystemHost } from '../src/lang/vfs';
+import { sha256Text } from '../src/lang/sha256';
+import { watchProjectLoop } from '../src/cli/commands/watch';
+import { NodeSystemHost, ProjectWorkspace } from '../src/lang/workspace';
+import { INCREMENTAL_CACHE_FILENAME } from '../src/lang/incremental_cache';
+import { compileCliProject } from '../src/cli/project';
+import { TYPELANG_VERSION } from '../src/lang/version';
+import { checkVersions } from './version';
+import { encodeDapMessage } from '../src/dap/protocol';
+
+export interface CliSuiteOptions {
+  filter?: string;
+  verbose?: boolean;
+}
+
+export interface CliSuiteResult {
+  total: number;
+  passed: number;
+  failed: number;
+  durationMs: number;
+  errors: string[];
+}
+
+function captureOutput(action: () => Promise<number | void>) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const origLog = console.log;
+  const origErr = console.error;
+  const origStdoutWrite = process.stdout.write;
+  const origStderrWrite = process.stderr.write;
+
+  console.log = (...args: any[]) => {
+    stdout.push(args.map(a => String(a)).join(' '));
+  };
+  console.error = (...args: any[]) => {
+    stderr.push(args.map(a => String(a)).join(' '));
+  };
+  process.stdout.write = (chunk: any) => {
+    stdout.push(String(chunk));
+    return true;
+  };
+  process.stderr.write = (chunk: any) => {
+    stderr.push(String(chunk));
+    return true;
+  };
+
+  return action()
+    .finally(() => {
+      console.log = origLog;
+      console.error = origErr;
+      process.stdout.write = origStdoutWrite;
+      process.stderr.write = origStderrWrite;
+    })
+    .then(code => ({ code, stdout: stdout.join(''), stderr: stderr.join('') }));
+}
+
+export async function runCliTests(options: CliSuiteOptions = {}): Promise<CliSuiteResult> {
+  const start = performance.now();
+  const filterLower = options.filter?.trim().toLowerCase();
+  const verbose = Boolean(options.verbose);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'typelang-cli-test-'));
+
+  const tests: { name: string; fn: () => Promise<void> }[] = [
+    {
+      name: 'CLI displays version info',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['--version']));
+        if (!res.stdout.includes('TypeLang Compiler') || !res.stdout.includes(TYPELANG_VERSION)) {
+          throw new Error(`Unexpected output (expected ${TYPELANG_VERSION}): ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'Single-source version parity across compiler, LSP, extension, and release manifest',
+      fn: async () => {
+        const status = checkVersions(process.cwd());
+        if (!status.ok) {
+          const drifted = status.targets
+            .filter(t => !t.matches)
+            .map(t => `${t.label}=${t.version ?? '(missing)'}`)
+            .join(', ');
+          throw new Error(`Expected all targets to match ${status.canonicalVersion}, drifted: ${drifted}`);
+        }
+      },
+    },
+    {
+      name: 'CLI displays help banner and command list',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['--help']));
+        if (!res.stdout.includes('COMMANDS:') || !res.stdout.includes('check') || !res.stdout.includes('build')) {
+          throw new Error(`Help output missing commands: ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI displays subcommand help',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['help', 'build']));
+        if (!res.stdout.includes('Compile TypeLang source code') || !res.stdout.includes('--target')) {
+          throw new Error(`Subcommand help failed: ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI run executes inline expressions via Core/LLVM SSA pipeline',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['run', '-e', 'println(to_string(42 * 2));']));
+        if (!res.stdout.includes('84')) {
+          throw new Error(`Expected '84' in output, got: ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI executes inline expressions with top-level -e flag',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['-e', 'println(to_string(10 + 32));']));
+        if (!res.stdout.includes('42')) {
+          throw new Error(`Expected '42' in output, got: ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI core lowers to Haskell-style Core IR and displays stats',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['core', '-e', 'let x = 10; x + 5', '--stats']));
+        if (!res.stdout.includes('--- TypeLang Core IR Program ---') || !res.stdout.includes('TypeLang Core IR Statistics:')) {
+          throw new Error(`Core IR output missing: ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI check validates valid TypeLang source files',
+      fn: async () => {
+        const tmpFile = path.join(tmpDir, 'valid_test.tl');
+        fs.writeFileSync(tmpFile, 'function add(a: number, b: number): number { return a + b; } let res = add(1, 2);', 'utf8');
+        const res = await captureOutput(() => runCli(['check', tmpFile]));
+        if (res.code !== 0 || !res.stdout.includes('Checked')) {
+          throw new Error(`Check failed on valid file: ${res.stdout} ${res.stderr}`);
+        }
+      },
+    },
+    {
+      name: 'CLI check reports type errors with diagnostics',
+      fn: async () => {
+        const tmpBadFile = path.join(tmpDir, 'bad_test.tl');
+        fs.writeFileSync(tmpBadFile, 'let num: number = "not a number";', 'utf8');
+        const res = await captureOutput(() => runCli(['check', tmpBadFile]));
+        if (res.code !== 1) {
+          throw new Error(`Expected check to fail with exit code 1, got: ${res.code}`);
+        }
+      },
+    },
+    {
+      name: 'CLI build compiles to LLVM IR, Core, JS, and Node',
+      fn: async () => {
+        const tmpFile = path.join(tmpDir, 'build_test.tl');
+        fs.writeFileSync(tmpFile, 'let x = 10; let y = 20;', 'utf8');
+
+        const resLLVM = await captureOutput(() => runCli(['build', tmpFile, '--target', 'llvm']));
+        if (!resLLVM.stdout.includes('define i32 @main(') && !resLLVM.stdout.includes('entry:')) {
+          throw new Error(`LLVM codegen missing expected IR: ${resLLVM.stdout}`);
+        }
+
+        const resCore = await captureOutput(() => runCli(['build', tmpFile, '--target', 'core']));
+        if (!resCore.stdout.includes('TypeLang Core IR')) {
+          throw new Error(`Core codegen missing expected IR: ${resCore.stdout}`);
+        }
+
+        const resJS = await captureOutput(() => runCli(['build', tmpFile, '--target', 'js']));
+        if (!resJS.stdout.includes('x = 10')) {
+          throw new Error(`JS codegen missing expected code: ${resJS.stdout}`);
+        }
+
+        const resNode = await captureOutput(() => runCli(['build', tmpFile, '--target', 'node']));
+        if (!resNode.stdout.includes('x = 10')) {
+          throw new Error(`Node codegen missing expected code: ${resNode.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI examples list and run Example 1',
+      fn: async () => {
+        const listRes = await captureOutput(() => runCli(['examples', 'list']));
+        if (!listRes.stdout.includes('[01]') || !listRes.stdout.includes('GADT Expression Evaluator')) {
+          throw new Error(`Examples list missing example 1: ${listRes.stdout}`);
+        }
+
+        const runRes = await captureOutput(() => runCli(['examples', 'run', '01']));
+        if (!runRes.stdout.includes('21 + 21 = 42') || !runRes.stdout.includes('If true then 100 else 0 = 100')) {
+          throw new Error(`Examples run failed: ${runRes.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI run executes inline expressions via JS engine',
+      fn: async () => {
+        const res = await captureOutput(() => runCli(['run', '--engine', 'js', '-e', 'println(to_string(21 * 2));']));
+        if (res.code !== 0 || !res.stdout.includes('42')) {
+          throw new Error(`Expected '42' in JS engine output, got: ${res.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI fmt checks and formats TypeLang files in-place',
+      fn: async () => {
+        const fmtFile = path.join(tmpDir, 'fmt_test.tl');
+        fs.writeFileSync(fmtFile, 'let   x=10+20\nprintln(  to_string(x)  )', 'utf8');
+
+        const checkFail = await captureOutput(() => runCli(['fmt', fmtFile, '--check']));
+        if (checkFail.code !== 1) {
+          throw new Error(`Expected fmt --check on unformatted file to return 1, got: ${checkFail.code}`);
+        }
+
+        const writeRes = await captureOutput(() => runCli(['fmt', fmtFile, '--write']));
+        if (writeRes.code !== 0) {
+          throw new Error(`Expected fmt --write to return 0, got: ${writeRes.code}`);
+        }
+
+        const checkPass = await captureOutput(() => runCli(['fmt', fmtFile, '--check']));
+        if (checkPass.code !== 0) {
+          throw new Error(`Expected fmt --check after --write to return 0, got: ${checkPass.code}`);
+        }
+      },
+    },
+    {
+      name: 'CLI docs inspects stdlib modules and functions',
+      fn: async () => {
+        const modRes = await captureOutput(() => runCli(['docs', 'Option']));
+        if (!modRes.stdout.includes('Module: Option') || !modRes.stdout.includes('flatMap')) {
+          throw new Error(`Docs Option failed: ${modRes.stdout}`);
+        }
+
+        const symRes = await captureOutput(() => runCli(['docs', 'println']));
+        if (!symRes.stdout.includes('Built-in: println')) {
+          throw new Error(`Docs println failed: ${symRes.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI verify checks 3-way parity on inline code, files, and smoke examples',
+      fn: async () => {
+        const inlineRes = await captureOutput(() => runCli(['verify', '-e', 'println(to_string(6 * 7));']));
+        if (inlineRes.code !== 0 || !inlineRes.stdout.includes('All backends agree') || !inlineRes.stdout.includes('42')) {
+          throw new Error(`verify inline failed: code=${inlineRes.code} out=${inlineRes.stdout} err=${inlineRes.stderr}`);
+        }
+
+        const verifyFile = path.join(tmpDir, 'verify_ok.tl');
+        fs.writeFileSync(verifyFile, 'type Box<T> = Val(v: T) | Empty;\nlet x = Val("ok");\nmatch (x) { Val(v) => println(v), Empty => println("no") }', 'utf8');
+        const jsonRes = await captureOutput(() => runCli(['verify', verifyFile, '--json']));
+        if (jsonRes.code !== 0) {
+          throw new Error(`verify file --json failed: ${jsonRes.stdout} ${jsonRes.stderr}`);
+        }
+        const parsed = JSON.parse(jsonRes.stdout);
+        if (!parsed.passed || parsed.llvm.lines[0] !== 'ok' || parsed.js.lines[0] !== 'ok' || parsed.evaluator.lines[0] !== 'ok') {
+          throw new Error(`verify --json returned unexpected parity report: ${jsonRes.stdout}`);
+        }
+
+        const badVerifyFile = path.join(tmpDir, 'verify_bad.tl');
+        fs.writeFileSync(badVerifyFile, 'let x: number = "bad";', 'utf8');
+        const badRes = await captureOutput(() => runCli(['verify', badVerifyFile]));
+        if (badRes.code !== 1 || !badRes.stdout.includes('Parity verification failed')) {
+          throw new Error(`Expected verify on invalid program to fail with exit code 1, got code=${badRes.code}: ${badRes.stdout}`);
+        }
+
+        const smokeRes = await captureOutput(() => runCli(['verify', '--examples', '--smoke']));
+        if (smokeRes.code !== 0 || !smokeRes.stdout.includes('All 5/5 examples passed parity')) {
+          throw new Error(`verify --examples --smoke failed: code=${smokeRes.code} out=${smokeRes.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI is easily extensible with custom commands via cliRegistry',
+      fn: async () => {
+        const customPluginCommand: Command = {
+          name: 'hello-plugin',
+          description: 'A custom user-defined compiler plugin command',
+          usage: 'typelang hello-plugin [name]',
+          execute(ctx: CommandContext) {
+            const name = ctx.args[0] || 'TypeLang Developer';
+            ctx.log(`Hello from custom plugin, ${name}!`);
+            return 0;
+          },
+        };
+
+        cliRegistry.register(customPluginCommand);
+        if (!cliRegistry.has('hello-plugin')) {
+          throw new Error('Failed to register custom plugin');
+        }
+
+        const pluginRes = await captureOutput(() => runCli(['hello-plugin', 'Alice']));
+        if (!pluginRes.stdout.includes('Hello from custom plugin, Alice!')) {
+          throw new Error(`Plugin output unexpected: ${pluginRes.stdout}`);
+        }
+      },
+    },
+    {
+      name: 'CLI init creates TOML or commented JSONC manifests and preserves existing sources',
+      fn: async () => {
+        // 1. JSONC new project initialization
+        const jsoncDir = path.join(tmpDir, 'proj_jsonc');
+        fs.mkdirSync(jsoncDir, { recursive: true });
+        const initJsoncRes = await captureOutput(() =>
+          runCli(['init', '--format', 'jsonc', '--name', 'jsonc-demo', '--yes'], { cwd: jsoncDir })
+        );
+        if (initJsoncRes.code !== 0) {
+          throw new Error(`init jsonc failed: ${initJsoncRes.stdout} ${initJsoncRes.stderr}`);
+        }
+        const jsoncPath = path.join(jsoncDir, 'typelang.jsonc');
+        const jsoncRaw = fs.readFileSync(jsoncPath, 'utf8');
+        if (!jsoncRaw.includes('//') || !jsoncRaw.includes('jsonc-demo')) {
+          throw new Error(`Expected commented typelang.jsonc, got:\n${jsoncRaw}`);
+        }
+        const parsedJsonc = parseManifestText(jsoncRaw, 'jsonc', 'typelang.jsonc');
+        if (parsedJsonc.entry !== 'src/main.tl' || parsedJsonc.paths?.['@/*'] !== 'src/*') {
+          throw new Error(`Unexpected JSONC manifest values: ${JSON.stringify(parsedJsonc)}`);
+        }
+
+        // Bare `typelang run` using typelang.jsonc without file arg
+        const bareRunRes = await captureOutput(() => runCli(['run'], { cwd: jsoncDir }));
+        if (bareRunRes.code !== 0 || !bareRunRes.stdout.includes('Hello, jsonc-demo!')) {
+          throw new Error(`Bare project run failed: code=${bareRunRes.code} out=${bareRunRes.stdout} err=${bareRunRes.stderr}`);
+        }
+
+        // 2. Existing project TOML init preserves app.tl verbatim
+        const existingDir = path.join(tmpDir, 'proj_existing');
+        fs.mkdirSync(existingDir, { recursive: true });
+        const customCode = 'println("preserved-existing-code");\n';
+        fs.writeFileSync(path.join(existingDir, 'app.tl'), customCode, 'utf8');
+
+        const initTomlRes = await captureOutput(() =>
+          runCli(['init', '--format', 'toml', '--yes'], { cwd: existingDir })
+        );
+        if (initTomlRes.code !== 0) {
+          throw new Error(`init toml on existing project failed: ${initTomlRes.stdout} ${initTomlRes.stderr}`);
+        }
+        if (fs.readFileSync(path.join(existingDir, 'app.tl'), 'utf8') !== customCode) {
+          throw new Error('Expected init on existing project not to overwrite app.tl');
+        }
+        const checkExistingRes = await captureOutput(() => runCli(['check'], { cwd: existingDir }));
+        if (checkExistingRes.code !== 0 || !checkExistingRes.stdout.includes('Checked')) {
+          throw new Error(`Bare check on existing project failed: ${checkExistingRes.stdout} ${checkExistingRes.stderr}`);
+        }
+      },
+    },
+    {
+      name: 'CLI install resolves local Git URLs + transitive deps into typelang.lock, supports --vendor/--offline/--frozen-lockfile and detects tampering',
+      fn: async () => {
+        const origTypeLangHome = process.env.TYPELANG_HOME;
+        const isolatedHome = path.join(tmpDir, 'typelang_home');
+        process.env.TYPELANG_HOME = isolatedHome;
+
+        const gitExec = (cwd: string, args: string[]) =>
+          execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+        const initCommittedRepo = (dir: string, files: Record<string, string>, tag?: string) => {
+          fs.mkdirSync(dir, { recursive: true });
+          for (const [rel, content] of Object.entries(files)) {
+            const full = path.join(dir, rel);
+            fs.mkdirSync(path.dirname(full), { recursive: true });
+            fs.writeFileSync(full, content, 'utf8');
+          }
+          gitExec(dir, ['init']);
+          gitExec(dir, ['config', 'user.email', 'test@typelang.local']);
+          gitExec(dir, ['config', 'user.name', 'TypeLang CI']);
+          gitExec(dir, ['add', '.']);
+          gitExec(dir, ['commit', '-m', 'Initial release']);
+          if (tag) {
+            gitExec(dir, ['tag', tag]);
+          }
+          return gitExec(dir, ['rev-parse', 'HEAD']);
+        };
+
+        try {
+          // Create transitive dependency repo (CoreRepo)
+          const coreRepoDir = path.join(tmpDir, 'repos', 'core_repo');
+          const coreCommit = initCommittedRepo(
+            coreRepoDir,
+            {
+              'typelang.toml': `name = "core-repo"\nversion = "1.0.0"\nentry = "src/lib.tl"\n`,
+              'src/lib.tl': `export function doubleNum(x: number): number {\n  return x * 2;\n}\n`,
+            },
+            'v1.0.0'
+          );
+
+          // Create direct dependency repo (MathRepo) depending on CoreRepo
+          const mathRepoDir = path.join(tmpDir, 'repos', 'math_repo');
+          const mathCommit = initCommittedRepo(
+            mathRepoDir,
+            {
+              'typelang.jsonc': `{\n  // Math dependency manifest\n  "name": "math-repo",\n  "version": "1.2.0",\n  "entry": "src/main.tl",\n  "dependencies": {\n    "CoreLib": { "git": "file://${coreRepoDir}", "tag": "v1.0.0" }\n  }\n}\n`,
+              'src/main.tl': `import CoreLib.{ doubleNum }\n\nexport function quadNum(x: number): number {\n  return doubleNum(doubleNum(x));\n}\n`,
+            },
+            'v1.2.0'
+          );
+
+          // Consumer app using commented typelang.jsonc
+          const consumerDir = path.join(tmpDir, 'consumer_app');
+          fs.mkdirSync(path.join(consumerDir, 'src'), { recursive: true });
+          fs.writeFileSync(
+            path.join(consumerDir, 'typelang.jsonc'),
+            `{\n  // User manifest header comment\n  "name": "consumer-app",\n  "version": "0.1.0",\n  "entry": "src/main.tl",\n  "paths": { "@/*": "src/*" },\n  "dependencies": {}\n}\n`,
+            'utf8'
+          );
+          fs.writeFileSync(
+            path.join(consumerDir, 'src', 'local.tl'),
+            `export function inc(x: number): number { return x + 1; }\n`,
+            'utf8'
+          );
+          fs.writeFileSync(
+            path.join(consumerDir, 'src', 'main.tl'),
+            `import MathExt.{ quadNum }\nimport { inc } from "@/local"\n\nprintln(to_string(inc(quadNum(5))));\n`,
+            'utf8'
+          );
+
+          // 1. Install direct + transitive dependency via CLI
+          const installRes = await captureOutput(() =>
+            runCli(['install', `file://${mathRepoDir}`, '--alias', 'MathExt', '--tag', 'v1.2.0'], { cwd: consumerDir })
+          );
+          if (installRes.code !== 0) {
+            throw new Error(`typelang install failed: code=${installRes.code} out=${installRes.stdout} err=${installRes.stderr}`);
+          }
+
+          // Manifest comment preserved & MathExt recorded
+          const updatedJsonc = fs.readFileSync(path.join(consumerDir, 'typelang.jsonc'), 'utf8');
+          if (!updatedJsonc.includes('// User manifest header comment')) {
+            throw new Error('Expected comment in typelang.jsonc to be preserved after install');
+          }
+          const manifestAfter = parseManifestText(updatedJsonc, 'jsonc', 'typelang.jsonc');
+          if (!(manifestAfter.dependencies?.MathExt as any)?.git?.includes('math_repo')) {
+            throw new Error(`MathExt dependency missing from manifest: ${updatedJsonc}`);
+          }
+
+          // Lockfile contains both direct and transitive locked commits & integrity hashes
+          const lockRaw = fs.readFileSync(path.join(consumerDir, 'typelang.lock'), 'utf8');
+          const lock = parseLockfile(lockRaw);
+          const lockedVals = Object.values(lock.packages);
+          if (lockedVals.length !== 2) {
+            throw new Error(`Expected 2 locked packages (direct + transitive), got ${lockedVals.length}: ${lockRaw}`);
+          }
+          const lockedMath = lockedVals.find(p => p.commit === mathCommit);
+          const lockedCore = lockedVals.find(p => p.commit === coreCommit);
+          if (!lockedMath || !lockedCore || !lockedMath.integrity.startsWith('sha256-')) {
+            throw new Error(`Unexpected lockfile entries: ${lockRaw}`);
+          }
+
+          // 2. Run multi-file CLI commands (check, run llvm, run js, build, verify)
+          const checkRes = await captureOutput(() => runCli(['check'], { cwd: consumerDir }));
+          if (checkRes.code !== 0 || !checkRes.stdout.includes('4 files')) {
+            throw new Error(`Multi-file check failed: out=${checkRes.stdout} err=${checkRes.stderr}`);
+          }
+
+          const runLlvmRes = await captureOutput(() => runCli(['run', '--engine', 'llvm'], { cwd: consumerDir }));
+          if (runLlvmRes.code !== 0 || runLlvmRes.stdout.trim() !== '21') {
+            throw new Error(`Multi-file LLVM run expected '21', got: '${runLlvmRes.stdout}' err=${runLlvmRes.stderr}`);
+          }
+
+          const runJsRes = await captureOutput(() => runCli(['run', '--engine', 'js'], { cwd: consumerDir }));
+          if (runJsRes.code !== 0 || runJsRes.stdout.trim() !== '21') {
+            throw new Error(`Multi-file JS run expected '21', got: '${runJsRes.stdout}' err=${runJsRes.stderr}`);
+          }
+
+          const verifyRes = await captureOutput(() => runCli(['verify'], { cwd: consumerDir }));
+          if (verifyRes.code !== 0 || !verifyRes.stdout.includes('All backends agree')) {
+            throw new Error(`Multi-file verify failed: ${verifyRes.stdout} ${verifyRes.stderr}`);
+          }
+
+          // 3. Frozen lockfile succeeds when synced and fails when manifest diverges
+          const frozenOk = await captureOutput(() => runCli(['install', '--frozen-lockfile'], { cwd: consumerDir }));
+          if (frozenOk.code !== 0) {
+            throw new Error(`Expected --frozen-lockfile to pass when synced: ${frozenOk.stderr}`);
+          }
+
+          // 4. Vendor & delete global cache -> offline mode must succeed from ./vendor/
+          const vendorRes = await captureOutput(() => runCli(['install', '--vendor'], { cwd: consumerDir }));
+          if (vendorRes.code !== 0 || !fs.existsSync(path.join(consumerDir, 'vendor'))) {
+            throw new Error(`--vendor failed: ${vendorRes.stdout} ${vendorRes.stderr}`);
+          }
+          fs.rmSync(isolatedHome, { recursive: true, force: true });
+
+          const offlineRes = await captureOutput(() => runCli(['install', '--offline', '--frozen-lockfile'], { cwd: consumerDir }));
+          if (offlineRes.code !== 0) {
+            throw new Error(`Offline + frozen install from vendor/ failed: ${offlineRes.stdout} ${offlineRes.stderr}`);
+          }
+
+          const runVendoredRes = await captureOutput(() => runCli(['run'], { cwd: consumerDir }));
+          if (runVendoredRes.code !== 0 || runVendoredRes.stdout.trim() !== '21') {
+            throw new Error(`Run purely from vendor/ expected '21', got: ${runVendoredRes.stdout} ${runVendoredRes.stderr}`);
+          }
+
+          // 5. Integrity tamper detection: mutate vendored source file -> compiler MUST reject it
+          const vendorMathLib = path.join(consumerDir, 'vendor', lockedMath.canonical, 'src', 'main.tl');
+          fs.appendFileSync(vendorMathLib, '\n// tampered!\n', 'utf8');
+          const tamperedCheck = await captureOutput(() => runCli(['check'], { cwd: consumerDir }));
+          if (tamperedCheck.code !== 1 || !(tamperedCheck.stdout + tamperedCheck.stderr).includes('Integrity verification failed')) {
+            throw new Error(`Expected tamper check to fail with Integrity verification failed, got code=${tamperedCheck.code}: ${tamperedCheck.stdout} ${tamperedCheck.stderr}`);
+          }
+        } finally {
+          if (origTypeLangHome === undefined) {
+            delete process.env.TYPELANG_HOME;
+          } else {
+            process.env.TYPELANG_HOME = origTypeLangHome;
+          }
+        }
+      },
+    },
+    {
+      name: 'CLI outdated, update, and remove manage tracking branch updates, JSONC comments, and transitive pruning',
+      fn: async () => {
+        const origTypeLangHome = process.env.TYPELANG_HOME;
+        const isolatedHome = path.join(tmpDir, 'typelang_home_pkg_lifecycle');
+        process.env.TYPELANG_HOME = isolatedHome;
+
+        const gitExec = (cwd: string, args: string[]) =>
+          execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+        const initRepo = (dir: string, files: Record<string, string>) => {
+          fs.mkdirSync(dir, { recursive: true });
+          for (const [rel, content] of Object.entries(files)) {
+            const full = path.join(dir, rel);
+            fs.mkdirSync(path.dirname(full), { recursive: true });
+            fs.writeFileSync(full, content, 'utf8');
+          }
+          gitExec(dir, ['init', '-b', 'main']);
+          gitExec(dir, ['config', 'user.email', 'test@typelang.local']);
+          gitExec(dir, ['config', 'user.name', 'TypeLang CI']);
+          gitExec(dir, ['add', '.']);
+          gitExec(dir, ['commit', '-m', 'Initial commit']);
+          return gitExec(dir, ['rev-parse', 'HEAD']);
+        };
+
+        try {
+          const leafDir = path.join(tmpDir, 'lifecycle_leaf_repo');
+          initRepo(leafDir, {
+            'typelang.toml': `name = "leaf"\nversion = "1.0.0"\nentry = "src/lib.tl"\n`,
+            'src/lib.tl': `export function leafVal(): number { return 7; }\n`,
+          });
+
+          const appLibDir = path.join(tmpDir, 'lifecycle_lib_repo');
+          const v1Commit = initRepo(appLibDir, {
+            'typelang.jsonc': `{\n  "name": "lib",\n  "version": "1.0.0",\n  "entry": "src/main.tl",\n  "dependencies": { "Leaf": { "git": "file://${leafDir}", "branch": "main" } }\n}\n`,
+            'src/main.tl': `import Leaf.{ leafVal }\nexport function compute(): number { return leafVal() * 2; }\n`,
+          });
+
+          const consumerDir = path.join(tmpDir, 'lifecycle_consumer');
+          fs.mkdirSync(path.join(consumerDir, 'src'), { recursive: true });
+          fs.writeFileSync(
+            path.join(consumerDir, 'typelang.jsonc'),
+            `{\n  // Keep this comment intact\n  "name": "lifecycle-app",\n  "version": "0.1.0",\n  "entry": "src/main.tl",\n  "dependencies": {}\n}\n`,
+            'utf8'
+          );
+          fs.writeFileSync(
+            path.join(consumerDir, 'src', 'main.tl'),
+            `println("ok");\n`,
+            'utf8'
+          );
+
+          const inst = await captureOutput(() =>
+            runCli(['install', `file://${appLibDir}`, '--alias', 'MyLib', '--branch', 'main', '--vendor'], { cwd: consumerDir })
+          );
+          if (inst.code !== 0) {
+            throw new Error(`install failed: ${inst.stdout} ${inst.stderr}`);
+          }
+
+          // Initially up-to-date
+          const outFresh = await captureOutput(() => runCli(['outdated', '--json'], { cwd: consumerDir }));
+          if (outFresh.code !== 0) {
+            throw new Error(`expected outdated --json to exit 0 initially, got ${outFresh.code}: ${outFresh.stdout} ${outFresh.stderr}`);
+          }
+          const freshArr = JSON.parse(outFresh.stdout);
+          if (freshArr[0]?.status !== 'up-to-date' || freshArr[0]?.lockedCommit !== v1Commit) {
+            throw new Error(`unexpected initial outdated report: ${outFresh.stdout}`);
+          }
+
+          // Push a new commit on the tracking branch
+          fs.writeFileSync(
+            path.join(appLibDir, 'src', 'main.tl'),
+            `import Leaf.{ leafVal }\nexport function compute(): number { return leafVal() * 3; }\n`,
+            'utf8'
+          );
+          gitExec(appLibDir, ['add', '.']);
+          gitExec(appLibDir, ['commit', '-m', 'Bump multiplier']);
+          const v2Commit = gitExec(appLibDir, ['rev-parse', 'HEAD']);
+
+          // outdated --json should detect the new commit
+          const outStale = await captureOutput(() => runCli(['outdated', '--json'], { cwd: consumerDir }));
+          if (outStale.code !== 1) {
+            throw new Error(`expected outdated --json to exit 1 when stale, got ${outStale.code}: ${outStale.stdout}`);
+          }
+          const staleArr = JSON.parse(outStale.stdout);
+          if (staleArr[0]?.status !== 'outdated' || staleArr[0]?.latestCommit !== v2Commit) {
+            throw new Error(`unexpected stale outdated report: ${outStale.stdout}`);
+          }
+
+          // update --vendor should advance typelang.lock and ./vendor/
+          const upd = await captureOutput(() => runCli(['update', 'MyLib', '--vendor'], { cwd: consumerDir }));
+          if (upd.code !== 0) {
+            throw new Error(`update failed: ${upd.stdout} ${upd.stderr}`);
+          }
+          const lockAfterUpd = parseLockfile(fs.readFileSync(path.join(consumerDir, 'typelang.lock'), 'utf8'));
+          const libEntry = Object.values(lockAfterUpd.packages).find(p => p.url.includes('lifecycle_lib_repo'));
+          if (!libEntry || libEntry.commit !== v2Commit) {
+            throw new Error(`expected lockfile commit ${v2Commit}, got ${JSON.stringify(libEntry)}`);
+          }
+
+          // remove should preserve JSONC comment and prune orphaned transitive Leaf entry + vendor dir
+          const rem = await captureOutput(() => runCli(['remove', 'MyLib'], { cwd: consumerDir }));
+          if (rem.code !== 0) {
+            throw new Error(`remove failed: ${rem.stdout} ${rem.stderr}`);
+          }
+          const jsoncAfter = fs.readFileSync(path.join(consumerDir, 'typelang.jsonc'), 'utf8');
+          if (!jsoncAfter.includes('// Keep this comment intact')) {
+            throw new Error('JSONC comment was lost after typelang remove');
+          }
+          const parsedAfter = parseManifestText(jsoncAfter, 'jsonc', 'typelang.jsonc');
+          if (parsedAfter.dependencies && 'MyLib' in parsedAfter.dependencies) {
+            throw new Error(`MyLib still present in manifest after remove: ${jsoncAfter}`);
+          }
+          const lockAfterRem = parseLockfile(fs.readFileSync(path.join(consumerDir, 'typelang.lock'), 'utf8'));
+          if (Object.keys(lockAfterRem.packages).length !== 0) {
+            throw new Error(`Expected orphaned transitive lock entries to be pruned, got: ${JSON.stringify(lockAfterRem.packages)}`);
+          }
+          if (fs.existsSync(path.join(consumerDir, 'vendor', libEntry.canonical))) {
+            throw new Error('Expected vendor directory for removed dependency to be pruned');
+          }
+        } finally {
+          if (origTypeLangHome === undefined) {
+            delete process.env.TYPELANG_HOME;
+          } else {
+            process.env.TYPELANG_HOME = origTypeLangHome;
+          }
+        }
+      },
+    },
+    {
+      name: 'Browser CLI outdated, update, and remove work end-to-end on VirtualSystemHost with injected hooks',
+      fn: async () => {
+        const makeIntegrity = (files: Record<string, string>) => {
+          const sorted = Object.keys(files).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+          let stream = '';
+          for (const rel of sorted) stream += `file:${rel}\0${files[rel]}\0`;
+          return `sha256-${sha256Text(stream)}`;
+        };
+
+        const v1Files = { 'src/lib.tl': 'export function v(): number { return 1; }\n' };
+        const v2Files = { 'src/lib.tl': 'export function v(): number { return 2; }\n' };
+        const c1 = '1'.repeat(40);
+        const c2 = '2'.repeat(40);
+
+        const host = new VirtualSystemHost({
+          '/project/typelang.jsonc': `{\n  // Keep browser comment\n  "name": "browser-pkg",\n  "version": "0.1.0",\n  "entry": "src/main.tl",\n  "dependencies": { "GistLib": "gist.github.com/octocat/demo123" }\n}\n`,
+          '/project/typelang.lock': stringifyLockfile({
+            version: 1,
+            packages: {
+              'gist.github.com/octocat/demo123': {
+                canonical: 'gist.github.com/octocat/demo123',
+                url: 'https://gist.github.com/octocat/demo123.git',
+                commit: c1,
+                integrity: makeIntegrity(v1Files),
+                dependencies: { Leaf: 'github.com/acme/orphan' },
+              },
+              'github.com/acme/orphan': {
+                canonical: 'github.com/acme/orphan',
+                url: 'https://github.com/acme/orphan.git',
+                commit: '3'.repeat(40),
+                integrity: makeIntegrity(v1Files),
+              },
+            },
+          }),
+          '/project/vendor/gist.github.com/octocat/demo123/src/lib.tl': v1Files['src/lib.tl'],
+          '/project/vendor/github.com/acme/orphan/src/lib.tl': v1Files['src/lib.tl'],
+          '/project/src/main.tl': 'println("hi");\n',
+        });
+
+        const baseCtx = {
+          host,
+          projectRoot: '/project',
+          cwd: '/project',
+          checkOutdated: async () => [
+            { alias: 'GistLib', canonical: 'gist.github.com/octocat/demo123', latestCommit: c2 },
+          ],
+          fetchPackage: async () => ({
+            rootCanonical: 'gist.github.com/octocat/demo123',
+            defaultAlias: 'GistLib',
+            packages: [
+              {
+                canonical: 'gist.github.com/octocat/demo123',
+                url: 'https://gist.github.com/octocat/demo123.git',
+                commit: c2,
+                integrity: makeIntegrity(v2Files),
+                files: v2Files,
+                dependencies: { Leaf: 'github.com/acme/orphan' },
+              },
+            ],
+          }),
+        };
+
+        const outRes = await executeBrowserCliCommand('typelang outdated --json', baseCtx);
+        if (outRes.exitCode !== 1) throw new Error(`Expected browser outdated exitCode 1, got ${outRes.exitCode}`);
+        const parsedOut = JSON.parse(outRes.lines.map(l => l.segments.map(s => s.text).join('')).join('\n'));
+        if (parsedOut[0]?.status !== 'outdated' || parsedOut[0]?.latestCommit !== c2) {
+          throw new Error(`Unexpected browser outdated JSON: ${JSON.stringify(parsedOut)}`);
+        }
+
+        const updRes = await executeBrowserCliCommand('typelang update GistLib --vendor', baseCtx);
+        if (updRes.exitCode !== 0) throw new Error(`Expected browser update exitCode 0, got ${updRes.exitCode}`);
+        const lockAfterUpd = parseLockfile(host.readFile('/project/typelang.lock') || '');
+        if (lockAfterUpd.packages['gist.github.com/octocat/demo123']?.commit !== c2) {
+          throw new Error('Browser update did not advance lockfile commit');
+        }
+
+        const remRes = await executeBrowserCliCommand('typelang remove GistLib', baseCtx);
+        if (remRes.exitCode !== 0) throw new Error(`Expected browser remove exitCode 0, got ${remRes.exitCode}`);
+        const manifestAfterRem = host.readFile('/project/typelang.jsonc') || '';
+        if (!manifestAfterRem.includes('// Keep browser comment')) {
+          throw new Error('Browser remove did not preserve JSONC comment');
+        }
+        const lockAfterRem = parseLockfile(host.readFile('/project/typelang.lock') || '');
+        if (Object.keys(lockAfterRem.packages).length !== 0) {
+          throw new Error(`Browser remove did not prune transitive lock entries: ${JSON.stringify(lockAfterRem.packages)}`);
+        }
+        if (host.isDirectory('/project/vendor/github.com/acme/orphan')) {
+          throw new Error('Browser remove did not prune orphan vendor directory');
+        }
+      },
+    },
+    {
+      name: 'CLI watchProjectLoop triggers initial check and debounced re-run on .tl edits, and browser CLI supports watch/stop',
+      fn: async () => {
+        // 1. Node watch loop test
+        const watchDir = path.join(tmpDir, 'watch_demo');
+        fs.mkdirSync(path.join(watchDir, 'src'), { recursive: true });
+        const mainFile = path.join(watchDir, 'src', 'main.tl');
+        fs.writeFileSync(mainFile, 'println("v1");\n', 'utf8');
+
+        const controller = new AbortController();
+        const triggers: Array<string | null> = [];
+        let readyResolve!: () => void;
+        const readyPromise = new Promise<void>(r => { readyResolve = r; });
+
+        const loopPromise = watchProjectLoop({
+          watchDir,
+          debounceMs: 60,
+          label: 'check',
+          signal: controller.signal,
+          onReady: () => readyResolve(),
+          onTrigger: async (rel) => {
+            triggers.push(rel);
+            if (triggers.length >= 2) {
+              controller.abort();
+            }
+            return 0;
+          },
+        });
+
+        await readyPromise;
+        // Wait briefly for OS watcher registration then touch the file
+        await new Promise(r => setTimeout(r, 80));
+        fs.writeFileSync(mainFile, 'println("v2");\n', 'utf8');
+
+        const safetyTimer = setTimeout(() => controller.abort(), 3000);
+        try {
+          await loopPromise;
+        } finally {
+          clearTimeout(safetyTimer);
+        }
+
+        if (triggers.length < 2 || triggers[0] !== null) {
+          throw new Error(`Expected initial + edit triggers from watchProjectLoop, got: ${JSON.stringify(triggers)}`);
+        }
+
+        // 2. Browser CLI watch / stop test
+        const host = new VirtualSystemHost({
+          '/project/typelang.toml': 'name = "w"\nversion = "0.1.0"\nentry = "src/main.tl"\n',
+          '/project/src/main.tl': 'println("hi");\n',
+        });
+        const wStart = await executeBrowserCliCommand('typelang watch run', { host, projectRoot: '/project', cwd: '/project' });
+        if (wStart.exitCode !== 0 || wStart.watchMode?.action !== 'run') {
+          throw new Error(`Expected browser watch run to return watchMode.action='run', got: ${JSON.stringify(wStart.watchMode)}`);
+        }
+        const wCheckFlag = await executeBrowserCliCommand('typelang check --watch', { host, projectRoot: '/project', cwd: '/project' });
+        if (wCheckFlag.exitCode !== 0 || wCheckFlag.watchMode?.action !== 'check') {
+          throw new Error(`Expected browser check --watch to return watchMode.action='check', got: ${JSON.stringify(wCheckFlag.watchMode)}`);
+        }
+        const wStop = await executeBrowserCliCommand('typelang watch stop', { host, projectRoot: '/project', cwd: '/project' });
+        if (wStop.exitCode !== 0 || wStop.watchMode?.action !== 'stop') {
+          throw new Error(`Expected browser watch stop to return watchMode.action='stop', got: ${JSON.stringify(wStop.watchMode)}`);
+        }
+      },
+    },
+    {
+      name: 'CLI incremental disk cache hits on clean check, invalidates on edit, honors --no-cache, and reuses persistent workspace',
+      fn: async () => {
+        const projDir = path.join(tmpDir, 'inc_cli_proj');
+        fs.mkdirSync(path.join(projDir, 'src'), { recursive: true });
+        fs.writeFileSync(
+          path.join(projDir, 'typelang.toml'),
+          'name = "inc-cli"\nversion = "0.1.0"\nentry = "src/main.tl"\n',
+          'utf8'
+        );
+        fs.writeFileSync(
+          path.join(projDir, 'src', 'sibling.tl'),
+          'export function sib(): number { return 7; }\n',
+          'utf8'
+        );
+        fs.writeFileSync(
+          path.join(projDir, 'src', 'math.tl'),
+          'export function incVal(x: number): number { return x + 1; }\n',
+          'utf8'
+        );
+        fs.writeFileSync(
+          path.join(projDir, 'src', 'main.tl'),
+          'import { incVal } from "./math";\nimport { sib } from "./sibling";\nprintln(to_string(incVal(sib())));\n',
+          'utf8'
+        );
+
+        const cacheFile = path.join(projDir, '.cache', INCREMENTAL_CACHE_FILENAME);
+
+        // 1. Cold check creates disk cache snapshot
+        const cold = await captureOutput(() => runCli(['check', '--json'], { cwd: projDir }));
+        if (cold.code !== 0) {
+          throw new Error(`Cold check failed: ${cold.stdout} ${cold.stderr}`);
+        }
+        const coldJson = JSON.parse(cold.stdout);
+        if (coldJson.cached === true) {
+          throw new Error('Expected cold check not to be served from cache');
+        }
+        if (!fs.existsSync(cacheFile)) {
+          throw new Error(`Expected incremental cache file to exist at ${cacheFile}`);
+        }
+
+        // 2. Second identical check MUST hit disk cache
+        const warm = await captureOutput(() => runCli(['check', '--json'], { cwd: projDir }));
+        if (warm.code !== 0) {
+          throw new Error(`Warm check failed: ${warm.stdout} ${warm.stderr}`);
+        }
+        const warmJson = JSON.parse(warm.stdout);
+        if (warmJson.cached !== true) {
+          throw new Error(`Expected second check to hit disk cache, got: ${warm.stdout}`);
+        }
+
+        // 3. --no-cache MUST bypass disk cache
+        const bypass = await captureOutput(() => runCli(['check', '--json', '--no-cache'], { cwd: projDir }));
+        if (bypass.code !== 0) {
+          throw new Error(`--no-cache check failed: ${bypass.stdout} ${bypass.stderr}`);
+        }
+        const bypassJson = JSON.parse(bypass.stdout);
+        if (bypassJson.cached === true) {
+          throw new Error('Expected --no-cache to bypass disk cache');
+        }
+
+        // 4. Editing a dependency MUST invalidate disk cache
+        fs.writeFileSync(
+          path.join(projDir, 'src', 'math.tl'),
+          'export function incVal(x: number): number { return x + 2; }\n',
+          'utf8'
+        );
+        const afterEdit = await captureOutput(() => runCli(['check', '--json'], { cwd: projDir }));
+        if (afterEdit.code !== 0) {
+          throw new Error(`Check after edit failed: ${afterEdit.stdout} ${afterEdit.stderr}`);
+        }
+        const afterEditJson = JSON.parse(afterEdit.stdout);
+        if (afterEditJson.cached === true) {
+          throw new Error('Expected edit to invalidate disk cache');
+        }
+
+        // 5. Persistent workspace reuse skips untouched sibling.tl on edit to math.tl
+        const ws = new ProjectWorkspace(new NodeSystemHost());
+        compileCliProject(projDir, undefined, { workspace: ws });
+        ws.resetCacheStats();
+        fs.writeFileSync(
+          path.join(projDir, 'src', 'math.tl'),
+          'export function incVal(x: number): number { return x + 3; }\n',
+          'utf8'
+        );
+        compileCliProject(projDir, undefined, { workspace: ws, changedPath: 'src/math.tl' });
+        const stats = ws.getCacheStats();
+        if (stats.hits < 1) {
+          throw new Error(`Expected persistent workspace to reuse untouched sibling.tl, stats=${JSON.stringify(stats)}`);
+        }
+      },
+    },
+    {
+      name: 'Bundled DAP adapter (dist/dap.cjs) runs full stdio debug session end-to-end',
+      fn: async () => {
+        const dapBundle = path.resolve(process.cwd(), 'src', 'vscode-ext', 'dist', 'dap.cjs');
+        if (!fs.existsSync(dapBundle)) {
+          throw new Error(`Missing bundled DAP adapter at ${dapBundle}. Run npm run build:vsix first.`);
+        }
+
+        const dbgFile = path.join(tmpDir, 'dap_demo.tl');
+        fs.writeFileSync(
+          dbgFile,
+          [
+            'function doubleIt(x: number): number {',
+            '  let doubled = x * 2;',
+            '  return doubled;',
+            '}',
+            'let ans = doubleIt(21);',
+            'println(ans);',
+          ].join('\n'),
+          'utf8'
+        );
+
+        const proc = spawn(process.execPath, [dapBundle], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+
+        let seq = 1;
+        let rawBuf = Buffer.alloc(0);
+        const events: any[] = [];
+        const waiters: Array<{ pred: (m: any) => boolean; resolve: (m: any) => void; reject: (e: Error) => void }> = [];
+
+        const pushMsg = (msg: any) => {
+          if (msg.type === 'event') events.push(msg);
+          for (let i = waiters.length - 1; i >= 0; i--) {
+            if (waiters[i].pred(msg)) {
+              const w = waiters.splice(i, 1)[0];
+              w.resolve(msg);
+            }
+          }
+        };
+
+        proc.stdout.on('data', (chunk: Buffer) => {
+          rawBuf = Buffer.concat([rawBuf, chunk]);
+          while (true) {
+            const headerEnd = rawBuf.indexOf('\r\n\r\n');
+            if (headerEnd === -1) break;
+            const headerText = rawBuf.slice(0, headerEnd).toString('utf8');
+            const m = headerText.match(/Content-Length:\s*(\d+)/i);
+            if (!m) break;
+            const len = Number(m[1]);
+            const total = headerEnd + 4 + len;
+            if (rawBuf.length < total) break;
+            const body = rawBuf.slice(headerEnd + 4, total).toString('utf8');
+            rawBuf = rawBuf.slice(total);
+            pushMsg(JSON.parse(body));
+          }
+        });
+
+        const waitFor = (pred: (m: any) => boolean, label: string, timeoutMs = 8000) =>
+          new Promise<any>((resolve, reject) => {
+            const existing = events.find(pred);
+            if (existing) {
+              resolve(existing);
+              return;
+            }
+            const timer = setTimeout(() => {
+              const idx = waiters.findIndex(w => w.resolve === resolve);
+              if (idx >= 0) waiters.splice(idx, 1);
+              reject(new Error(`Timed out waiting for DAP message: ${label}`));
+            }, timeoutMs);
+            waiters.push({
+              pred,
+              resolve: msg => {
+                clearTimeout(timer);
+                resolve(msg);
+              },
+              reject: err => {
+                clearTimeout(timer);
+                reject(err);
+              },
+            });
+          });
+
+        const sendReq = (command: string, args?: Record<string, any>) => {
+          const reqSeq = seq++;
+          const respPromise = waitFor(
+            m => m.type === 'response' && m.request_seq === reqSeq,
+            `response:${command}`
+          );
+          proc.stdin.write(encodeDapMessage({ seq: reqSeq, type: 'request', command, arguments: args }));
+          return respPromise;
+        };
+
+        try {
+          const initResp = await sendReq('initialize', { adapterID: 'typelang' });
+          if (!initResp.success || !initResp.body?.supportsConditionalBreakpoints || !initResp.body?.supportsExceptionInfoRequest) {
+            throw new Error(`Unexpected initialize capabilities: ${JSON.stringify(initResp)}`);
+          }
+          await waitFor(m => m.type === 'event' && m.event === 'initialized', 'initialized');
+
+          // Standard VS Code sequence: launch -> setBreakpoints -> configurationDone
+          const launchResp = await sendReq('launch', { program: dbgFile, cwd: tmpDir, stopOnEntry: false });
+          if (!launchResp.success) {
+            throw new Error(`launch failed: ${JSON.stringify(launchResp)}`);
+          }
+          const bpResp = await sendReq('setBreakpoints', {
+            source: { path: dbgFile },
+            breakpoints: [{ line: 2, condition: 'x == 21' }],
+          });
+          if (!bpResp.success || bpResp.body?.breakpoints?.[0]?.line !== 2) {
+            throw new Error(`setBreakpoints failed: ${JSON.stringify(bpResp)}`);
+          }
+          await sendReq('configurationDone');
+
+          const stopped = await waitFor(m => m.type === 'event' && m.event === 'stopped', 'stopped');
+          if (stopped.body?.reason !== 'breakpoint') {
+            throw new Error(`Expected stop reason "breakpoint", got ${JSON.stringify(stopped)}`);
+          }
+
+          const stackResp = await sendReq('stackTrace', { threadId: 1 });
+          const topFrame = stackResp.body?.stackFrames?.[0];
+          if (!topFrame || topFrame.name !== 'doubleIt' || topFrame.line !== 2) {
+            throw new Error(`Unexpected stackTrace: ${JSON.stringify(stackResp)}`);
+          }
+
+          const scopesResp = await sendReq('scopes', { frameId: topFrame.id });
+          const localsScope = scopesResp.body?.scopes?.find((s: any) => s.name === 'Locals');
+          if (!localsScope) {
+            throw new Error(`Expected Locals scope: ${JSON.stringify(scopesResp)}`);
+          }
+
+          const varsResp = await sendReq('variables', { variablesReference: localsScope.variablesReference });
+          if (!varsResp.body?.variables?.some((v: any) => v.name === 'x' && v.value === '21')) {
+            throw new Error(`Expected local variable x = 21, got ${JSON.stringify(varsResp)}`);
+          }
+
+          const evalResp = await sendReq('evaluate', { expression: 'x * 2 + 1', frameId: topFrame.id });
+          if (!evalResp.success || evalResp.body?.result !== '43') {
+            throw new Error(`Unexpected evaluate result: ${JSON.stringify(evalResp)}`);
+          }
+
+          await sendReq('continue', { threadId: 1 });
+          await waitFor(m => m.type === 'event' && m.event === 'terminated', 'terminated');
+
+          const stdoutCombined = events
+            .filter(e => e.event === 'output' && e.body?.category === 'stdout')
+            .map(e => e.body.output)
+            .join('');
+          if (!stdoutCombined.includes('42')) {
+            throw new Error(`Expected Debug Console stdout to include "42", got ${JSON.stringify(stdoutCombined)}`);
+          }
+
+          await sendReq('disconnect');
+        } finally {
+          proc.kill();
+        }
+      },
+    },
+    {
+      name: 'build --target native --emit-ir emits typed extern LLVM IR',
+      fn: async () => {
+        const nativeDir = path.join(tmpDir, 'native-emit-ir');
+        fs.mkdirSync(nativeDir, { recursive: true });
+        const srcFile = path.join(nativeDir, 'main.tl');
+        const outBin = path.join(nativeDir, 'app');
+        const expectedIrFile = `${outBin}.ll`;
+
+        fs.writeFileSync(
+          srcFile,
+          `
+extern function host_add(a: i32, b: i32): i32 as "host_add_i32";
+tl_frame_begin();
+let total = host_add(20.0, 22.0);
+println(total);
+tl_frame_end();
+`.trimStart(),
+          'utf-8'
+        );
+
+        const res = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'llvm', '--emit-ir', '-o', outBin])
+        );
+
+        if (!fs.existsSync(expectedIrFile)) {
+          throw new Error(`Expected emitted LLVM IR file at ${expectedIrFile}`);
+        }
+        const irText = fs.readFileSync(expectedIrFile, 'utf-8');
+        if (!irText.includes('declare i32 @host_add_i32(i32, i32)')) {
+          throw new Error(`Emitted IR missing typed extern declaration:\n${irText.slice(0, 600)}`);
+        }
+        if (!irText.includes('call void @tl_frame_begin()') || !irText.includes('call void @tl_frame_end()')) {
+          throw new Error('Emitted IR missing frame arena lifecycle calls');
+        }
+
+        // In environments without clang, ensure build fails cleanly with an actionable hint
+        const hasClang = (() => {
+          try {
+            execFileSync('clang', ['--version'], { stdio: 'ignore' });
+            return true;
+          } catch {
+            return false;
+          }
+        })();
+
+        if (hasClang) {
+          // Linking host_add_i32 without a --c-file fails at link time, which is expected here
+          return;
+        }
+        if (res.code === 0) {
+          throw new Error('Expected non-zero exit when clang is unavailable');
+        }
+        const combined = res.stdout + '\n' + res.stderr;
+        if (!combined.toLowerCase().includes('clang')) {
+          throw new Error(`Expected helpful clang installation message, got: ${combined}`);
+        }
+      },
+    },
+    {
+      name: 'runtime/tl_llvm_runtime.c compiles cleanly with gcc -Wall -Wextra -Werror and passes harness',
+      fn: async () => {
+        const hasGcc = (() => {
+          try {
+            execFileSync('gcc', ['--version'], { stdio: 'ignore' });
+            return true;
+          } catch {
+            return false;
+          }
+        })();
+        if (!hasGcc) {
+          return;
+        }
+
+        const rtDir = path.join(tmpDir, 'native-runtime-test');
+        fs.mkdirSync(rtDir, { recursive: true });
+        const harnessPath = path.join(rtDir, 'harness.c');
+        const binPath = path.join(rtDir, 'harness');
+        const runtimeC = path.resolve(process.cwd(), 'runtime/tl_llvm_runtime.c');
+        const runtimeHDir = path.resolve(process.cwd(), 'runtime');
+
+        const harnessSource = `
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "tl_llvm_runtime.h"
+
+static void* add_with_env(void* env, void* x_box) {
+  void* base_box = _tl_env_get(env, 0);
+  double base = _tl_unbox_double(base_box);
+  double x = _tl_unbox_double(x_box);
+  return _tl_box_double(base + x);
+}
+
+static void* is_even(void* env, void* x_box) {
+  (void)env;
+  int v = (int)_tl_unbox_double(x_box);
+  return _tl_box_bool((v % 2) == 0);
+}
+
+static void* expand_pair(void* env, void* x_box) {
+  (void)env;
+  double x = _tl_unbox_double(x_box);
+  void* arr = _tl_record_new();
+  _tl_record_set(arr, "0", _tl_box_double(x));
+  _tl_record_set(arr, "1", _tl_box_double(x * 10.0));
+  _tl_record_set(arr, "length", _tl_box_double(2.0));
+  return arr;
+}
+
+static void* method_add(void* env, void* self, void* delta_box) {
+  (void)env;
+  double cur = _tl_unbox_double(_tl_record_get(self, "val"));
+  double delta = _tl_unbox_double(delta_box);
+  return _tl_box_double(cur + delta);
+}
+
+static void* plain_double(void* x_box) {
+  return _tl_box_double(_tl_unbox_double(x_box) * 2.0);
+}
+
+static void* sum_acc(void* env, void* acc_box, void* x_box) {
+  (void)env;
+  return _tl_box_double(_tl_unbox_double(acc_box) + _tl_unbox_double(x_box));
+}
+
+int main(void) {
+  /* Boxing / unboxing / equality */
+  void* bn = _tl_box_double(42.5);
+  void* bn2 = _tl_box_double(42.5);
+  void* bb = _tl_box_bool(true);
+  void* bf = _tl_box_bool(false);
+  assert(fabs(_tl_unbox_double(bn) - 42.5) < 1e-9);
+  assert(_tl_unbox_bool(bb) == true);
+  assert(_tl_unbox_bool(bf) == false);
+  assert(_tl_eq_any(bn, bn2) == true);
+  assert(_tl_eq_any(bb, bf) == false);
+  assert(_tl_eq_any("abc", "abc") == true);
+  assert(_tl_eq_any("abc", "def") == false);
+
+  /* _tl_any_to_string on boxed values and raw C strings including empty "" */
+  assert(strcmp(_tl_any_to_string(bn), "42.5") == 0);
+  assert(strcmp(_tl_any_to_string(bb), "true") == 0);
+  assert(strcmp(_tl_any_to_string(bf), "false") == 0);
+  assert(strcmp(_tl_any_to_string(""), "") == 0);
+  assert(strcmp(_tl_any_to_string("typelang"), "typelang") == 0);
+  assert(strcmp(_tl_bool_to_string(true), "true") == 0);
+  assert(strcmp(_tl_bool_to_string(false), "false") == 0);
+
+  /* Persistent records survive frame resets */
+  void* persist = _tl_record_new();
+  _tl_record_set(persist, "name", "hero");
+  _tl_record_set(persist, "val", _tl_box_double(100.0));
+  void* copy = _tl_record_new();
+  _tl_record_copy(copy, persist);
+  assert(strcmp((char*)_tl_record_get(copy, "name"), "hero") == 0);
+  assert(fabs(_tl_unbox_double(_tl_record_get(copy, "val")) - 100.0) < 1e-9);
+
+  /* Env, mutable cell, closure, fn_ref, mark_method + _tl_call_member */
+  void* env = _tl_env_alloc(1);
+  _tl_env_set(env, 0, _tl_box_double(10.0));
+  void* clos = _tl_make_closure((void*)add_with_env, env);
+  assert(fabs(_tl_unbox_double(_tl_call_closure_p(clos, 1, _tl_box_double(32.0))) - 42.0) < 1e-9);
+
+  void* fn_ref = _tl_make_fn_ref((void*)plain_double);
+  assert(fabs(_tl_unbox_double(_tl_call_closure_p(fn_ref, 1, _tl_box_double(21.0))) - 42.0) < 1e-9);
+
+  void* cell = _tl_cell_new(_tl_box_double(1.0));
+  assert(fabs(_tl_unbox_double(_tl_cell_get(cell)) - 1.0) < 1e-9);
+  _tl_cell_set(cell, _tl_box_double(9.0));
+  assert(fabs(_tl_unbox_double(_tl_cell_get(cell)) - 9.0) < 1e-9);
+
+  void* meth = _tl_mark_method(_tl_make_closure((void*)method_add, NULL));
+  _tl_record_set(persist, "inc", meth);
+  void* mres = _tl_call_member(persist, "inc", 1, _tl_box_double(5.0));
+  assert(fabs(_tl_unbox_double(mres) - 105.0) < 1e-9);
+
+  /* Range, map, filter, flatMap */
+  void* rng = _tl_range(1.0, 4.0, true);
+  assert(fabs(len(rng) - 4.0) < 1e-9);
+  void* mapped = map(rng, clos);
+  assert(fabs(len(mapped) - 4.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(mapped, "0")) - 11.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(mapped, "3")) - 14.0) < 1e-9);
+
+  void* even_fn = _tl_make_closure((void*)is_even, NULL);
+  void* filtered = filter(rng, even_fn);
+  assert(fabs(len(filtered) - 2.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(filtered, "0")) - 2.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(filtered, "1")) - 4.0) < 1e-9);
+
+  void* exp_fn = _tl_make_closure((void*)expand_pair, NULL);
+  void* flat = flatMap(filtered, exp_fn);
+  assert(fabs(len(flat) - 4.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(flat, "1")) - 20.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(flat, "3")) - 40.0) < 1e-9);
+
+  /* Stdlib helpers */
+  assert(strcmp(concat("type", "lang"), "typelang") == 0);
+  assert(fabs(len("hello") - 5.0) < 1e-9);
+  assert(fabs(parse_int("123") - 123.0) < 1e-9);
+  assert(fabs(parse_float("3.5") - 3.5) < 1e-9);
+  assert(fabs(Math_min(3.0, 7.0) - 3.0) < 1e-9);
+  assert(fabs(Math_max(3.0, 7.0) - 7.0) < 1e-9);
+  assert(fabs(Math_log(1.0)) < 1e-9);
+  assert(Math_atan2(1.0, 1.0) > 0.7 && Math_atan2(1.0, 1.0) < 0.8);
+  double r = Math_random();
+  assert(r >= 0.0 && r < 1.0);
+  assert(time_now() > 0.0);
+
+  /* Frame arena: 1,000 sequential + nested frames reset cleanly to 0 bytes */
+  for (int i = 0; i < 1000; i++) {
+    tl_frame_begin();
+    void* tmp_rec = _tl_record_new();
+    _tl_record_set(tmp_rec, "k", _tl_box_double((double)i));
+    tl_frame_begin();
+    char* s = concat("frame-", to_string((double)i));
+    assert(strlen(s) >= 7);
+    assert(strcmp(String_toUpperCase(String_trim("  ok  ")), "OK") == 0);
+    assert(tl_frame_bytes_used() > 0);
+    tl_frame_end();
+    assert(tl_frame_bytes_used() > 0);
+    tl_frame_end();
+    assert(tl_frame_bytes_used() == 0);
+  }
+
+  /* Array stdlib helpers */
+  void* base_arr = _tl_range(1.0, 3.0, true);
+  void* pushed = Array_push(base_arr, _tl_box_double(4.0));
+  assert(fabs(len(base_arr) - 3.0) < 1e-9);
+  assert(fabs(len(pushed) - 4.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(pushed, "3")) - 4.0) < 1e-9);
+
+  void* popped = Array_pop(pushed);
+  assert(fabs(_tl_unbox_double(popped) - 4.0) < 1e-9);
+  assert(fabs(len(pushed) - 3.0) < 1e-9);
+
+  void* sliced = Array_slice(base_arr, 1.0, 3.0);
+  assert(fabs(len(sliced) - 2.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(sliced, "0")) - 2.0) < 1e-9);
+  void* neg_sliced = Array_slice(base_arr, -1.0, 3.0);
+  assert(fabs(len(neg_sliced) - 1.0) < 1e-9);
+  assert(fabs(_tl_unbox_double(_tl_record_get(neg_sliced, "0")) - 3.0) < 1e-9);
+
+  void* joined_arr = Array_concat(sliced, neg_sliced);
+  assert(fabs(len(joined_arr) - 3.0) < 1e-9);
+  assert(strcmp(Array_join(joined_arr, "-"), "2-3-3") == 0);
+  assert(strcmp(Array_join(Array_map(base_arr, clos), ","), "11,12,13") == 0);
+  assert(strcmp(Array_join(Array_filter(base_arr, even_fn), ","), "2") == 0);
+  void* sum_fn = _tl_make_closure((void*)sum_acc, NULL);
+  void* reduced = Array_reduce(base_arr, sum_fn, _tl_box_double(0.0));
+  assert(fabs(_tl_unbox_double(reduced) - 6.0) < 1e-9);
+
+  /* String stdlib helpers */
+  assert(strcmp(String_concat("foo", "bar"), "foobar") == 0);
+  assert(strcmp(String_trim("  hello\\t\\n "), "hello") == 0);
+  assert(strcmp(String_toUpperCase("TypeLang"), "TYPELANG") == 0);
+  assert(strcmp(String_toLowerCase("TypeLang"), "typelang") == 0);
+  void* sp = String_split("a,b,c", ",");
+  assert(fabs(len(sp) - 3.0) < 1e-9);
+  assert(strcmp((char*)_tl_record_get(sp, "1"), "b") == 0);
+  void* chars = String_split("hi", "");
+  assert(fabs(len(chars) - 2.0) < 1e-9);
+  assert(strcmp((char*)_tl_record_get(chars, "0"), "h") == 0);
+  assert(strcmp(String_slice("abcdef", 1.0, 4.0), "bcd") == 0);
+  assert(strcmp(String_slice("abcdef", -2.0, 6.0), "ef") == 0);
+  assert(strcmp(String_substring("abcdef", 4.0, 1.0), "bcd") == 0);
+  assert(strcmp(String_substring("abcdef", -5.0, 2.0), "ab") == 0);
+  assert(String_contains("typelang", "lang") == true);
+  assert(String_contains("typelang", "rust") == false);
+  assert(String_startsWith("typelang", "type") == true);
+  assert(String_startsWith("typelang", "lang") == false);
+  assert(String_endsWith("typelang", "lang") == true);
+  assert(String_endsWith("typelang", "type") == false);
+  assert(fabs(String_indexOf("typelang", "lang") - 4.0) < 1e-9);
+  assert(fabs(String_indexOf("typelang", "nope") - (-1.0)) < 1e-9);
+  assert(strcmp(String_replace("foo bar foo", "foo", "baz"), "baz bar foo") == 0);
+  assert(strcmp(String_replace("abc", "z", "x"), "abc") == 0);
+  assert(strcmp(String_replace("abc", "", "!"), "!abc") == 0);
+
+  /* Math & bitwise stdlib helpers */
+  assert(fabs(Math_sqrt(16.0) - 4.0) < 1e-9);
+  assert(fabs(Math_pow(2.0, 10.0) - 1024.0) < 1e-9);
+  assert(fabs(Math_abs(-9.5) - 9.5) < 1e-9);
+  assert(fabs(Math_floor(3.9) - 3.0) < 1e-9);
+  assert(fabs(Math_ceil(3.1) - 4.0) < 1e-9);
+  assert(fabs(Math_sin(0.0)) < 1e-9);
+  assert(fabs(Math_cos(0.0) - 1.0) < 1e-9);
+  assert(fabs(Math_round(3.6) - 4.0) < 1e-9);
+  assert(fabs(Math_bitwise_and(6.0, 3.0) - 2.0) < 1e-9);
+  assert(fabs(Math_bitwise_or(6.0, 3.0) - 7.0) < 1e-9);
+  assert(fabs(Math_bitwise_xor(6.0, 3.0) - 5.0) < 1e-9);
+  assert(fabs(Math_bitwise_not(0.0) - (-1.0)) < 1e-9);
+  assert(fabs(Math_bitwise_shl(1.0, 4.0) - 16.0) < 1e-9);
+  assert(fabs(Math_bitwise_shr(16.0, 2.0) - 4.0) < 1e-9);
+
+  /* Persistent record still intact after 1,000 frame resets */
+  assert(strcmp((char*)_tl_record_get(persist, "name"), "hero") == 0);
+  assert(fabs(_tl_unbox_double(_tl_record_get(persist, "val")) - 100.0) < 1e-9);
+  printf("OK\\n");
+  return 0;
+}
+`;
+        fs.writeFileSync(harnessPath, harnessSource, 'utf-8');
+
+        execFileSync(
+          'gcc',
+          ['-std=c11', '-Wall', '-Wextra', '-Werror', `-I${runtimeHDir}`, runtimeC, harnessPath, '-lm', '-o', binPath],
+          { encoding: 'utf-8' }
+        );
+        const out = execFileSync(binPath, [], { encoding: 'utf-8' }).trim();
+        if (out !== 'OK') {
+          throw new Error(`Unexpected C runtime harness output: ${JSON.stringify(out)}`);
+        }
+      },
+    },
+    {
+      name: 'build --target c emits warning-free ISO C11 and --target native compiles & runs end-to-end with gcc',
+      fn: async () => {
+        const hasGcc = (() => {
+          try {
+            execFileSync('gcc', ['--version'], { stdio: 'ignore' });
+            return true;
+          } catch {
+            return false;
+          }
+        })();
+        if (!hasGcc) return;
+
+        const cDir = path.join(tmpDir, 'native-c-e2e');
+        fs.mkdirSync(cDir, { recursive: true });
+        const bridgeC = path.join(cDir, 'bridge.c');
+        const srcFile = path.join(cDir, 'main.tl');
+        const outC = path.join(cDir, 'main.c');
+        const outBin = path.join(cDir, 'app');
+
+        fs.writeFileSync(
+          bridgeC,
+          `
+#include <stdint.h>
+#include <stdbool.h>
+int32_t host_add_i32(int32_t a, int32_t b) { return a + b; }
+float host_mix_f32(float x, bool negate) { return negate ? -x : x * 2.0f; }
+void host_noop(void) {}
+`.trimStart(),
+          'utf-8'
+        );
+
+        fs.writeFileSync(
+          srcFile,
+          `
+import Math
+extern function host_add(a: i32, b: i32): i32 as "host_add_i32";
+extern function host_mix(x: f32, neg: boolean): f32 as "host_mix_f32";
+extern function host_noop(): void;
+
+type Expr =
+  | Num(v: number): Expr
+  | Add(l: Expr, r: Expr): Expr;
+
+function evalExpr(e: Expr): number {
+  match (e) {
+    Num(v) => v,
+    Add(l, r) => evalExpr(l) + evalExpr(r)
+  }
+}
+
+function makeCounter(start: number): () => number {
+  let mut count = start;
+  return () => {
+    count = count + 1.0;
+    return count;
+  };
+}
+
+let tree = Add(Num(20.0), Add(Num(12.0), Num(10.0)));
+println(evalExpr(tree));
+
+let next = makeCounter(9.0);
+println(next() + next());
+
+let nums = [1.0, 2.0, 3.0, 4.0];
+let doubled = Array.map(nums, (x: number) => x * 2.0);
+let big = Array.filter(doubled, (x: number) => x >= 4.0);
+let total = Array.reduce(big, 0.0, (acc: number, x: number) => acc + x);
+println(total);
+println(Array.join(Array.push([1.0, 2.0], 3.0), "-"));
+
+let label = String.replace(String.toUpperCase(String.trim("  hi core  ")), "CORE", "C11");
+println(label);
+println(String.contains(label, "C11"));
+
+let bits = Math.bitwise_and(Math.bitwise_or(6.0, 3.0), 5.0);
+let sh = Math.bitwise_shr(Math.bitwise_shl(1.0, 4.0), 2.0);
+println(bits + sh + Math.sqrt(9.0));
+
+host_noop();
+println(host_add(19.0, 23.0));
+println(host_mix(5.0, false));
+
+let mut i = 0.0;
+let mut acc = 0.0;
+while (i < 1000.0) {
+  tl_frame_begin();
+  let rec = { n: i };
+  let _tmp = String.toUpperCase(String.trim("  frame  "));
+  let _sum = host_add(rec.n, 1.0);
+  tl_frame_end();
+  acc = acc + i;
+  i = i + 1.0;
+}
+println(acc);
+`.trimStart(),
+          'utf-8'
+        );
+
+        // 1. Emit standalone ISO C11 via --target c
+        const emitRes = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'c', '-o', outC])
+        );
+        if (emitRes.code !== 0 || !fs.existsSync(outC)) {
+          throw new Error(`--target c failed (exit ${emitRes.code}): ${emitRes.stderr}\n${emitRes.stdout}`);
+        }
+
+        // Verify strict ISO C11 compilation with -Wall -Wextra -Werror
+        const runtimeC = path.resolve(process.cwd(), 'runtime/tl_llvm_runtime.c');
+        const runtimeHDir = path.resolve(process.cwd(), 'runtime');
+        const strictBin = path.join(cDir, 'app_strict');
+        execFileSync(
+          'gcc',
+          ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', `-I${runtimeHDir}`, outC, runtimeC, bridgeC, '-lm', '-o', strictBin],
+          { encoding: 'utf-8' }
+        );
+
+        // 2. Build via --target native (auto-selects C11+gcc when clang is absent)
+        const nativeRes = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '--c-file', bridgeC, '-o', outBin])
+        );
+        if (nativeRes.code !== 0 || !fs.existsSync(outBin)) {
+          throw new Error(`--target native --backend c failed (exit ${nativeRes.code}): ${nativeRes.stderr}\n${nativeRes.stdout}`);
+        }
+
+        const runOut = execFileSync(outBin, [], { encoding: 'utf-8', timeout: 5000 })
+          .trim()
+          .split(/\r?\n/);
+        const expected = ['42', '21', '18', '1-2-3', 'HI C11', 'true', '12', '42', '10', '499500'];
+        if (JSON.stringify(runOut) !== JSON.stringify(expected)) {
+          throw new Error(`Unexpected native C11 output.\nExpected: ${JSON.stringify(expected)}\nGot:      ${JSON.stringify(runOut)}`);
+        }
+      },
+    },
+    {
+      name: 'CLI build --target native --backend c bundles multi-file modules, submodules, globals, and imported C FFI',
+      fn: async () => {
+        try {
+          execFileSync('gcc', ['--version'], { stdio: 'ignore' });
+        } catch {
+          return;
+        }
+
+        const projDir = path.join(tmpDir, 'multi_c11_proj');
+        const srcDir = path.join(projDir, 'src');
+        fs.mkdirSync(srcDir, { recursive: true });
+
+        fs.writeFileSync(
+          path.join(projDir, 'typelang.toml'),
+          `name = "multi-c11"\nversion = "0.4.1"\nentry = "src/main.tl"\n`,
+          'utf-8'
+        );
+
+        const bridgeC = path.join(projDir, 'bridge.c');
+        fs.writeFileSync(
+          bridgeC,
+          `
+#include <stdint.h>
+int32_t multi_mul_add_i32(int32_t a, int32_t b, int32_t c) { return a * b + c; }
+int32_t multi_double_i32(int32_t x) { return x * 2; }
+`.trimStart(),
+          'utf-8'
+        );
+
+        fs.writeFileSync(
+          path.join(srcDir, 'ffi.tl'),
+          `
+extern function c_mul_add(a: i32, b: i32, c: i32): i32 as "multi_mul_add_i32";
+extern module NativeOps {
+  fn dbl(x: i32): i32 as "multi_double_i32";
+}
+export function mul_add(a: number, b: number, c: number): number {
+  return c_mul_add(a, b, c);
+}
+export function dbl(x: number): number {
+  return NativeOps.dbl(x);
+}
+`.trimStart(),
+          'utf-8'
+        );
+
+        fs.writeFileSync(
+          path.join(srcDir, 'state.tl'),
+          `
+export let mut total: number = 99.0;
+export function reset(): void {
+  total = 0.0;
+}
+export function add(n: number): number {
+  total = total + n;
+  return total;
+}
+export function current(): number {
+  return total;
+}
+`.trimStart(),
+          'utf-8'
+        );
+
+        fs.writeFileSync(
+          path.join(srcDir, 'pkg.tl'),
+          `
+import { mul_add } from "./ffi"
+
+export function pkgId(): number {
+  return 1.0;
+}
+
+export module MathSub {
+  export function compute(x: number): number {
+    return mul_add(x, 3.0, 4.0);
+  }
+}
+`.trimStart(),
+          'utf-8'
+        );
+
+        fs.writeFileSync(
+          path.join(srcDir, 'main.tl'),
+          `
+import { MathSub } from "./pkg"
+import { * } from "./ffi"
+import { reset, add, current } from "./state"
+
+reset();
+let a = MathSub.compute(10.0);
+let b = dbl(4.0);
+let c = add(a);
+let d = add(b);
+println(to_string(a));
+println(to_string(b));
+println(to_string(c));
+println(to_string(d));
+println(to_string(current()));
+`.trimStart(),
+          'utf-8'
+        );
+
+        const outC = path.join(projDir, 'bundle.c');
+        const outBin = path.join(projDir, 'app');
+
+        const cRes = await captureOutput(() =>
+          runCli(['build', '--target', 'c', '-o', outC], { cwd: projDir })
+        );
+        if (cRes.code !== 0 || !fs.existsSync(outC)) {
+          throw new Error(`Multi-file --target c failed (exit ${cRes.code}): ${cRes.stderr}\n${cRes.stdout}`);
+        }
+
+        const runtimeC = path.resolve(process.cwd(), 'runtime/tl_llvm_runtime.c');
+        const runtimeHDir = path.resolve(process.cwd(), 'runtime');
+        const strictBin = path.join(projDir, 'app_strict');
+        execFileSync(
+          'gcc',
+          ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', `-I${runtimeHDir}`, outC, runtimeC, bridgeC, '-lm', '-o', strictBin],
+          { encoding: 'utf-8' }
+        );
+
+        const nativeRes = await captureOutput(() =>
+          runCli(['build', '--target', 'native', '--backend', 'c', '--c-file', 'bridge.c', '-o', 'app'], { cwd: projDir })
+        );
+        if (nativeRes.code !== 0 || !fs.existsSync(outBin)) {
+          throw new Error(`Multi-file --target native --backend c failed (exit ${nativeRes.code}): ${nativeRes.stderr}\n${nativeRes.stdout}`);
+        }
+
+        const runOut = execFileSync(outBin, [], { encoding: 'utf-8', timeout: 5000 })
+          .trim()
+          .split(/\r?\n/);
+        const expected = ['34', '8', '34', '42', '42'];
+        if (JSON.stringify(runOut) !== JSON.stringify(expected)) {
+          throw new Error(`Unexpected multi-file native C11 output.\nExpected: ${JSON.stringify(expected)}\nGot:      ${JSON.stringify(runOut)}`);
+        }
+      },
+    },
+  ];
+
+  const selected = filterLower
+    ? tests.filter(t => t.name.toLowerCase().includes(filterLower))
+    : tests;
+
+  let passed = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  try {
+    for (const tc of selected) {
+      try {
+        await tc.fn();
+        passed++;
+        if (verbose) {
+          console.log(`  ✓ ${tc.name}`);
+        }
+      } catch (err: any) {
+        failed++;
+        errors.push(`${tc.name}: ${err?.message || String(err)}`);
+      }
+    }
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {}
+  }
+
+  return {
+    total: selected.length,
+    passed,
+    failed,
+    durationMs: Math.round(performance.now() - start),
+    errors,
+  };
+}
+
+if (process.argv[1]?.endsWith('test_cli.ts')) {
+  const verbose = !process.argv.includes('--quiet');
+  const filter = process.argv.find(a => a.startsWith('--filter='))?.slice(9);
+
+  if (verbose) {
+    console.log('🚀 Running TypeLang CLI Comprehensive Test Suite...\n');
+  }
+
+  runCliTests({ verbose, filter })
+    .then(res => {
+      if (res.failed > 0) {
+        console.error(`❌ ${res.failed}/${res.total} CLI tests failed:`);
+        res.errors.forEach(e => console.error(`  - ${e}`));
+        process.exit(1);
+      }
+      console.log(`\n🎉 All ${res.passed}/${res.total} CLI tests passed successfully (${res.durationMs}ms)!\n`);
+      process.exit(0);
+    })
+    .catch(err => {
+      console.error('Fatal CLI test suite error:', err);
+      process.exit(1);
+    });
+}
