@@ -529,6 +529,61 @@ export const llvmTestCases: LLVMTestCase[] = [
       'call double @String_indexOf(',
       'call double @Math_bitwise_shl('
     ]
+  },
+  {
+    name: 'Concurrency & Concurrent HTTP Intrinsics IR Lowering',
+    stage: 10,
+    code: `
+      import Async
+      import Thread
+      import Channel
+      import Sync
+      import HTTP
+
+      let ch = Channel.bounded(4)
+      let sent = Channel.send(ch, "msg")
+      let msgOpt = Channel.tryRecv(ch)
+      let a = Sync.newAtomic(1)
+      let prev = Sync.add(a, 2)
+      let cas = Sync.compareAndSwap(a, 3, 5)
+      let m = Sync.newMutex("init")
+      let f = Async.spawn(() => 42)
+      let v = Async.await(f)
+      let th = Thread.spawn(() => 9)
+      let joined = Thread.join(th)
+      let cpus = Thread.cpuCount()
+
+      let srv = HTTP.serveAsync(0, (req: HttpRequest) => HTTP.json(200, "{\\"ok\\":true}"))
+      let port = HTTP.serverPort(srv)
+      let resp = Async.await(HTTP.fetch("http://127.0.0.1:8080/health"))
+      HTTP.stopServer(srv)
+
+      println(v + prev + port + cpus)
+      println(sent)
+      println(cas)
+    `,
+    expectedOpcodes: [
+      'declare ptr @Channel_bounded(double)',
+      'declare i1 @Channel_send(ptr, ptr)',
+      'declare ptr @Channel_tryRecv(ptr)',
+      'declare ptr @Sync_newAtomic(double)',
+      'declare double @Sync_add(ptr, double)',
+      'declare i1 @Sync_compareAndSwap(ptr, double, double)',
+      'declare ptr @Sync_newMutex(ptr)',
+      'declare ptr @Async_spawn(ptr)',
+      'declare ptr @Async_await(ptr)',
+      'declare ptr @Thread_spawn(ptr)',
+      'declare ptr @Thread_join(ptr)',
+      'declare double @Thread_cpuCount()',
+      'declare ptr @HTTP_serveAsync(double, ptr)',
+      'declare ptr @HTTP_json(double, ptr)',
+      'declare double @HTTP_serverPort(ptr)',
+      'declare ptr @HTTP_fetch(ptr)',
+      'declare void @HTTP_stopServer(ptr)',
+      'call ptr @HTTP_serveAsync(',
+      'call ptr @Async_await(',
+      'call void @HTTP_stopServer('
+    ]
   }
 ];
 

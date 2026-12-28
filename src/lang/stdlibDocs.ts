@@ -12,7 +12,7 @@ export interface StdLibFunctionDoc {
 export interface StdLibModuleDoc {
   id: string;
   name: string;
-  category: 'Monad' | 'Algebraic' | 'Core' | 'Runtime';
+  category: 'Monad' | 'Algebraic' | 'Core' | 'Runtime' | 'Concurrency';
   tagline: string;
   description: string;
   typeDefinition: string;
@@ -1889,20 +1889,31 @@ type Ord<a> = { compare: (x: a, y: a) => Ordering }`,
     id: 'HTTP',
     name: 'HTTP',
     category: 'Runtime',
-    tagline: 'HTTP/1.1 client requests, server helpers, and URL encoding',
-    description: 'Provides synchronous HTTP/1.1 GET/POST/custom requests (returning status, ok, body, lowercase headers Map, and error), server request parsing and response writing over Net sockets, and RFC-style percent-encoding helpers.',
+    tagline: 'Concurrent HTTP/1.1 client & server, async fetch, and URL encoding',
+    description: 'Provides non-blocking HTTP.serve/serveAsync listeners, awaitable HTTP.fetch client calls returning Future<HttpResponse>, synchronous helpers (get/post/request), response constructors (text/json/response), raw socket request parsing/writing, and RFC-style percent-encoding.',
     typeDefinition: `type HttpResponse = { status: number, ok: boolean, body: string, headers: Map, error: string }
-type HttpRequest = { method: string, path: string, query: string, version: string, headers: Map, body: string, error: string }`,
+type HttpRequest = { method: string, path: string, query: string, version: string, headers: Map, body: string, error: string }
+type HttpServerResponse = { status: number, body: string, contentType: string }
+type HttpServer = { id: number, port: number }`,
     typeLangSource: `module HTTP {
   export function get(url: string): HttpResponse
   export function post(url: string, body: string): HttpResponse
   export function request(method: string, url: string, headers: Map, body: string): HttpResponse
+  export function fetch(url: string): Future<HttpResponse>
+  export function fetchWith(method: string, url: string, headers: Map, body: string): Future<HttpResponse>
+  export function serve(port: number, handler: (req: HttpRequest) -> HttpServerResponse): void
+  export function serveAsync(port: number, handler: (req: HttpRequest) -> HttpServerResponse): HttpServer
+  export function stopServer(server: HttpServer): void
+  export function serverPort(server: HttpServer): number
+  export function response(status: number, body: string, contentType: string): HttpServerResponse
+  export function text(status: number, body: string): HttpServerResponse
+  export function json(status: number, body: string): HttpServerResponse
   export function readRequest(sock: number): HttpRequest
   export function writeResponse(sock: number, status: number, body: string, contentType: string): boolean
   export function urlEncode(s: string): string
   export function urlDecode(s: string): string
 }`,
-    jsSource: `const $HTTP = { get, post, request, readRequest, writeResponse, urlEncode, urlDecode };`,
+    jsSource: `const $HTTP = { get, post, request, fetch, fetchWith, serve, serveAsync, stopServer, serverPort, response, text, json, readRequest, writeResponse, urlEncode, urlDecode };`,
     functions: [
       {
         name: 'get',
@@ -1927,6 +1938,78 @@ type HttpRequest = { method: string, path: string, query: string, version: strin
         typeLangImpl: 'function request(method: string, url: string, headers: Map, body: string): HttpResponse',
         jsImpl: '(method, url, headers, body) => $netBridge.httpRequest(method, url, headers, body)',
         example: 'let res = HTTP.request("PUT", url, hdrs, payload)'
+      },
+      {
+        name: 'fetch',
+        signature: 'fetch(url: string): Future<HttpResponse>',
+        description: 'Starts a non-blocking HTTP/1.1 GET request and returns an awaitable Future<HttpResponse>.',
+        typeLangImpl: 'function fetch(url: string): Future<HttpResponse>',
+        jsImpl: '(url) => $tlRuntime.httpFetch("GET", url, {}, "")',
+        example: 'let res = Async.await(HTTP.fetch("http://127.0.0.1:8080/health"))'
+      },
+      {
+        name: 'fetchWith',
+        signature: 'fetchWith(method: string, url: string, headers: Map, body: string): Future<HttpResponse>',
+        description: 'Starts a non-blocking HTTP/1.1 request with custom method, headers Map, and body.',
+        typeLangImpl: 'function fetchWith(method: string, url: string, headers: Map, body: string): Future<HttpResponse>',
+        jsImpl: '(method, url, headers, body) => $tlRuntime.httpFetch(method, url, headers, body)',
+        example: 'let res = Async.await(HTTP.fetchWith("POST", url, hdrs, payload))'
+      },
+      {
+        name: 'serve',
+        signature: 'serve(port: number, handler: (req: HttpRequest) -> HttpServerResponse): void',
+        description: 'Starts a concurrent HTTP/1.1 server loop on the given port until stopped.',
+        typeLangImpl: 'function serve(port: number, handler: (req: HttpRequest) -> HttpServerResponse): void',
+        jsImpl: '(port, handler) => $tlRuntime.httpServe(port, handler)',
+        example: 'HTTP.serve(8080, (req) => HTTP.text(200, "ok"))'
+      },
+      {
+        name: 'serveAsync',
+        signature: 'serveAsync(port: number, handler: (req: HttpRequest) -> HttpServerResponse): HttpServer',
+        description: 'Starts a non-blocking background HTTP/1.1 server and returns an HttpServer handle immediately.',
+        typeLangImpl: 'function serveAsync(port: number, handler: (req: HttpRequest) -> HttpServerResponse): HttpServer',
+        jsImpl: '(port, handler) => $tlRuntime.httpServeAsync(port, handler)',
+        example: 'let srv = HTTP.serveAsync(0, (req) => HTTP.json(200, "{\\"ok\\":true}"))'
+      },
+      {
+        name: 'stopServer',
+        signature: 'stopServer(server: HttpServer): void',
+        description: 'Gracefully stops an active HTTP server started with HTTP.serveAsync.',
+        typeLangImpl: 'function stopServer(server: HttpServer): void',
+        jsImpl: '(server) => $tlRuntime.httpStopServer(server)',
+        example: 'HTTP.stopServer(srv)'
+      },
+      {
+        name: 'serverPort',
+        signature: 'serverPort(server: HttpServer): number',
+        description: 'Returns the bound TCP port number of an HttpServer handle.',
+        typeLangImpl: 'function serverPort(server: HttpServer): number',
+        jsImpl: '(server) => $tlRuntime.httpServerPort(server)',
+        example: 'let p = HTTP.serverPort(srv)'
+      },
+      {
+        name: 'response',
+        signature: 'response(status: number, body: string, contentType: string): HttpServerResponse',
+        description: 'Builds a typed HttpServerResponse record for HTTP.serve handlers.',
+        typeLangImpl: 'function response(status: number, body: string, contentType: string): HttpServerResponse',
+        jsImpl: '(status, body, contentType) => ({ status, body, contentType })',
+        example: 'HTTP.response(200, "<h1>Hi</h1>", "text/html")'
+      },
+      {
+        name: 'text',
+        signature: 'text(status: number, body: string): HttpServerResponse',
+        description: 'Builds a plain-text HttpServerResponse record.',
+        typeLangImpl: 'function text(status: number, body: string): HttpServerResponse',
+        jsImpl: '(status, body) => ({ status, body, contentType: "text/plain; charset=utf-8" })',
+        example: 'HTTP.text(200, "hello")'
+      },
+      {
+        name: 'json',
+        signature: 'json(status: number, body: string): HttpServerResponse',
+        description: 'Builds an application/json HttpServerResponse record.',
+        typeLangImpl: 'function json(status: number, body: string): HttpServerResponse',
+        jsImpl: '(status, body) => ({ status, body, contentType: "application/json" })',
+        example: 'HTTP.json(200, "{\\"ok\\":true}")'
       },
       {
         name: 'readRequest',
@@ -1959,6 +2042,338 @@ type HttpRequest = { method: string, path: string, query: string, version: strin
         typeLangImpl: 'function urlDecode(s: string): string',
         jsImpl: '(s) => urlDecodePure(s)',
         example: 'let raw = HTTP.urlDecode("hello%20world%26x%3D1")'
+      }
+    ]
+  },
+  {
+    id: 'Async',
+    name: 'Async',
+    category: 'Concurrency',
+    tagline: 'Pluggable structured concurrency with Future<a>, spawn, await, all, and race',
+    description: 'Schedules lightweight concurrent tasks via each target’s pluggable async runtime (V8 Promises on JS/Node, task workers on Native/C11, host/poll_oneoff on WASM).',
+    typeDefinition: `type Future<a>`,
+    typeLangSource: `module Async {
+  export function spawn<a>(fn: () -> a): Future<a>
+  export function await<a>(future: Future<a>): a
+  export function blockOn<a>(future: Future<a>): a
+  export function all<a>(futures: Future<a>[]): Future<a[]>
+  export function race<a>(futures: Future<a>[]): Future<a>
+  export function resolve<a>(val: a): Future<a>
+  export function sleep(ms: number): Future<void>
+  export function yieldNow(): Future<void>
+}`,
+    jsSource: `const $Async = { spawn, await: awaitFn, blockOn, all, race, resolve, sleep, yieldNow };`,
+    functions: [
+      {
+        name: 'spawn',
+        signature: 'spawn<a>(fn: () -> a): Future<a>',
+        description: 'Launches an asynchronous task on the active pluggable runtime and returns its Future.',
+        typeLangImpl: 'function spawn<a>(fn: () -> a): Future<a>',
+        jsImpl: '(fn) => $tlRuntime.asyncSpawn(fn)',
+        example: 'let f = Async.spawn(() => 42)'
+      },
+      {
+        name: 'await',
+        signature: 'await<a>(future: Future<a>): a',
+        description: 'Awaits completion of a Future and returns its resolved value.',
+        typeLangImpl: 'function await<a>(future: Future<a>): a',
+        jsImpl: '(f) => $tlRuntime.asyncAwait(f)',
+        example: 'let val = Async.await(f)'
+      },
+      {
+        name: 'blockOn',
+        signature: 'blockOn<a>(future: Future<a>): a',
+        description: 'Blocks or drives the current executor until the Future completes.',
+        typeLangImpl: 'function blockOn<a>(future: Future<a>): a',
+        jsImpl: '(f) => $tlRuntime.asyncAwait(f)',
+        example: 'let val = Async.blockOn(f)'
+      },
+      {
+        name: 'all',
+        signature: 'all<a>(futures: Future<a>[]): Future<a[]>',
+        description: 'Combines an array of Futures into a single Future resolving to an array of all results.',
+        typeLangImpl: 'function all<a>(futures: Future<a>[]): Future<a[]>',
+        jsImpl: '(fs) => $tlRuntime.asyncAll(fs)',
+        example: 'let list = Async.await(Async.all([f1, f2]))'
+      },
+      {
+        name: 'race',
+        signature: 'race<a>(futures: Future<a>[]): Future<a>',
+        description: 'Resolves with the value of the first Future in the array to complete.',
+        typeLangImpl: 'function race<a>(futures: Future<a>[]): Future<a>',
+        jsImpl: '(fs) => $tlRuntime.asyncRace(fs)',
+        example: 'let first = Async.await(Async.race([f1, f2]))'
+      },
+      {
+        name: 'resolve',
+        signature: 'resolve<a>(val: a): Future<a>',
+        description: 'Creates an immediately resolved Future wrapping the given value.',
+        typeLangImpl: 'function resolve<a>(val: a): Future<a>',
+        jsImpl: '(v) => $tlRuntime.asyncResolve(v)',
+        example: 'let f = Async.resolve("done")'
+      },
+      {
+        name: 'sleep',
+        signature: 'sleep(ms: number): Future<void>',
+        description: 'Creates a non-blocking timer Future resolving after ms milliseconds.',
+        typeLangImpl: 'function sleep(ms: number): Future<void>',
+        jsImpl: '(ms) => $tlRuntime.asyncSleep(ms)',
+        example: 'Async.await(Async.sleep(10))'
+      },
+      {
+        name: 'yieldNow',
+        signature: 'yieldNow(): Future<void>',
+        description: 'Yields control to sibling tasks on the active scheduler.',
+        typeLangImpl: 'function yieldNow(): Future<void>',
+        jsImpl: '() => $tlRuntime.asyncYield()',
+        example: 'Async.await(Async.yieldNow())'
+      }
+    ]
+  },
+  {
+    id: 'Thread',
+    name: 'Thread',
+    category: 'Concurrency',
+    tagline: 'Parallel OS/Worker thread execution with isolated heaps and join',
+    description: 'Spawns parallel execution units across CPU cores (POSIX threads on Native, Worker threads/Web Workers on JS/WASM host, cooperative fallback on pure WASI).',
+    typeDefinition: `type ThreadHandle<a>`,
+    typeLangSource: `module Thread {
+  export function spawn<a>(fn: () -> a): ThreadHandle<a>
+  export function join<a>(handle: ThreadHandle<a>): Result<a, string>
+  export function cpuCount(): number
+  export function currentId(): number
+  export function yieldNow(): void
+}`,
+    jsSource: `const $Thread = { spawn, join, cpuCount, currentId, yieldNow };`,
+    functions: [
+      {
+        name: 'spawn',
+        signature: 'spawn<a>(fn: () -> a): ThreadHandle<a>',
+        description: 'Spawns a parallel worker thread executing fn and returns a ThreadHandle.',
+        typeLangImpl: 'function spawn<a>(fn: () -> a): ThreadHandle<a>',
+        jsImpl: '(fn) => $tlRuntime.threadSpawn(fn)',
+        example: 'let h = Thread.spawn(() => 21 * 2)'
+      },
+      {
+        name: 'join',
+        signature: 'join<a>(handle: ThreadHandle<a>): Result<a, string>',
+        description: 'Waits for a worker thread to finish and returns Ok(value) or Err(message).',
+        typeLangImpl: 'function join<a>(handle: ThreadHandle<a>): Result<a, string>',
+        jsImpl: '(h) => $tlRuntime.threadJoin(h)',
+        example: 'let res = Thread.join(h)'
+      },
+      {
+        name: 'cpuCount',
+        signature: 'cpuCount(): number',
+        description: 'Returns the number of logical CPU cores reported by the host runtime.',
+        typeLangImpl: 'function cpuCount(): number',
+        jsImpl: '() => $tlRuntime.threadCpuCount()',
+        example: 'let cores = Thread.cpuCount()'
+      },
+      {
+        name: 'currentId',
+        signature: 'currentId(): number',
+        description: 'Returns the numeric identifier of the current thread (0 on main).',
+        typeLangImpl: 'function currentId(): number',
+        jsImpl: '() => $tlRuntime.threadCurrentId()',
+        example: 'let tid = Thread.currentId()'
+      },
+      {
+        name: 'yieldNow',
+        signature: 'yieldNow(): void',
+        description: 'Hints the scheduler to yield the current thread time slice.',
+        typeLangImpl: 'function yieldNow(): void',
+        jsImpl: '() => $tlRuntime.threadYield()',
+        example: 'Thread.yieldNow()'
+      }
+    ]
+  },
+  {
+    id: 'Channel',
+    name: 'Channel',
+    category: 'Concurrency',
+    tagline: 'Typed multi-producer/multi-consumer FIFO message passing channels',
+    description: 'Safe message-passing queues between tasks and threads supporting unbounded/bounded buffering, blocking/non-blocking receives, and explicit closing.',
+    typeDefinition: `type Channel<a>`,
+    typeLangSource: `module Channel {
+  export function unbounded<a>(): Channel<a>
+  export function bounded<a>(capacity: number): Channel<a>
+  export function send<a>(ch: Channel<a>, val: a): boolean
+  export function recv<a>(ch: Channel<a>): Option<a>
+  export function tryRecv<a>(ch: Channel<a>): Option<a>
+  export function close<a>(ch: Channel<a>): void
+  export function isClosed<a>(ch: Channel<a>): boolean
+  export function len<a>(ch: Channel<a>): number
+}`,
+    jsSource: `const $Channel = { unbounded, bounded, send, recv, tryRecv, close, isClosed, len };`,
+    functions: [
+      {
+        name: 'unbounded',
+        signature: 'unbounded<a>(): Channel<a>',
+        description: 'Creates an unbounded multi-producer multi-consumer FIFO channel.',
+        typeLangImpl: 'function unbounded<a>(): Channel<a>',
+        jsImpl: '() => $tlRuntime.chanNew(-1)',
+        example: 'let ch = Channel.unbounded()'
+      },
+      {
+        name: 'bounded',
+        signature: 'bounded<a>(capacity: number): Channel<a>',
+        description: 'Creates a bounded FIFO channel with maximum buffered capacity.',
+        typeLangImpl: 'function bounded<a>(capacity: number): Channel<a>',
+        jsImpl: '(cap) => $tlRuntime.chanNew(cap)',
+        example: 'let ch = Channel.bounded(8)'
+      },
+      {
+        name: 'send',
+        signature: 'send<a>(ch: Channel<a>, val: a): boolean',
+        description: 'Enqueues a value into the channel. Returns false if the channel is closed.',
+        typeLangImpl: 'function send<a>(ch: Channel<a>, val: a): boolean',
+        jsImpl: '(ch, val) => $tlRuntime.chanSend(ch, val)',
+        example: 'Channel.send(ch, "ping")'
+      },
+      {
+        name: 'recv',
+        signature: 'recv<a>(ch: Channel<a>): Option<a>',
+        description: 'Receives the next queued value, or None if the channel is closed and empty.',
+        typeLangImpl: 'function recv<a>(ch: Channel<a>): Option<a>',
+        jsImpl: '(ch) => $tlRuntime.chanRecv(ch)',
+        example: 'let msg = Channel.recv(ch)'
+      },
+      {
+        name: 'tryRecv',
+        signature: 'tryRecv<a>(ch: Channel<a>): Option<a>',
+        description: 'Attempts a non-blocking receive without waiting if the channel is empty.',
+        typeLangImpl: 'function tryRecv<a>(ch: Channel<a>): Option<a>',
+        jsImpl: '(ch) => $tlRuntime.chanTryRecv(ch)',
+        example: 'let maybe = Channel.tryRecv(ch)'
+      },
+      {
+        name: 'close',
+        signature: 'close<a>(ch: Channel<a>): void',
+        description: 'Closes the channel and wakes any waiting receivers/senders.',
+        typeLangImpl: 'function close<a>(ch: Channel<a>): void',
+        jsImpl: '(ch) => $tlRuntime.chanClose(ch)',
+        example: 'Channel.close(ch)'
+      },
+      {
+        name: 'isClosed',
+        signature: 'isClosed<a>(ch: Channel<a>): boolean',
+        description: 'Returns true if the channel has been closed.',
+        typeLangImpl: 'function isClosed<a>(ch: Channel<a>): boolean',
+        jsImpl: '(ch) => $tlRuntime.chanIsClosed(ch)',
+        example: 'Channel.isClosed(ch)'
+      },
+      {
+        name: 'len',
+        signature: 'len<a>(ch: Channel<a>): number',
+        description: 'Returns the current number of buffered messages in the channel.',
+        typeLangImpl: 'function len<a>(ch: Channel<a>): number',
+        jsImpl: '(ch) => $tlRuntime.chanLen(ch)',
+        example: 'Channel.len(ch)'
+      }
+    ]
+  },
+  {
+    id: 'Sync',
+    name: 'Sync',
+    category: 'Concurrency',
+    tagline: 'Opt-in shared-memory synchronization via Mutex<T> and Atomic integers',
+    description: 'Provides mutually exclusive value containers (Mutex<T>) and lock-free atomic counters (Atomic) for explicit shared state across tasks and threads.',
+    typeDefinition: `type Mutex<a>
+type Atomic`,
+    typeLangSource: `module Sync {
+  export function newMutex<a>(initial: a): Mutex<a>
+  export function withLock<a, b>(mutex: Mutex<a>, fn: (val: a) -> b): b
+  export function get<a>(mutex: Mutex<a>): a
+  export function set<a>(mutex: Mutex<a>, val: a): void
+  export function update<a>(mutex: Mutex<a>, fn: (val: a) -> a): a
+  export function newAtomic(initial: number): Atomic
+  export function load(a: Atomic): number
+  export function store(a: Atomic, val: number): void
+  export function add(a: Atomic, delta: number): number
+  export function compareAndSwap(a: Atomic, expected: number, desired: number): boolean
+}`,
+    jsSource: `const $Sync = { newMutex, withLock, get, set, update, newAtomic, load, store, add, compareAndSwap };`,
+    functions: [
+      {
+        name: 'newMutex',
+        signature: 'newMutex<a>(initial: a): Mutex<a>',
+        description: 'Creates a new Mutex wrapping the given initial value.',
+        typeLangImpl: 'function newMutex<a>(initial: a): Mutex<a>',
+        jsImpl: '(v) => $tlRuntime.mutexNew(v)',
+        example: 'let m = Sync.newMutex(0)'
+      },
+      {
+        name: 'withLock',
+        signature: 'withLock<a, b>(mutex: Mutex<a>, fn: (val: a) -> b): b',
+        description: 'Acquires the mutex lock, invokes fn with the protected value, and releases the lock.',
+        typeLangImpl: 'function withLock<a, b>(mutex: Mutex<a>, fn: (val: a) -> b): b',
+        jsImpl: '(m, fn) => $tlRuntime.mutexWithLock(m, fn)',
+        example: 'let n = Sync.withLock(m, (v) => v + 1)'
+      },
+      {
+        name: 'get',
+        signature: 'get<a>(mutex: Mutex<a>): a',
+        description: 'Locks the mutex, reads the current protected value, and unlocks.',
+        typeLangImpl: 'function get<a>(mutex: Mutex<a>): a',
+        jsImpl: '(m) => $tlRuntime.mutexGet(m)',
+        example: 'let v = Sync.get(m)'
+      },
+      {
+        name: 'set',
+        signature: 'set<a>(mutex: Mutex<a>, val: a): void',
+        description: 'Locks the mutex, replaces the protected value, and unlocks.',
+        typeLangImpl: 'function set<a>(mutex: Mutex<a>, val: a): void',
+        jsImpl: '(m, v) => $tlRuntime.mutexSet(m, v)',
+        example: 'Sync.set(m, 42)'
+      },
+      {
+        name: 'update',
+        signature: 'update<a>(mutex: Mutex<a>, fn: (val: a) -> a): a',
+        description: 'Atomically updates the protected value using fn under the mutex lock and returns the new value.',
+        typeLangImpl: 'function update<a>(mutex: Mutex<a>, fn: (val: a) -> a): a',
+        jsImpl: '(m, fn) => $tlRuntime.mutexUpdate(m, fn)',
+        example: 'let next = Sync.update(m, (v) => v + 1)'
+      },
+      {
+        name: 'newAtomic',
+        signature: 'newAtomic(initial: number): Atomic',
+        description: 'Creates an Atomic integer initialized to the given number.',
+        typeLangImpl: 'function newAtomic(initial: number): Atomic',
+        jsImpl: '(v) => $tlRuntime.atomicNew(v)',
+        example: 'let hits = Sync.newAtomic(0)'
+      },
+      {
+        name: 'load',
+        signature: 'load(a: Atomic): number',
+        description: 'Atomically reads the current integer value.',
+        typeLangImpl: 'function load(a: Atomic): number',
+        jsImpl: '(a) => $tlRuntime.atomicLoad(a)',
+        example: 'let n = Sync.load(hits)'
+      },
+      {
+        name: 'store',
+        signature: 'store(a: Atomic, val: number): void',
+        description: 'Atomically writes a new integer value.',
+        typeLangImpl: 'function store(a: Atomic, val: number): void',
+        jsImpl: '(a, v) => $tlRuntime.atomicStore(a, v)',
+        example: 'Sync.store(hits, 10)'
+      },
+      {
+        name: 'add',
+        signature: 'add(a: Atomic, delta: number): number',
+        description: 'Atomically adds delta and returns the updated value.',
+        typeLangImpl: 'function add(a: Atomic, delta: number): number',
+        jsImpl: '(a, d) => $tlRuntime.atomicAdd(a, d)',
+        example: 'let total = Sync.add(hits, 1)'
+      },
+      {
+        name: 'compareAndSwap',
+        signature: 'compareAndSwap(a: Atomic, expected: number, desired: number): boolean',
+        description: 'Atomically sets the value to desired if current == expected; returns whether the swap succeeded.',
+        typeLangImpl: 'function compareAndSwap(a: Atomic, expected: number, desired: number): boolean',
+        jsImpl: '(a, e, d) => $tlRuntime.atomicCas(a, e, d)',
+        example: 'let ok = Sync.compareAndSwap(hits, 0, 1)'
       }
     ]
   }

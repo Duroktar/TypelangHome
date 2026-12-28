@@ -2874,6 +2874,126 @@ println("ok")`,
     expectedTypeErrors: 1,
     expectedErrorLines: [3],
     expectedErrorSubstrings: ["Non-exhaustive pattern match on type 'number'", "wildcard"]
+  },
+  {
+    id: 'test_stdlib_async_channel_thread_sync',
+    name: 'Concurrency: Async, Thread, Channel & Sync Primitives',
+    category: 'Concurrency & Runtime',
+    description: 'Verifies explicit-import Async futures, Thread spawn/join, typed Channels, and Mutex/Atomic Sync operations.',
+    code: `
+      import Async
+      import Thread
+      import Channel
+      import Sync
+      import String
+
+      let ch = Channel.bounded(4)
+      let _s1 = Channel.send(ch, "alpha")
+      let _s2 = Channel.send(ch, "beta")
+      let first = Channel.recv(ch)
+      Channel.close(ch)
+      let second = Channel.tryRecv(ch)
+      let third = Channel.tryRecv(ch)
+
+      let a = Sync.newAtomic(10)
+      let prev = Sync.add(a, 5)
+      let casOk = Sync.compareAndSwap(a, 15, 21)
+
+      let m = Sync.newMutex(100)
+      let _upd = Sync.update(m, (v: number) => v + 23)
+
+      let fut = Async.spawn(() => 20 + 22)
+      let allFut = Async.all([Async.resolve(1), Async.resolve(2)])
+      let worker = Thread.spawn(() => 7 * 6)
+
+      match (first) {
+        Some(v) => println(String.concat("ch1=", v))
+        None => println("ch1=none")
+      }
+      match (second) {
+        Some(v) => println(String.concat("ch2=", v))
+        None => println("ch2=none")
+      }
+      match (third) {
+        Some(v) => println(String.concat("ch3=", v))
+        None => println("ch3=none")
+      }
+      println(String.concat("atomic=", String.concat(to_string(prev), String.concat("/", String.concat(to_string(Sync.load(a)), String.concat("/", to_string(casOk)))))))
+      println(String.concat("mutex=", to_string(Sync.get(m))))
+      println(String.concat("async=", to_string(Async.await(fut))))
+      println(String.concat("all=", to_string(Array.len(Async.await(allFut)))))
+      println(String.concat("cpus>0=", to_string(Thread.cpuCount() > 0)))
+      match (Thread.join(worker)) {
+        Ok(n) => println(String.concat("thread=", to_string(n)))
+        Err(e) => println(e)
+      }
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: [
+      'ch1=alpha',
+      'ch2=beta',
+      'ch3=none',
+      'atomic=15/21/true',
+      'mutex=123',
+      'async=42',
+      'all=2',
+      'cpus>0=true',
+      'thread=42'
+    ]
+  },
+  {
+    id: 'test_stdlib_http_serve_async_loopback',
+    name: 'Concurrency: HTTP.serveAsync & Non-Blocking HTTP.fetch Loopback',
+    category: 'Concurrency & Runtime',
+    description: 'Verifies concurrent HTTP.serveAsync handler, HTTP.json responses, and Async.all HTTP.fetch loopback calls.',
+    code: `
+      import HTTP
+      import Async
+      import Sync
+      import String
+
+      let hits = Sync.newAtomic(0)
+      let srv = HTTP.serveAsync(0, (req: HttpRequest) => {
+        let count = Sync.add(hits, 1)
+        if (req.path == "/ping") {
+          HTTP.json(200, String.concat("{\\"pong\\":", String.concat(to_string(count), "}")))
+        } else {
+          HTTP.text(404, "missing")
+        }
+      })
+
+      let port = HTTP.serverPort(srv)
+      let base = String.concat("http://127.0.0.1:", to_string(port))
+      let resList = Async.await(Async.all([
+        HTTP.fetch(String.concat(base, "/ping")),
+        HTTP.fetch(String.concat(base, "/unknown"))
+      ]))
+
+      println(String.concat("port>0=", to_string(port > 0)))
+      println(String.concat("r0=", String.concat(to_string(resList[0].status), String.concat(":", resList[0].body))))
+      println(String.concat("r1=", String.concat(to_string(resList[1].status), String.concat(":", resList[1].body))))
+      println(String.concat("hits=", to_string(Sync.load(hits))))
+      HTTP.stopServer(srv)
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: [
+      'port>0=true',
+      'r0=200:{"pong":1}',
+      'r1=404:missing',
+      'hits=2'
+    ]
+  },
+  {
+    id: 'test_err_concurrency_explicit_import_required',
+    name: 'Explicit Import: Async/Channel/Thread/Sync Require Import',
+    category: 'Module System',
+    description: 'Ensures concurrency modules are gated behind explicit imports rather than global scope.',
+    code: `
+      let ch = Channel.unbounded()
+      let _f = Async.resolve(1)
+    `,
+    expectedTypeErrors: 2,
+    expectedErrorSubstrings: ['import']
   }
 ];
 

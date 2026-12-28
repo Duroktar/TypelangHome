@@ -12,14 +12,30 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#if !defined(__wasi__)
+#if !defined(__wasi__) && !defined(_WIN32)
+#define TL_HAVE_PTHREADS 1
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
+#elif !defined(__wasi__)
+#define TL_HAVE_PTHREADS 0
+#include <unistd.h>
+#else
+#define TL_HAVE_PTHREADS 0
+#endif
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#define TL_THREAD_LOCAL _Thread_local
+#else
+#define TL_THREAD_LOCAL
 #endif
 
 /* ============================================================================
@@ -44,10 +60,20 @@ typedef struct {
   size_t box_mark;
 } TLFrameMark;
 
-static TLArenaChunk* g_arena_head = NULL;
-static TLArenaChunk* g_arena_cur = NULL;
-static TLFrameMark g_frame_stack[TL_MAX_FRAME_DEPTH];
-static int g_frame_depth = 0;
+typedef struct {
+  TLArenaChunk* arena_head;
+  TLArenaChunk* arena_cur;
+  TLFrameMark frame_stack[TL_MAX_FRAME_DEPTH];
+  int frame_depth;
+  void** frame_boxes;
+  size_t frame_boxes_len;
+  size_t frame_boxes_cap;
+  char net_last_error[512];
+  unsigned int rng_state;
+  int rng_seeded;
+} TLThreadState;
+
+static TL_THREAD_LOCAL TLThreadState tls_state = { 0 };
 
 /* Pointer registry so we never read past short LLVM C string literals (e.g. "") */
 typedef enum {
@@ -62,7 +88,13 @@ typedef enum {
   TL_OBJ_ARRAY = 8,
   TL_OBJ_NUM_ARRAY = 9,
   TL_OBJ_MAP = 10,
-  TL_OBJ_SET = 11
+  TL_OBJ_SET = 11,
+  TL_OBJ_FUTURE = 12,
+  TL_OBJ_THREAD = 13,
+  TL_OBJ_CHANNEL = 14,
+  TL_OBJ_MUTEX = 15,
+  TL_OBJ_ATOMIC = 16,
+  TL_OBJ_HTTP_SERVER = 17
 } TLObjKind;
 
 typedef struct {
@@ -76,9 +108,21 @@ static TLObjEntry* g_obj_table = NULL;
 static size_t g_obj_cap = 0;
 static size_t g_obj_count = 0;
 static size_t g_obj_used = 0;
-static void** g_frame_boxes = NULL;
-static size_t g_frame_boxes_len = 0;
-static size_t g_frame_boxes_cap = 0;
+
+#if TL_HAVE_PTHREADS
+static pthread_mutex_t g_obj_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_net_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_runtime_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define TL_OBJ_LOCK() pthread_mutex_lock(&g_obj_mutex)
+#define TL_OBJ_UNLOCK() pthread_mutex_unlock(&g_obj_mutex)
+#define TL_NET_LOCK() pthread_mutex_lock(&g_net_mutex)
+#define TL_NET_UNLOCK() pthread_mutex_unlock(&g_net_mutex)
+#else
+#define TL_OBJ_LOCK() ((void)0)
+#define TL_OBJ_UNLOCK() ((void)0)
+#define TL_NET_LOCK() ((void)0)
+#define TL_NET_UNLOCK() ((void)0)
+#endif
 
 static size_t ptr_hash(void* p) {
   uint64_t x = (uint64_t)(uintptr_t)p;
@@ -90,7 +134,7 @@ static size_t ptr_hash(void* p) {
   return (size_t)x;
 }
 
-static void obj_table_rehash(size_t new_cap) {
+static void obj_table_rehash_locked(size_t new_cap) {
   TLObjEntry* new_tbl = (TLObjEntry*)calloc(new_cap, sizeof(TLObjEntry));
   if (!new_tbl) {
     fprintf(stderr, "TypeLang runtime: out of memory growing object table\n");
@@ -114,61 +158,19 @@ static void obj_table_rehash(size_t new_cap) {
   g_obj_used = live;
 }
 
-static void obj_table_grow(void) {
+static void obj_table_grow_locked(void) {
   size_t new_cap;
   if (g_obj_cap == 0) {
     new_cap = 1024u;
   } else if (g_obj_count * 10u < g_obj_cap * 4u) {
-    /* Mostly tombstones: rehash in place to compact without growing */
     new_cap = g_obj_cap;
   } else {
     new_cap = g_obj_cap * 2u;
   }
-  obj_table_rehash(new_cap);
+  obj_table_rehash_locked(new_cap);
 }
 
-static void obj_register(void* ptr, TLObjKind kind, bool in_frame) {
-  if (!ptr) return;
-  if (g_obj_cap == 0 || (g_obj_used + 1u) * 10u >= g_obj_cap * 7u) {
-    obj_table_grow();
-  }
-  size_t idx = ptr_hash(ptr) & (g_obj_cap - 1u);
-  size_t tomb = (size_t)-1;
-  while (g_obj_table[idx].ptr != NULL) {
-    if (g_obj_table[idx].ptr == ptr) {
-      g_obj_table[idx].kind = (uint8_t)kind;
-      g_obj_table[idx].in_frame = in_frame ? 1u : 0u;
-      return;
-    }
-    if (g_obj_table[idx].ptr == (void*)(uintptr_t)1 && tomb == (size_t)-1) {
-      tomb = idx;
-    }
-    idx = (idx + 1u) & (g_obj_cap - 1u);
-  }
-  size_t target = tomb != (size_t)-1 ? tomb : idx;
-  if (tomb == (size_t)-1) g_obj_used++;
-  g_obj_table[target].ptr = ptr;
-  g_obj_table[target].kind = (uint8_t)kind;
-  g_obj_table[target].in_frame = in_frame ? 1u : 0u;
-  g_obj_table[target].cap = 0u;
-  g_obj_count++;
-
-  if (in_frame) {
-    if (g_frame_boxes_len == g_frame_boxes_cap) {
-      size_t nc = g_frame_boxes_cap == 0 ? 512u : g_frame_boxes_cap * 2u;
-      void** np = (void**)realloc(g_frame_boxes, nc * sizeof(void*));
-      if (!np) {
-        fprintf(stderr, "TypeLang runtime: out of memory growing frame tracker\n");
-        abort();
-      }
-      g_frame_boxes = np;
-      g_frame_boxes_cap = nc;
-    }
-    g_frame_boxes[g_frame_boxes_len++] = ptr;
-  }
-}
-
-static TLObjEntry* obj_find_entry(const void* ptr) {
+static TLObjEntry* obj_find_entry_locked(const void* ptr) {
   if (!ptr || g_obj_cap == 0) return NULL;
   size_t idx = ptr_hash((void*)ptr) & (g_obj_cap - 1u);
   while (g_obj_table[idx].ptr != NULL) {
@@ -180,27 +182,101 @@ static TLObjEntry* obj_find_entry(const void* ptr) {
   return NULL;
 }
 
-static void obj_unregister(void* ptr) {
-  TLObjEntry* e = obj_find_entry(ptr);
-  if (e) {
-    e->ptr = (void*)(uintptr_t)1; /* tombstone */
-    e->kind = 0;
-    e->in_frame = 0;
-    e->cap = 0u;
-    if (g_obj_count > 0) g_obj_count--;
+static void obj_register_with_cap(void* ptr, TLObjKind kind, bool in_frame, uint32_t cap) {
+  if (!ptr) return;
+  TL_OBJ_LOCK();
+  if (g_obj_cap == 0 || (g_obj_used + 1u) * 10u >= g_obj_cap * 7u) {
+    obj_table_grow_locked();
+  }
+  size_t idx = ptr_hash(ptr) & (g_obj_cap - 1u);
+  size_t tomb = (size_t)-1;
+  bool found = false;
+  while (g_obj_table[idx].ptr != NULL) {
+    if (g_obj_table[idx].ptr == ptr) {
+      g_obj_table[idx].kind = (uint8_t)kind;
+      g_obj_table[idx].in_frame = in_frame ? 1u : 0u;
+      if (cap > 0u) g_obj_table[idx].cap = cap;
+      found = true;
+      break;
+    }
+    if (g_obj_table[idx].ptr == (void*)(uintptr_t)1 && tomb == (size_t)-1) {
+      tomb = idx;
+    }
+    idx = (idx + 1u) & (g_obj_cap - 1u);
+  }
+  if (!found) {
+    size_t target = tomb != (size_t)-1 ? tomb : idx;
+    if (tomb == (size_t)-1) g_obj_used++;
+    g_obj_table[target].ptr = ptr;
+    g_obj_table[target].kind = (uint8_t)kind;
+    g_obj_table[target].in_frame = in_frame ? 1u : 0u;
+    g_obj_table[target].cap = cap;
+    g_obj_count++;
+  }
+  TL_OBJ_UNLOCK();
+
+  if (in_frame && !found) {
+    if (tls_state.frame_boxes_len == tls_state.frame_boxes_cap) {
+      size_t nc = tls_state.frame_boxes_cap == 0 ? 512u : tls_state.frame_boxes_cap * 2u;
+      void** np = (void**)realloc(tls_state.frame_boxes, nc * sizeof(void*));
+      if (!np) {
+        fprintf(stderr, "TypeLang runtime: out of memory growing frame tracker\n");
+        abort();
+      }
+      tls_state.frame_boxes = np;
+      tls_state.frame_boxes_cap = nc;
+    }
+    tls_state.frame_boxes[tls_state.frame_boxes_len++] = ptr;
+  }
+}
+
+static void obj_register(void* ptr, TLObjKind kind, bool in_frame) {
+  obj_register_with_cap(ptr, kind, in_frame, 0u);
+}
+
+static void obj_unregister_batch_locked(void** ptrs, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    TLObjEntry* e = obj_find_entry_locked(ptrs[i]);
+    if (e) {
+      e->ptr = (void*)(uintptr_t)1;
+      e->kind = 0;
+      e->in_frame = 0;
+      e->cap = 0u;
+      if (g_obj_count > 0) g_obj_count--;
+    }
   }
 }
 
 static TLObjKind obj_kind_of(const void* ptr) {
-  if (!ptr || g_obj_cap == 0) return TL_OBJ_NONE;
-  size_t idx = ptr_hash((void*)ptr) & (g_obj_cap - 1u);
-  while (g_obj_table[idx].ptr != NULL) {
-    if (g_obj_table[idx].ptr == ptr) {
-      return (TLObjKind)g_obj_table[idx].kind;
-    }
-    idx = (idx + 1u) & (g_obj_cap - 1u);
+  if (!ptr) return TL_OBJ_NONE;
+  TL_OBJ_LOCK();
+  TLObjEntry* e = obj_find_entry_locked(ptr);
+  TLObjKind k = e ? (TLObjKind)e->kind : TL_OBJ_NONE;
+  TL_OBJ_UNLOCK();
+  return k;
+}
+
+static TLObjKind obj_lookup_info(const void* ptr, bool* out_in_frame, uint32_t* out_cap) {
+  if (!ptr) {
+    if (out_in_frame) *out_in_frame = false;
+    if (out_cap) *out_cap = 0u;
+    return TL_OBJ_NONE;
   }
-  return TL_OBJ_NONE;
+  TL_OBJ_LOCK();
+  TLObjEntry* e = obj_find_entry_locked(ptr);
+  TLObjKind k = e ? (TLObjKind)e->kind : TL_OBJ_NONE;
+  if (out_in_frame) *out_in_frame = e ? (e->in_frame != 0u) : false;
+  if (out_cap) *out_cap = e ? e->cap : 0u;
+  TL_OBJ_UNLOCK();
+  return k;
+}
+
+static void obj_set_cap(const void* ptr, uint32_t cap) {
+  if (!ptr) return;
+  TL_OBJ_LOCK();
+  TLObjEntry* e = obj_find_entry_locked(ptr);
+  if (e) e->cap = cap;
+  TL_OBJ_UNLOCK();
 }
 
 static TLArenaChunk* arena_new_chunk(size_t min_cap) {
@@ -221,70 +297,108 @@ static TLArenaChunk* arena_new_chunk(size_t min_cap) {
   return c;
 }
 
-void tl_frame_begin(void) {
-  if (!g_arena_head) {
-    g_arena_head = arena_new_chunk(TL_ARENA_DEFAULT_CAP);
-    g_arena_cur = g_arena_head;
+static bool tl_ptr_in_current_arena(const void* p) {
+  if (!p) return false;
+  uintptr_t addr = (uintptr_t)p;
+  for (TLArenaChunk* c = tls_state.arena_head; c != NULL; c = c->next) {
+    uintptr_t lo = (uintptr_t)c->data;
+    uintptr_t hi = lo + (uintptr_t)c->cap;
+    if (addr >= lo && addr < hi) return true;
   }
-  if (g_frame_depth >= TL_MAX_FRAME_DEPTH) {
+  return false;
+}
+
+#if TL_HAVE_PTHREADS
+static void tl_thread_arena_cleanup(void) {
+  if (tls_state.frame_boxes_len > 0u) {
+    TL_OBJ_LOCK();
+    obj_unregister_batch_locked(tls_state.frame_boxes, tls_state.frame_boxes_len);
+    TL_OBJ_UNLOCK();
+    tls_state.frame_boxes_len = 0u;
+  }
+  free(tls_state.frame_boxes);
+  tls_state.frame_boxes = NULL;
+  tls_state.frame_boxes_cap = 0u;
+  TLArenaChunk* c = tls_state.arena_head;
+  while (c != NULL) {
+    TLArenaChunk* nxt = c->next;
+    free(c->data);
+    free(c);
+    c = nxt;
+  }
+  tls_state.arena_head = NULL;
+  tls_state.arena_cur = NULL;
+  tls_state.frame_depth = 0;
+}
+#endif
+
+void tl_frame_begin(void) {
+  if (!tls_state.arena_head) {
+    tls_state.arena_head = arena_new_chunk(TL_ARENA_DEFAULT_CAP);
+    tls_state.arena_cur = tls_state.arena_head;
+  }
+  if (tls_state.frame_depth >= TL_MAX_FRAME_DEPTH) {
     fprintf(stderr, "TypeLang runtime: frame arena nesting exceeded (%d)\n", TL_MAX_FRAME_DEPTH);
     abort();
   }
-  g_frame_stack[g_frame_depth].chunk = g_arena_cur;
-  g_frame_stack[g_frame_depth].used = g_arena_cur->used;
-  g_frame_stack[g_frame_depth].box_mark = g_frame_boxes_len;
-  g_frame_depth++;
+  tls_state.frame_stack[tls_state.frame_depth].chunk = tls_state.arena_cur;
+  tls_state.frame_stack[tls_state.frame_depth].used = tls_state.arena_cur->used;
+  tls_state.frame_stack[tls_state.frame_depth].box_mark = tls_state.frame_boxes_len;
+  tls_state.frame_depth++;
 }
 
 void tl_frame_end(void) {
-  if (g_frame_depth <= 0) return;
-  g_frame_depth--;
-  TLFrameMark mark = g_frame_stack[g_frame_depth];
+  if (tls_state.frame_depth <= 0) return;
+  tls_state.frame_depth--;
+  TLFrameMark mark = tls_state.frame_stack[tls_state.frame_depth];
 
-  /* Unregister any boxed objects created in this frame */
-  for (size_t i = mark.box_mark; i < g_frame_boxes_len; i++) {
-    obj_unregister(g_frame_boxes[i]);
+  if (tls_state.frame_boxes_len > mark.box_mark) {
+    TL_OBJ_LOCK();
+    obj_unregister_batch_locked(
+      tls_state.frame_boxes + mark.box_mark,
+      tls_state.frame_boxes_len - mark.box_mark
+    );
+    TL_OBJ_UNLOCK();
   }
-  g_frame_boxes_len = mark.box_mark;
+  tls_state.frame_boxes_len = mark.box_mark;
 
-  /* Rewind current and trailing chunks for reuse without freeing OS memory */
   mark.chunk->used = mark.used;
   for (TLArenaChunk* c = mark.chunk->next; c != NULL; c = c->next) {
     c->used = 0;
   }
-  g_arena_cur = mark.chunk;
+  tls_state.arena_cur = mark.chunk;
 }
 
 void* tl_frame_alloc(size_t size) {
   if (size == 0) size = 8;
   size_t aligned = (size + 7u) & ~((size_t)7u);
-  if (!g_arena_head) {
-    g_arena_head = arena_new_chunk(aligned);
-    g_arena_cur = g_arena_head;
+  if (!tls_state.arena_head) {
+    tls_state.arena_head = arena_new_chunk(aligned);
+    tls_state.arena_cur = tls_state.arena_head;
   }
-  while (g_arena_cur->used + aligned > g_arena_cur->cap) {
-    if (!g_arena_cur->next) {
-      g_arena_cur->next = arena_new_chunk(aligned);
+  while (tls_state.arena_cur->used + aligned > tls_state.arena_cur->cap) {
+    if (!tls_state.arena_cur->next) {
+      tls_state.arena_cur->next = arena_new_chunk(aligned);
     }
-    g_arena_cur = g_arena_cur->next;
-    g_arena_cur->used = 0;
+    tls_state.arena_cur = tls_state.arena_cur->next;
+    tls_state.arena_cur->used = 0;
   }
-  void* ptr = g_arena_cur->data + g_arena_cur->used;
-  g_arena_cur->used += aligned;
+  void* ptr = tls_state.arena_cur->data + tls_state.arena_cur->used;
+  tls_state.arena_cur->used += aligned;
   memset(ptr, 0, size);
   return ptr;
 }
 
 size_t tl_frame_bytes_used(void) {
   size_t total = 0;
-  for (TLArenaChunk* c = g_arena_head; c != NULL; c = c->next) {
+  for (TLArenaChunk* c = tls_state.arena_head; c != NULL; c = c->next) {
     total += c->used;
   }
   return total;
 }
 
 static void* tl_alloc_zero(size_t size, bool* out_in_frame) {
-  if (g_frame_depth > 0) {
+  if (tls_state.frame_depth > 0) {
     if (out_in_frame) *out_in_frame = true;
     return tl_frame_alloc(size);
   }
@@ -552,6 +666,18 @@ char* _tl_any_to_string(void* p) {
       return tl_strdup_scoped("<Map>");
     case TL_OBJ_SET:
       return tl_strdup_scoped("<Set>");
+    case TL_OBJ_FUTURE:
+      return tl_strdup_scoped("<Future>");
+    case TL_OBJ_THREAD:
+      return tl_strdup_scoped("<ThreadHandle>");
+    case TL_OBJ_CHANNEL:
+      return tl_strdup_scoped("<Channel>");
+    case TL_OBJ_MUTEX:
+      return tl_strdup_scoped("<Mutex>");
+    case TL_OBJ_ATOMIC:
+      return tl_strdup_scoped("<Atomic>");
+    case TL_OBJ_HTTP_SERVER:
+      return tl_strdup_scoped("<HttpServer>");
   }
   return tl_strdup_scoped("<object>");
 }
@@ -727,12 +853,9 @@ void* _tl_record_get_slot(void* rec, int32_t slot, const char* key) {
 
 void _tl_array_register(void* arr) {
   if (!arr) return;
-  obj_register(arr, TL_OBJ_ARRAY, false);
-  TLObjEntry* e = obj_find_entry(arr);
-  if (e && e->cap == 0u) {
-    TLArray* a = (TLArray*)arr;
-    e->cap = a->len > 0 ? (uint32_t)a->len : 1u;
-  }
+  TLArray* a = (TLArray*)arr;
+  uint32_t init_cap = a->len > 0 ? (uint32_t)a->len : 1u;
+  obj_register_with_cap(arr, TL_OBJ_ARRAY, false, init_cap);
 }
 
 static TLArray* array_alloc(size_t n) {
@@ -745,17 +868,16 @@ static TLArray* array_alloc(size_t n) {
     fprintf(stderr, "TypeLang runtime: out of memory allocating array\n");
     abort();
   }
-  obj_register(a, TL_OBJ_ARRAY, in_frame);
-  TLObjEntry* e = obj_find_entry(a);
-  if (e) e->cap = (uint32_t)cap;
+  obj_register_with_cap(a, TL_OBJ_ARRAY, in_frame, (uint32_t)cap);
   return a;
 }
 
 static void array_append_in_place(TLArray* a, void* val) {
   if (!a) return;
   int32_t n = a->len > 0 ? a->len : 0;
-  TLObjEntry* e = obj_find_entry(a);
-  uint32_t cap = e ? e->cap : 0u;
+  uint32_t cap = 0u;
+  TLObjKind k = obj_lookup_info(a, NULL, &cap);
+  if (k == TL_OBJ_NONE) return;
   if ((uint32_t)n >= cap || !a->data) {
     uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
     if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
@@ -765,7 +887,7 @@ static void array_append_in_place(TLArray* a, void* val) {
       abort();
     }
     a->data = nd;
-    if (e) e->cap = new_cap;
+    obj_set_cap(a, new_cap);
   }
   a->data[n] = val;
   a->len = n + 1;
@@ -781,17 +903,16 @@ static TLNumArray* num_array_alloc(size_t n) {
     fprintf(stderr, "TypeLang runtime: out of memory allocating numeric array\n");
     abort();
   }
-  obj_register(a, TL_OBJ_NUM_ARRAY, in_frame);
-  TLObjEntry* e = obj_find_entry(a);
-  if (e) e->cap = (uint32_t)cap;
+  obj_register_with_cap(a, TL_OBJ_NUM_ARRAY, in_frame, (uint32_t)cap);
   return a;
 }
 
 static void num_array_append_in_place(TLNumArray* a, double val) {
   if (!a) return;
   int32_t n = a->len > 0 ? a->len : 0;
-  TLObjEntry* e = obj_find_entry(a);
-  uint32_t cap = e ? e->cap : 0u;
+  uint32_t cap = 0u;
+  TLObjKind k = obj_lookup_info(a, NULL, &cap);
+  if (k == TL_OBJ_NONE) return;
   if ((uint32_t)n >= cap || !a->data) {
     uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
     if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
@@ -801,7 +922,7 @@ static void num_array_append_in_place(TLNumArray* a, double val) {
       abort();
     }
     a->data = nd;
-    if (e) e->cap = new_cap;
+    obj_set_cap(a, new_cap);
   }
   a->data[n] = val;
   a->len = n + 1;
@@ -841,30 +962,17 @@ void* _tl_num_array_from(void* arr) {
 
 void _tl_num_array_register(void* arr) {
   if (!arr) return;
-  obj_register(arr, TL_OBJ_NUM_ARRAY, false);
-  TLObjEntry* e = obj_find_entry(arr);
-  if (e && e->cap == 0u) {
-    TLNumArray* a = (TLNumArray*)arr;
-    e->cap = a->len > 0 ? (uint32_t)a->len : 1u;
-  }
+  TLNumArray* a = (TLNumArray*)arr;
+  uint32_t init_cap = a->len > 0 ? (uint32_t)a->len : 1u;
+  obj_register_with_cap(arr, TL_OBJ_NUM_ARRAY, false, init_cap);
 }
 
 void* _tl_num_array_push(void* arr, double val) {
   if (!arr) return NULL;
-  TLObjEntry* e = obj_find_entry(arr);
-  if (e && (TLObjKind)e->kind == TL_OBJ_NUM_ARRAY) {
-    TLNumArray* a = (TLNumArray*)arr;
-    int32_t n = a->len > 0 ? a->len : 0;
-    if ((uint32_t)n >= e->cap || !a->data) {
-      uint32_t new_cap = e->cap < 16u ? 16u : e->cap * 2u;
-      if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
-      double* nd = (double*)realloc(a->data, (size_t)new_cap * sizeof(double));
-      if (!nd) abort();
-      a->data = nd;
-      e->cap = new_cap;
-    }
-    a->data[n] = val;
-    a->len = n + 1;
+  uint32_t cap = 0u;
+  TLObjKind k = obj_lookup_info(arr, NULL, &cap);
+  if (k == TL_OBJ_NUM_ARRAY) {
+    num_array_append_in_place((TLNumArray*)arr, val);
     return arr;
   }
   return _tl_array_push(arr, _tl_box_double(val));
@@ -901,26 +1009,13 @@ void _tl_num_array_set(void* arr, double idx, double val) {
 
 void* _tl_array_push(void* arr, void* val) {
   if (!arr) return NULL;
-  TLObjEntry* e = obj_find_entry(arr);
-  if (e && (TLObjKind)e->kind == TL_OBJ_ARRAY) {
-    TLArray* a = (TLArray*)arr;
-    int32_t n = a->len > 0 ? a->len : 0;
-    if ((uint32_t)n >= e->cap || !a->data) {
-      uint32_t new_cap = e->cap < 16u ? 16u : e->cap * 2u;
-      if (new_cap <= (uint32_t)n) new_cap = (uint32_t)n + 16u;
-      void** nd = (void**)realloc(a->data, (size_t)new_cap * sizeof(void*));
-      if (!nd) {
-        fprintf(stderr, "TypeLang runtime: out of memory growing array\n");
-        abort();
-      }
-      a->data = nd;
-      e->cap = new_cap;
-    }
-    a->data[n] = val;
-    a->len = n + 1;
+  uint32_t cap = 0u;
+  TLObjKind k = obj_lookup_info(arr, NULL, &cap);
+  if (k == TL_OBJ_ARRAY) {
+    array_append_in_place((TLArray*)arr, val);
     return arr;
   }
-  if (e && (TLObjKind)e->kind == TL_OBJ_NUM_ARRAY) {
+  if (k == TL_OBJ_NUM_ARRAY) {
     return _tl_num_array_push(arr, _tl_unbox_double(val));
   }
   void* argv[1] = { val };
@@ -1891,13 +1986,19 @@ double Math_bitwise_shr(double a, double b) {
   return (double)((int32_t)a >> shift);
 }
 
-static int g_rng_seeded = 0;
 double Math_random(void) {
-  if (!g_rng_seeded) {
-    g_rng_seeded = 1;
-    srand((unsigned int)time(NULL));
+  if (!tls_state.rng_seeded) {
+    tls_state.rng_seeded = 1;
+    uint32_t seed = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&tls_state;
+    if (seed == 0u) seed = 0x12345678u;
+    tls_state.rng_state = seed;
   }
-  return (double)rand() / ((double)RAND_MAX + 1.0);
+  uint32_t x = tls_state.rng_state;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  tls_state.rng_state = x;
+  return (double)(x & 0x00ffffffu) / (double)0x01000000u;
 }
 
 /* ============================================================================
@@ -3711,14 +3812,16 @@ void OS_sleep(double ms) {
   }
 }
 
-static char g_net_last_error[512] = "";
+static const char* net_get_error(void) {
+  return tls_state.net_last_error;
+}
 
 static void net_set_error(const char* msg) {
   if (!msg || !msg[0]) {
-    g_net_last_error[0] = '\0';
+    tls_state.net_last_error[0] = '\0';
     return;
   }
-  snprintf(g_net_last_error, sizeof(g_net_last_error), "%s", msg);
+  snprintf(tls_state.net_last_error, sizeof(tls_state.net_last_error), "%s", msg);
 }
 
 #if !defined(__wasi__)
@@ -4018,6 +4121,8 @@ typedef struct {
 static TLNetSlot g_net_slots[TL_NET_MAX_SOCKETS];
 
 static int net_alloc_slot(int fd, bool is_listener) {
+  TL_NET_LOCK();
+  int handle = -1;
   for (int i = 0; i < TL_NET_MAX_SOCKETS; i++) {
     if (!g_net_slots[i].in_use) {
       g_net_slots[i].in_use = true;
@@ -4027,17 +4132,26 @@ static int net_alloc_slot(int fd, bool is_listener) {
       g_net_slots[i].unread = NULL;
       g_net_slots[i].unread_len = 0u;
       g_net_slots[i].unread_pos = 0u;
-      return i + 1;
+      handle = i + 1;
+      break;
     }
   }
-  return -1;
+  TL_NET_UNLOCK();
+  return handle;
 }
 
-static TLNetSlot* net_get_slot(double handle) {
+static int net_get_slot_fd(double handle, bool* out_is_listener) {
   int h = (int)handle;
-  if (h < 1 || h > TL_NET_MAX_SOCKETS) return NULL;
+  if (h < 1 || h > TL_NET_MAX_SOCKETS) return -1;
+  TL_NET_LOCK();
   TLNetSlot* s = &g_net_slots[h - 1];
-  return s->in_use ? s : NULL;
+  int fd = -1;
+  if (s->in_use) {
+    fd = s->fd;
+    if (out_is_listener) *out_is_listener = s->is_listener;
+  }
+  TL_NET_UNLOCK();
+  return fd;
 }
 
 static int net_send_flags(void) {
@@ -4170,8 +4284,9 @@ double Net_listen(double port) {
 }
 
 double Net_accept(double server_sock) {
-  TLNetSlot* s = net_get_slot(server_sock);
-  if (!s || !s->is_listener) {
+  bool is_listener = false;
+  int sfd = net_get_slot_fd(server_sock, &is_listener);
+  if (sfd < 0 || !is_listener) {
     net_set_error("Invalid listener handle");
     return -1.0;
   }
@@ -4179,7 +4294,7 @@ double Net_accept(double server_sock) {
   socklen_t addrlen = sizeof(client_addr);
   int cfd = -1;
   for (;;) {
-    cfd = accept(s->fd, (struct sockaddr*)&client_addr, &addrlen);
+    cfd = accept(sfd, (struct sockaddr*)&client_addr, &addrlen);
     if (cfd < 0 && errno == EINTR) continue;
     break;
   }
@@ -4198,44 +4313,53 @@ double Net_accept(double server_sock) {
 }
 
 double Net_send(double sock, const char* data) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s || s->is_listener) {
+  bool is_listener = false;
+  int fd = net_get_slot_fd(sock, &is_listener);
+  if (fd < 0 || is_listener) {
     net_set_error("Invalid socket handle");
     return -1.0;
   }
   if (!data) return 0.0;
   size_t len_d = strlen(data);
-  if (!net_write_all_fd(s->fd, data, len_d)) {
+  if (!net_write_all_fd(fd, data, len_d)) {
     return -1.0;
   }
   net_set_error("");
   return (double)len_d;
 }
 
-static ssize_t net_slot_read_once(TLNetSlot* s, char* buf, size_t cap) {
-  if (s->unread && s->unread_pos < s->unread_len) {
-    size_t avail = s->unread_len - s->unread_pos;
-    size_t take = avail < cap ? avail : cap;
-    memcpy(buf, s->unread + s->unread_pos, take);
-    s->unread_pos += take;
-    if (s->unread_pos >= s->unread_len) {
-      free(s->unread);
-      s->unread = NULL;
-      s->unread_len = 0u;
-      s->unread_pos = 0u;
+static ssize_t net_slot_read_once(double handle, int fd, char* buf, size_t cap) {
+  int h = (int)handle;
+  if (h >= 1 && h <= TL_NET_MAX_SOCKETS) {
+    TL_NET_LOCK();
+    TLNetSlot* s = &g_net_slots[h - 1];
+    if (s->in_use && s->unread && s->unread_pos < s->unread_len) {
+      size_t avail = s->unread_len - s->unread_pos;
+      size_t take = avail < cap ? avail : cap;
+      memcpy(buf, s->unread + s->unread_pos, take);
+      s->unread_pos += take;
+      if (s->unread_pos >= s->unread_len) {
+        free(s->unread);
+        s->unread = NULL;
+        s->unread_len = 0u;
+        s->unread_pos = 0u;
+      }
+      TL_NET_UNLOCK();
+      return (ssize_t)take;
     }
-    return (ssize_t)take;
+    TL_NET_UNLOCK();
   }
   ssize_t n;
   do {
-    n = recv(s->fd, buf, cap, 0);
+    n = recv(fd, buf, cap, 0);
   } while (n < 0 && errno == EINTR);
   return n;
 }
 
 char* Net_recv(double sock, double max_bytes) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s || s->is_listener) {
+  bool is_listener = false;
+  int fd = net_get_slot_fd(sock, &is_listener);
+  if (fd < 0 || is_listener) {
     net_set_error("Invalid socket handle");
     return tl_strdup_scoped("");
   }
@@ -4243,7 +4367,7 @@ char* Net_recv(double sock, double max_bytes) {
   if (cap > 4194304u) cap = 4194304u;
   char* buf = (char*)malloc(cap + 1u);
   if (!buf) abort();
-  ssize_t n = net_slot_read_once(s, buf, cap);
+  ssize_t n = net_slot_read_once(sock, fd, buf, cap);
   if (n < 0) {
     net_set_error(strerror(errno));
     free(buf);
@@ -4257,8 +4381,9 @@ char* Net_recv(double sock, double max_bytes) {
 }
 
 char* Net_recvAll(double sock, double max_bytes) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s || s->is_listener) {
+  bool is_listener = false;
+  int fd = net_get_slot_fd(sock, &is_listener);
+  if (fd < 0 || is_listener) {
     net_set_error("Invalid socket handle");
     return tl_strdup_scoped("");
   }
@@ -4269,7 +4394,7 @@ char* Net_recvAll(double sock, double max_bytes) {
   while (sb.len < cap) {
     size_t want = cap - sb.len;
     if (want > sizeof(tmp)) want = sizeof(tmp);
-    ssize_t n = net_slot_read_once(s, tmp, want);
+    ssize_t n = net_slot_read_once(sock, fd, tmp, want);
     if (n < 0) {
       net_set_error(strerror(errno));
       break;
@@ -4286,22 +4411,31 @@ char* Net_recvAll(double sock, double max_bytes) {
 }
 
 void Net_close(double sock) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s) return;
-  close(s->fd);
-  free(s->unread);
-  memset(s, 0, sizeof(*s));
+  int h = (int)sock;
+  if (h < 1 || h > TL_NET_MAX_SOCKETS) return;
+  int fd = -1;
+  char* unread = NULL;
+  TL_NET_LOCK();
+  TLNetSlot* s = &g_net_slots[h - 1];
+  if (s->in_use) {
+    fd = s->fd;
+    unread = s->unread;
+    memset(s, 0, sizeof(*s));
+  }
+  TL_NET_UNLOCK();
+  if (fd >= 0) close(fd);
+  free(unread);
 }
 
 double Net_localPort(double sock) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s) {
+  int fd = net_get_slot_fd(sock, NULL);
+  if (fd < 0) {
     net_set_error("Invalid socket handle");
     return -1.0;
   }
   struct sockaddr_storage ss;
   socklen_t len_ss = sizeof(ss);
-  if (getsockname(s->fd, (struct sockaddr*)&ss, &len_ss) != 0) {
+  if (getsockname(fd, (struct sockaddr*)&ss, &len_ss) != 0) {
     net_set_error(strerror(errno));
     return -1.0;
   }
@@ -4315,18 +4449,29 @@ double Net_localPort(double sock) {
 }
 
 bool Net_setTimeout(double sock, double ms) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s) {
+  int h = (int)sock;
+  if (h < 1 || h > TL_NET_MAX_SOCKETS) {
     net_set_error("Invalid socket handle");
     return false;
   }
   int m = ms > 0.0 ? (int)ms : 0;
-  s->timeout_ms = m;
+  TL_NET_LOCK();
+  TLNetSlot* s = &g_net_slots[h - 1];
+  int fd = -1;
+  if (s->in_use) {
+    s->timeout_ms = m;
+    fd = s->fd;
+  }
+  TL_NET_UNLOCK();
+  if (fd < 0) {
+    net_set_error("Invalid socket handle");
+    return false;
+  }
   struct timeval tv;
   tv.tv_sec = m / 1000;
   tv.tv_usec = (m % 1000) * 1000;
-  if (setsockopt(s->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
-      setsockopt(s->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
+  if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
+      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
     net_set_error(strerror(errno));
     return false;
   }
@@ -4371,7 +4516,7 @@ char* Net_resolve(const char* host) {
 }
 
 char* Net_lastError(void) {
-  return tl_strdup_scoped(g_net_last_error);
+  return tl_strdup_scoped(net_get_error());
 }
 
 static size_t tl_find_header_end(const char* buf, size_t len, size_t* sep_len) {
@@ -4435,7 +4580,8 @@ static void* http_request_impl(const char* method, const char* url, void* header
   int port = u.port > 0 ? u.port : 80;
   int fd = net_connect_tcp_fd(u.host, port, 20000);
   if (fd < 0) {
-    return tl_make_http_error_response(g_net_last_error[0] ? g_net_last_error : "TCP connect failed");
+    const char* err = net_get_error();
+    return tl_make_http_error_response(err[0] ? err : "TCP connect failed");
   }
 
   const char* m = (method && method[0]) ? method : "GET";
@@ -4496,7 +4642,8 @@ static void* http_request_impl(const char* method, const char* url, void* header
   free(req.buf);
   if (!wrote) {
     close(fd);
-    return tl_make_http_error_response(g_net_last_error[0] ? g_net_last_error : "HTTP write failed");
+    const char* err = net_get_error();
+    return tl_make_http_error_response(err[0] ? err : "HTTP write failed");
   }
 
   TLStrBuf raw = { NULL, 0u, 0u };
@@ -4623,8 +4770,9 @@ void* HTTP_request(const char* method, const char* url, void* headers, const cha
 }
 
 void* HTTP_readRequest(double sock) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s || s->is_listener) {
+  bool is_listener = false;
+  int fd = net_get_slot_fd(sock, &is_listener);
+  if (fd < 0 || is_listener) {
     return tl_make_http_error_request("Invalid socket handle");
   }
 
@@ -4634,7 +4782,7 @@ void* HTTP_readRequest(double sock) {
   char tmp[4096];
 
   while ((hdr_end = tl_find_header_end(acc.buf ? acc.buf : "", acc.len, &sep_len)) == (size_t)-1) {
-    ssize_t n = net_slot_read_once(s, tmp, sizeof(tmp));
+    ssize_t n = net_slot_read_once(sock, fd, tmp, sizeof(tmp));
     if (n <= 0) {
       if (n < 0) net_set_error(strerror(errno));
       break;
@@ -4651,7 +4799,8 @@ void* HTTP_readRequest(double sock) {
 
   if (hdr_end == (size_t)-1) {
     free(acc.buf);
-    return tl_make_http_error_request(g_net_last_error[0] ? g_net_last_error : "Incomplete HTTP request headers");
+    const char* err = net_get_error();
+    return tl_make_http_error_request(err[0] ? err : "Incomplete HTTP request headers");
   }
 
   size_t line_end = 0u;
@@ -4707,7 +4856,7 @@ void* HTTP_readRequest(double sock) {
   size_t body_offset = hdr_end + sep_len;
   size_t have_body = (acc.len > body_offset) ? (acc.len - body_offset) : 0u;
   while (have_body < content_len) {
-    ssize_t n = net_slot_read_once(s, tmp, sizeof(tmp));
+    ssize_t n = net_slot_read_once(sock, fd, tmp, sizeof(tmp));
     if (n <= 0) break;
     sb_reserve(&acc, (size_t)n);
     memcpy(acc.buf + acc.len, tmp, (size_t)n);
@@ -4724,10 +4873,20 @@ void* HTTP_readRequest(double sock) {
     char* extra = (char*)malloc(rem);
     if (!extra) abort();
     memcpy(extra, acc.buf + body_offset + content_len, rem);
-    free(s->unread);
-    s->unread = extra;
-    s->unread_len = rem;
-    s->unread_pos = 0u;
+    int h = (int)sock;
+    if (h >= 1 && h <= TL_NET_MAX_SOCKETS) {
+      TL_NET_LOCK();
+      TLNetSlot* s = &g_net_slots[h - 1];
+      if (s->in_use) {
+        free(s->unread);
+        s->unread = extra;
+        s->unread_len = rem;
+        s->unread_pos = 0u;
+        extra = NULL;
+      }
+      TL_NET_UNLOCK();
+    }
+    free(extra);
   }
 
   free(acc.buf);
@@ -4744,8 +4903,9 @@ void* HTTP_readRequest(double sock) {
 }
 
 bool HTTP_writeResponse(double sock, double status, const char* body, const char* content_type) {
-  TLNetSlot* s = net_get_slot(sock);
-  if (!s || s->is_listener) {
+  bool is_listener = false;
+  int fd = net_get_slot_fd(sock, &is_listener);
+  if (fd < 0 || is_listener) {
     net_set_error("Invalid socket handle");
     return false;
   }
@@ -4769,7 +4929,7 @@ bool HTTP_writeResponse(double sock, double status, const char* body, const char
     sb.len += blen;
     sb.buf[sb.len] = '\0';
   }
-  bool ok = net_write_all_fd(s->fd, sb.buf ? sb.buf : "", sb.len);
+  bool ok = net_write_all_fd(fd, sb.buf ? sb.buf : "", sb.len);
   free(sb.buf);
   if (!ok) return false;
   net_set_error("");
@@ -4822,7 +4982,7 @@ char* Net_resolve(const char* host) {
   return tl_strdup_scoped("");
 }
 char* Net_lastError(void) {
-  return tl_strdup_scoped(g_net_last_error);
+  return tl_strdup_scoped(net_get_error());
 }
 void* HTTP_get(const char* url) {
   (void)url;
@@ -4847,3 +5007,1654 @@ bool HTTP_writeResponse(double sock, double status, const char* body, const char
 
 #endif /* !defined(__wasi__) */
 
+/* ============================================================================
+ * 11. Pluggable Async, Threading, Channel, Sync & Concurrent HTTP Runtime
+ * ============================================================================ */
+
+#define TL_PROMOTE_MEMO_MAX 128
+
+typedef struct {
+  const void* src[TL_PROMOTE_MEMO_MAX];
+  void* dst[TL_PROMOTE_MEMO_MAX];
+  size_t count;
+} TLPromoteMemo;
+
+static void* promote_memo_find(const TLPromoteMemo* memo, const void* p) {
+  for (size_t i = 0; i < memo->count; i++) {
+    if (memo->src[i] == p) return memo->dst[i];
+  }
+  return NULL;
+}
+
+static void promote_memo_add(TLPromoteMemo* memo, const void* src, void* dst) {
+  if (memo->count < TL_PROMOTE_MEMO_MAX) {
+    memo->src[memo->count] = src;
+    memo->dst[memo->count] = dst;
+    memo->count++;
+  }
+}
+
+static char* tl_heap_strdup(const char* s) {
+  if (!s) s = "";
+  size_t n = strlen(s);
+  char* out = (char*)malloc(n + 1u);
+  if (!out) abort();
+  memcpy(out, s, n + 1u);
+  return out;
+}
+
+static void* promote_shared_impl(void* val, TLPromoteMemo* memo, int depth) {
+  if (!val || depth > 48) return val;
+  void* cached = promote_memo_find(memo, val);
+  if (cached) return cached;
+
+  bool in_frame = false;
+  uint32_t cap = 0u;
+  TLObjKind kind = obj_lookup_info(val, &in_frame, &cap);
+
+  switch (kind) {
+    case TL_OBJ_FUTURE:
+    case TL_OBJ_THREAD:
+    case TL_OBJ_CHANNEL:
+    case TL_OBJ_MUTEX:
+    case TL_OBJ_ATOMIC:
+    case TL_OBJ_HTTP_SERVER:
+      return val;
+
+    case TL_OBJ_NONE:
+      if (tl_ptr_in_current_arena(val)) {
+        char* copy = tl_heap_strdup((const char*)val);
+        promote_memo_add(memo, val, copy);
+        return copy;
+      }
+      return val;
+
+    case TL_OBJ_DOUBLE: {
+      if (!in_frame) return val;
+      TLBoxDouble* b = (TLBoxDouble*)calloc(1u, sizeof(TLBoxDouble));
+      if (!b) abort();
+      b->value = ((TLBoxDouble*)val)->value;
+      obj_register(b, TL_OBJ_DOUBLE, false);
+      promote_memo_add(memo, val, b);
+      return b;
+    }
+
+    case TL_OBJ_BOOL: {
+      if (!in_frame) return val;
+      TLBoxBool* b = (TLBoxBool*)calloc(1u, sizeof(TLBoxBool));
+      if (!b) abort();
+      b->value = ((TLBoxBool*)val)->value;
+      obj_register(b, TL_OBJ_BOOL, false);
+      promote_memo_add(memo, val, b);
+      return b;
+    }
+
+    case TL_OBJ_CELL: {
+      TLCell* src = (TLCell*)val;
+      TLCell* dst = src;
+      if (in_frame) {
+        dst = (TLCell*)calloc(1u, sizeof(TLCell));
+        if (!dst) abort();
+        obj_register(dst, TL_OBJ_CELL, false);
+      }
+      promote_memo_add(memo, val, dst);
+      dst->val = promote_shared_impl(src->val, memo, depth + 1);
+      return dst;
+    }
+
+    case TL_OBJ_ENV: {
+      TLEnv* src = (TLEnv*)val;
+      TLEnv* dst = src;
+      if (in_frame) {
+        dst = (TLEnv*)calloc(1u, sizeof(TLEnv));
+        if (!dst) abort();
+        dst->count = src->count;
+        if (src->count > 0) {
+          dst->slots = (void**)calloc((size_t)src->count, sizeof(void*));
+          if (!dst->slots) abort();
+        }
+        obj_register(dst, TL_OBJ_ENV, false);
+      } else if (src->slots && tl_ptr_in_current_arena(src->slots) && src->count > 0) {
+        void** heap_slots = (void**)calloc((size_t)src->count, sizeof(void*));
+        if (!heap_slots) abort();
+        memcpy(heap_slots, src->slots, (size_t)src->count * sizeof(void*));
+        src->slots = heap_slots;
+      }
+      promote_memo_add(memo, val, dst);
+      if (src->slots && dst->slots) {
+        for (int32_t i = 0; i < src->count; i++) {
+          dst->slots[i] = promote_shared_impl(src->slots[i], memo, depth + 1);
+        }
+      }
+      return dst;
+    }
+
+    case TL_OBJ_CLOSURE: {
+      TLClosure* src = (TLClosure*)val;
+      TLClosure* dst = src;
+      if (in_frame) {
+        dst = (TLClosure*)calloc(1u, sizeof(TLClosure));
+        if (!dst) abort();
+        *dst = *src;
+        obj_register(dst, TL_OBJ_CLOSURE, false);
+      }
+      promote_memo_add(memo, val, dst);
+      dst->env = promote_shared_impl(src->env, memo, depth + 1);
+      return dst;
+    }
+
+    case TL_OBJ_RECORD: {
+      TLRecord* src = (TLRecord*)val;
+      TLRecord* dst = src;
+      if (in_frame) {
+        dst = (TLRecord*)calloc(1u, sizeof(TLRecord));
+        if (!dst) abort();
+        dst->in_frame = false;
+        dst->len = src->len;
+        dst->cap = src->len > TL_RECORD_INLINE_CAP ? src->len : TL_RECORD_INLINE_CAP;
+        if (dst->cap <= TL_RECORD_INLINE_CAP) {
+          dst->entries = dst->inline_entries;
+        } else {
+          dst->entries = (TLRecordEntry*)calloc(dst->cap, sizeof(TLRecordEntry));
+          if (!dst->entries) abort();
+        }
+        obj_register(dst, TL_OBJ_RECORD, false);
+        promote_memo_add(memo, val, dst);
+        for (size_t i = 0; i < src->len; i++) {
+          dst->entries[i].key = tl_heap_strdup(src->entries[i].key);
+          dst->entries[i].val = promote_shared_impl(src->entries[i].val, memo, depth + 1);
+        }
+      } else {
+        promote_memo_add(memo, val, dst);
+        for (size_t i = 0; i < src->len; i++) {
+          if (src->entries[i].key && tl_ptr_in_current_arena(src->entries[i].key)) {
+            src->entries[i].key = tl_heap_strdup(src->entries[i].key);
+          }
+          src->entries[i].val = promote_shared_impl(src->entries[i].val, memo, depth + 1);
+        }
+      }
+      return dst;
+    }
+
+    case TL_OBJ_ADT: {
+      TLAdt* src = (TLAdt*)val;
+      TLAdt* dst = src;
+      if (in_frame) {
+        dst = (TLAdt*)calloc(1u, sizeof(TLAdt));
+        if (!dst) abort();
+        dst->tag = src->tag;
+        dst->arity = src->arity;
+        dst->ctor_name = src->ctor_name;
+        if (src->arity > 0) {
+          dst->fields = (void**)calloc((size_t)src->arity, sizeof(void*));
+          if (!dst->fields) abort();
+        }
+        obj_register(dst, TL_OBJ_ADT, false);
+      } else if (src->fields && tl_ptr_in_current_arena(src->fields) && src->arity > 0) {
+        void** hf = (void**)calloc((size_t)src->arity, sizeof(void*));
+        if (!hf) abort();
+        memcpy(hf, src->fields, (size_t)src->arity * sizeof(void*));
+        src->fields = hf;
+      }
+      promote_memo_add(memo, val, dst);
+      if (src->fields && dst->fields) {
+        for (int32_t i = 0; i < src->arity; i++) {
+          dst->fields[i] = promote_shared_impl(src->fields[i], memo, depth + 1);
+        }
+      }
+      return dst;
+    }
+
+    case TL_OBJ_ARRAY: {
+      TLArray* src = (TLArray*)val;
+      TLArray* dst = src;
+      if (in_frame) {
+        dst = (TLArray*)calloc(1u, sizeof(TLArray));
+        if (!dst) abort();
+        int32_t n = src->len > 0 ? src->len : 0;
+        uint32_t ncap = (uint32_t)(n > 0 ? n : 8);
+        dst->len = n;
+        dst->data = (void**)calloc(ncap, sizeof(void*));
+        if (!dst->data) abort();
+        obj_register_with_cap(dst, TL_OBJ_ARRAY, false, ncap);
+      }
+      promote_memo_add(memo, val, dst);
+      int32_t n = src->len > 0 ? src->len : 0;
+      if (src->data && dst->data) {
+        for (int32_t i = 0; i < n; i++) {
+          dst->data[i] = promote_shared_impl(src->data[i], memo, depth + 1);
+        }
+      }
+      return dst;
+    }
+
+    case TL_OBJ_NUM_ARRAY: {
+      TLNumArray* src = (TLNumArray*)val;
+      if (!in_frame) return val;
+      TLNumArray* dst = (TLNumArray*)calloc(1u, sizeof(TLNumArray));
+      if (!dst) abort();
+      int32_t n = src->len > 0 ? src->len : 0;
+      uint32_t ncap = (uint32_t)(n > 0 ? n : 16);
+      dst->len = n;
+      dst->data = (double*)calloc(ncap, sizeof(double));
+      if (!dst->data) abort();
+      if (n > 0 && src->data) memcpy(dst->data, src->data, (size_t)n * sizeof(double));
+      obj_register_with_cap(dst, TL_OBJ_NUM_ARRAY, false, ncap);
+      promote_memo_add(memo, val, dst);
+      return dst;
+    }
+
+    case TL_OBJ_MAP: {
+      TLMap* m = (TLMap*)val;
+      promote_memo_add(memo, val, val);
+      for (size_t i = 0; i < m->entry_len; i++) {
+        if (m->entries[i].alive) {
+          m->entries[i].val = promote_shared_impl(m->entries[i].val, memo, depth + 1);
+        }
+      }
+      return val;
+    }
+
+    case TL_OBJ_SET: {
+      TLSet* s = (TLSet*)val;
+      promote_memo_add(memo, val, val);
+      if (s->inner) promote_shared_impl(s->inner, memo, depth + 1);
+      return val;
+    }
+  }
+  return val;
+}
+
+void* tl_runtime_promote_shared(void* val) {
+  TLPromoteMemo memo;
+  memo.count = 0u;
+  return promote_shared_impl(val, &memo, 0);
+}
+
+/* --- Runtime Handle Structs --- */
+
+typedef struct {
+  bool done;
+  void* value;
+  void* fn;
+  double sleep_ms;
+  int kind; /* 0 = resolved/eager/fn, 1 = sleep, 2 = race, 3 = all */
+  void* extra_arr;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_t mu;
+  pthread_cond_t cv;
+  bool sync_init;
+#endif
+} TLFuture;
+
+typedef struct {
+  bool done;
+  void* result; /* Result<T, string> */
+  void* fn;
+  double thread_num_id;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_t mu;
+  pthread_cond_t cv;
+  pthread_t tid;
+  bool has_thread;
+  bool joined;
+#endif
+} TLThreadHandle;
+
+typedef struct TLChanNode {
+  void* val;
+  struct TLChanNode* next;
+} TLChanNode;
+
+typedef struct {
+  size_t capacity; /* 0 = unbounded */
+  bool closed;
+  size_t len;
+  TLChanNode* head;
+  TLChanNode* tail;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_t mu;
+  pthread_cond_t cv_not_empty;
+  pthread_cond_t cv_not_full;
+#endif
+} TLChannel;
+
+typedef struct {
+  void* value;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_t mu;
+#endif
+} TLMutex;
+
+typedef struct {
+  double value;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_t mu;
+#endif
+} TLAtomic;
+
+#if TL_HAVE_PTHREADS
+typedef struct TLHttpHeaderKV {
+  char* key;
+  char* val;
+} TLHttpHeaderKV;
+
+typedef struct {
+  char* method;
+  char* url;
+  TLHttpHeaderKV* headers;
+  size_t header_count;
+  char* body;
+  TLFuture* fut;
+} TLHttpFetchJob;
+
+#define TL_HTTP_MAX_SERVERS 64
+
+typedef struct {
+  bool in_use;
+  int id;
+  int listen_fd;
+  int wake_fds[2];
+  int port;
+  void* handler;
+  volatile int stop_flag;
+  pthread_t accept_thread;
+  bool has_thread;
+} TLHttpServerSlot;
+
+typedef struct {
+  int conn_fd;
+  void* handler;
+} TLHttpConnJob;
+
+static TLHttpServerSlot g_http_servers[TL_HTTP_MAX_SERVERS];
+static pthread_mutex_t g_http_srv_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int g_next_http_server_id = 1;
+static double g_next_thread_num_id = 2.0;
+static TL_THREAD_LOCAL double tls_thread_num_id = 0.0;
+#endif
+
+static void* make_http_server_response(double status, const char* body, const char* content_type) {
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "status", _tl_box_double(status > 0.0 ? status : 200.0));
+  _tl_record_set(rec, "body", tl_strdup_scoped(body ? body : ""));
+  _tl_record_set(rec, "contentType", tl_strdup_scoped(
+    (content_type && content_type[0]) ? content_type : "text/plain; charset=utf-8"
+  ));
+  return rec;
+}
+
+static void* make_http_server_handle_record(int id, int port) {
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "id", _tl_box_double((double)id));
+  _tl_record_set(rec, "port", _tl_box_double((double)port));
+  return rec;
+}
+
+/* --- Cooperative Fallback Runtime Implementation --- */
+
+static TLFuture* alloc_future_common(int kind, bool init_sync) {
+  TLFuture* f = (TLFuture*)calloc(1u, sizeof(TLFuture));
+  if (!f) abort();
+  f->kind = kind;
+#if TL_HAVE_PTHREADS
+  if (init_sync) {
+    pthread_mutex_init(&f->mu, NULL);
+    pthread_cond_init(&f->cv, NULL);
+    f->sync_init = true;
+  }
+#else
+  (void)init_sync;
+#endif
+  obj_register(f, TL_OBJ_FUTURE, false);
+  return f;
+}
+
+static void* coop_async_resolve(void* val) {
+  TLFuture* f = alloc_future_common(0, false);
+  f->done = true;
+  f->value = tl_runtime_promote_shared(val);
+  return f;
+}
+
+static void* coop_async_spawn(void* fn) {
+  void* res = fn ? invoke_closure_vec(fn, 0, NULL) : NULL;
+  return coop_async_resolve(res);
+}
+
+static void* coop_async_await(void* fut_ptr) {
+  if (!fut_ptr || obj_kind_of(fut_ptr) != TL_OBJ_FUTURE) return fut_ptr;
+  TLFuture* f = (TLFuture*)fut_ptr;
+  if (!f->done) {
+    if (f->kind == 1 && f->sleep_ms > 0.0) {
+      OS_sleep(f->sleep_ms);
+    } else if (f->fn) {
+      f->value = tl_runtime_promote_shared(invoke_closure_vec(f->fn, 0, NULL));
+    }
+    f->done = true;
+  }
+  return f->value;
+}
+
+static void* coop_async_all(void* futures) {
+  size_t n = array_len_u(futures);
+  TLArray* out = array_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    out->data[i] = Async_await(array_get_idx(futures, i));
+  }
+  return coop_async_resolve(out);
+}
+
+static void* coop_async_race(void* futures) {
+  size_t n = array_len_u(futures);
+  if (n == 0u) return coop_async_resolve(NULL);
+  return coop_async_resolve(Async_await(array_get_idx(futures, 0u)));
+}
+
+static void* coop_async_sleep(double ms) {
+  OS_sleep(ms);
+  return coop_async_resolve(NULL);
+}
+
+static void* coop_async_yield_now(void) {
+  return coop_async_resolve(NULL);
+}
+
+static void* coop_thread_spawn(void* fn) {
+  TLThreadHandle* h = (TLThreadHandle*)calloc(1u, sizeof(TLThreadHandle));
+  if (!h) abort();
+  void* res = fn ? invoke_closure_vec(fn, 0, NULL) : NULL;
+  h->done = true;
+  h->result = Result_Ok(tl_runtime_promote_shared(res));
+  obj_register(h, TL_OBJ_THREAD, false);
+  return h;
+}
+
+static void* coop_thread_join(void* handle) {
+  if (!handle || obj_kind_of(handle) != TL_OBJ_THREAD) {
+    return Result_Err(tl_strdup_scoped("Invalid ThreadHandle"));
+  }
+  TLThreadHandle* h = (TLThreadHandle*)handle;
+  return h->result ? h->result : Result_Ok(NULL);
+}
+
+static double coop_thread_cpu_count(void) { return 1.0; }
+static double coop_thread_current_id(void) { return 1.0; }
+static void coop_thread_yield_now(void) {}
+
+static void* coop_chan_new_cap(size_t cap) {
+  TLChannel* ch = (TLChannel*)calloc(1u, sizeof(TLChannel));
+  if (!ch) abort();
+  ch->capacity = cap;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_init(&ch->mu, NULL);
+  pthread_cond_init(&ch->cv_not_empty, NULL);
+  pthread_cond_init(&ch->cv_not_full, NULL);
+#endif
+  obj_register(ch, TL_OBJ_CHANNEL, false);
+  return ch;
+}
+
+static void* coop_channel_unbounded(void) { return coop_chan_new_cap(0u); }
+static void* coop_channel_bounded(double cap) {
+  size_t c = cap >= 1.0 ? (size_t)cap : 1u;
+  return coop_chan_new_cap(c);
+}
+
+static bool coop_channel_send(void* ch_ptr, void* val) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return false;
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  if (ch->closed) return false;
+  if (ch->capacity > 0u && ch->len >= ch->capacity) return false;
+  TLChanNode* node = (TLChanNode*)malloc(sizeof(TLChanNode));
+  if (!node) abort();
+  node->val = tl_runtime_promote_shared(val);
+  node->next = NULL;
+  if (ch->tail) ch->tail->next = node;
+  else ch->head = node;
+  ch->tail = node;
+  ch->len++;
+  return true;
+}
+
+static void* coop_channel_try_recv(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return Option_None();
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  if (!ch->head) return Option_None();
+  TLChanNode* node = ch->head;
+  ch->head = node->next;
+  if (!ch->head) ch->tail = NULL;
+  ch->len--;
+  void* val = node->val;
+  free(node);
+  return Option_Some(val);
+}
+
+static void* coop_channel_recv(void* ch_ptr) {
+  return coop_channel_try_recv(ch_ptr);
+}
+
+static void coop_channel_close(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return;
+  ((TLChannel*)ch_ptr)->closed = true;
+}
+
+static bool coop_channel_is_closed(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return true;
+  return ((TLChannel*)ch_ptr)->closed;
+}
+
+static double coop_channel_len(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return 0.0;
+  return (double)((TLChannel*)ch_ptr)->len;
+}
+
+static void* coop_sync_new_mutex(void* initial) {
+  TLMutex* m = (TLMutex*)calloc(1u, sizeof(TLMutex));
+  if (!m) abort();
+  m->value = tl_runtime_promote_shared(initial);
+#if TL_HAVE_PTHREADS
+  pthread_mutex_init(&m->mu, NULL);
+#endif
+  obj_register(m, TL_OBJ_MUTEX, false);
+  return m;
+}
+
+static void* coop_sync_with_lock(void* m_ptr, void* fn) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX || !fn) return NULL;
+  TLMutex* m = (TLMutex*)m_ptr;
+  void* argv[1] = { m->value };
+  return invoke_closure_vec(fn, 1, argv);
+}
+
+static void* coop_sync_mutex_get(void* m_ptr) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX) return NULL;
+  return ((TLMutex*)m_ptr)->value;
+}
+
+static void coop_sync_mutex_set(void* m_ptr, void* val) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX) return;
+  ((TLMutex*)m_ptr)->value = tl_runtime_promote_shared(val);
+}
+
+static void* coop_sync_mutex_update(void* m_ptr, void* fn) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX || !fn) return NULL;
+  TLMutex* m = (TLMutex*)m_ptr;
+  void* argv[1] = { m->value };
+  void* next = tl_runtime_promote_shared(invoke_closure_vec(fn, 1, argv));
+  m->value = next;
+  return next;
+}
+
+static void* coop_sync_new_atomic(double initial) {
+  TLAtomic* a = (TLAtomic*)calloc(1u, sizeof(TLAtomic));
+  if (!a) abort();
+  a->value = initial;
+#if TL_HAVE_PTHREADS
+  pthread_mutex_init(&a->mu, NULL);
+#endif
+  obj_register(a, TL_OBJ_ATOMIC, false);
+  return a;
+}
+
+static double coop_sync_atomic_load(void* a_ptr) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return 0.0;
+  return ((TLAtomic*)a_ptr)->value;
+}
+
+static void coop_sync_atomic_store(void* a_ptr, double val) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return;
+  ((TLAtomic*)a_ptr)->value = val;
+}
+
+static double coop_sync_atomic_add(void* a_ptr, double delta) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return 0.0;
+  TLAtomic* a = (TLAtomic*)a_ptr;
+  a->value += delta;
+  return a->value;
+}
+
+static bool coop_sync_atomic_cas(void* a_ptr, double expected, double desired) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return false;
+  TLAtomic* a = (TLAtomic*)a_ptr;
+  if (a->value == expected) {
+    a->value = desired;
+    return true;
+  }
+  return false;
+}
+
+static void* coop_http_fetch(const char* method, const char* url, void* headers, const char* body) {
+  return coop_async_resolve(HTTP_request(method, url, headers, body));
+}
+
+static void* coop_http_serve_start(double port, void* handler) {
+  (void)port; (void)handler;
+  return make_http_server_handle_record(0, 0);
+}
+
+static void coop_http_serve(double port, void* handler) {
+  (void)port; (void)handler;
+}
+
+static void coop_http_stop_server(void* server) {
+  (void)server;
+}
+
+static double coop_http_server_port(void* server) {
+  if (!server) return 0.0;
+  void* pv = _tl_record_get(server, "port");
+  return pv ? _tl_unbox_double(pv) : 0.0;
+}
+
+static const TLRuntimeVTable g_tl_runtime_coop_vtable = {
+  TL_RUNTIME_ABI_VERSION,
+  "cooperative",
+  coop_async_spawn,
+  coop_async_resolve,
+  coop_async_await,
+  coop_async_await,
+  coop_async_all,
+  coop_async_race,
+  coop_async_sleep,
+  coop_async_yield_now,
+  coop_thread_spawn,
+  coop_thread_join,
+  coop_thread_cpu_count,
+  coop_thread_current_id,
+  coop_thread_yield_now,
+  coop_channel_unbounded,
+  coop_channel_bounded,
+  coop_channel_send,
+  coop_channel_recv,
+  coop_channel_try_recv,
+  coop_channel_close,
+  coop_channel_is_closed,
+  coop_channel_len,
+  coop_sync_new_mutex,
+  coop_sync_with_lock,
+  coop_sync_mutex_get,
+  coop_sync_mutex_set,
+  coop_sync_mutex_update,
+  coop_sync_new_atomic,
+  coop_sync_atomic_load,
+  coop_sync_atomic_store,
+  coop_sync_atomic_add,
+  coop_sync_atomic_cas,
+  coop_http_fetch,
+  coop_http_serve_start,
+  coop_http_serve,
+  coop_http_stop_server,
+  coop_http_server_port
+};
+
+#if TL_HAVE_PTHREADS
+
+/* --- Pthreads + Poll Reactor Default Native Runtime --- */
+
+static double pthreads_assign_thread_id(void) {
+  pthread_mutex_lock(&g_runtime_mutex);
+  double id = g_next_thread_num_id;
+  g_next_thread_num_id += 1.0;
+  pthread_mutex_unlock(&g_runtime_mutex);
+  return id;
+}
+
+static void* tl_future_worker_entry(void* arg) {
+  TLFuture* f = (TLFuture*)arg;
+  tls_thread_num_id = pthreads_assign_thread_id();
+  void* res = NULL;
+  if (f->kind == 1) {
+    OS_sleep(f->sleep_ms);
+    res = NULL;
+  } else if (f->kind == 3) {
+    size_t n = array_len_u(f->extra_arr);
+    TLArray* out = array_alloc(n);
+    for (size_t i = 0; i < n; i++) {
+      out->data[i] = Async_await(array_get_idx(f->extra_arr, i));
+    }
+    res = tl_runtime_promote_shared(out);
+  } else if (f->fn) {
+    res = tl_runtime_promote_shared(invoke_closure_vec(f->fn, 0, NULL));
+  }
+  pthread_mutex_lock(&f->mu);
+  f->value = res;
+  f->done = true;
+  pthread_cond_broadcast(&f->cv);
+  pthread_mutex_unlock(&f->mu);
+  tl_thread_arena_cleanup();
+  return NULL;
+}
+
+static void* pthreads_async_spawn(void* fn) {
+  TLFuture* f = alloc_future_common(0, true);
+  f->fn = tl_runtime_promote_shared(fn);
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&tid, &attr, tl_future_worker_entry, f);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
+    f->value = f->fn ? tl_runtime_promote_shared(invoke_closure_vec(f->fn, 0, NULL)) : NULL;
+    f->done = true;
+  }
+  return f;
+}
+
+static void* pthreads_async_sleep(double ms) {
+  if (ms <= 0.0 || isnan(ms)) {
+    return coop_async_resolve(NULL);
+  }
+  TLFuture* f = alloc_future_common(1, true);
+  f->sleep_ms = ms;
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&tid, &attr, tl_future_worker_entry, f);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
+    OS_sleep(ms);
+    f->done = true;
+  }
+  return f;
+}
+
+static void* pthreads_async_yield_now(void) {
+  sched_yield();
+  return coop_async_resolve(NULL);
+}
+
+static void* pthreads_async_await(void* fut_ptr) {
+  if (!fut_ptr || obj_kind_of(fut_ptr) != TL_OBJ_FUTURE) return fut_ptr;
+  TLFuture* f = (TLFuture*)fut_ptr;
+  if (f->sync_init) {
+    pthread_mutex_lock(&f->mu);
+    while (!f->done) {
+      pthread_cond_wait(&f->cv, &f->mu);
+    }
+    void* val = f->value;
+    pthread_mutex_unlock(&f->mu);
+    return val;
+  }
+  return f->value;
+}
+
+static void* pthreads_async_all(void* futures) {
+  TLFuture* f = alloc_future_common(3, true);
+  f->extra_arr = tl_runtime_promote_shared(futures);
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&tid, &attr, tl_future_worker_entry, f);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
+    size_t n = array_len_u(f->extra_arr);
+    TLArray* out = array_alloc(n);
+    for (size_t i = 0; i < n; i++) {
+      out->data[i] = Async_await(array_get_idx(f->extra_arr, i));
+    }
+    f->value = tl_runtime_promote_shared(out);
+    f->done = true;
+  }
+  return f;
+}
+
+static void* pthreads_async_race(void* futures) {
+  size_t n = array_len_u(futures);
+  if (n == 0u) return coop_async_resolve(NULL);
+  for (;;) {
+    for (size_t i = 0; i < n; i++) {
+      void* item = array_get_idx(futures, i);
+      if (!item || obj_kind_of(item) != TL_OBJ_FUTURE) {
+        return coop_async_resolve(item);
+      }
+      TLFuture* f = (TLFuture*)item;
+      if (f->sync_init) {
+        pthread_mutex_lock(&f->mu);
+        bool is_done = f->done;
+        void* val = f->value;
+        pthread_mutex_unlock(&f->mu);
+        if (is_done) return coop_async_resolve(val);
+      } else if (f->done) {
+        return coop_async_resolve(f->value);
+      }
+    }
+    OS_sleep(1.0);
+  }
+}
+
+static void* tl_os_thread_entry(void* arg) {
+  TLThreadHandle* h = (TLThreadHandle*)arg;
+  tls_thread_num_id = h->thread_num_id;
+  void* raw = h->fn ? invoke_closure_vec(h->fn, 0, NULL) : NULL;
+  void* promoted = tl_runtime_promote_shared(raw);
+  void* res = Result_Ok(promoted);
+  pthread_mutex_lock(&h->mu);
+  h->result = tl_runtime_promote_shared(res);
+  h->done = true;
+  pthread_cond_broadcast(&h->cv);
+  pthread_mutex_unlock(&h->mu);
+  tl_thread_arena_cleanup();
+  return NULL;
+}
+
+static void* pthreads_thread_spawn(void* fn) {
+  TLThreadHandle* h = (TLThreadHandle*)calloc(1u, sizeof(TLThreadHandle));
+  if (!h) abort();
+  pthread_mutex_init(&h->mu, NULL);
+  pthread_cond_init(&h->cv, NULL);
+  h->fn = tl_runtime_promote_shared(fn);
+  h->thread_num_id = pthreads_assign_thread_id();
+  obj_register(h, TL_OBJ_THREAD, false);
+  if (pthread_create(&h->tid, NULL, tl_os_thread_entry, h) == 0) {
+    h->has_thread = true;
+  } else {
+    void* raw = h->fn ? invoke_closure_vec(h->fn, 0, NULL) : NULL;
+    h->result = tl_runtime_promote_shared(Result_Ok(tl_runtime_promote_shared(raw)));
+    h->done = true;
+  }
+  return h;
+}
+
+static void* pthreads_thread_join(void* handle) {
+  if (!handle || obj_kind_of(handle) != TL_OBJ_THREAD) {
+    return Result_Err(tl_strdup_scoped("Invalid ThreadHandle"));
+  }
+  TLThreadHandle* h = (TLThreadHandle*)handle;
+  if (h->has_thread && !h->joined) {
+    pthread_join(h->tid, NULL);
+    h->joined = true;
+  }
+  pthread_mutex_lock(&h->mu);
+  while (!h->done) {
+    pthread_cond_wait(&h->cv, &h->mu);
+  }
+  void* res = h->result ? h->result : Result_Ok(NULL);
+  pthread_mutex_unlock(&h->mu);
+  return res;
+}
+
+static double pthreads_thread_cpu_count(void) {
+  long n = sysconf(_SC_NPROCESSORS_ONLN);
+  return n > 0 ? (double)n : 1.0;
+}
+
+static double pthreads_thread_current_id(void) {
+  if (tls_thread_num_id <= 0.0) tls_thread_num_id = 1.0;
+  return tls_thread_num_id;
+}
+
+static void pthreads_thread_yield_now(void) {
+  sched_yield();
+}
+
+static bool pthreads_channel_send(void* ch_ptr, void* val) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return false;
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  void* promoted = tl_runtime_promote_shared(val);
+  pthread_mutex_lock(&ch->mu);
+  while (ch->capacity > 0u && ch->len >= ch->capacity && !ch->closed) {
+    pthread_cond_wait(&ch->cv_not_full, &ch->mu);
+  }
+  if (ch->closed) {
+    pthread_mutex_unlock(&ch->mu);
+    return false;
+  }
+  TLChanNode* node = (TLChanNode*)malloc(sizeof(TLChanNode));
+  if (!node) abort();
+  node->val = promoted;
+  node->next = NULL;
+  if (ch->tail) ch->tail->next = node;
+  else ch->head = node;
+  ch->tail = node;
+  ch->len++;
+  pthread_cond_signal(&ch->cv_not_empty);
+  pthread_mutex_unlock(&ch->mu);
+  return true;
+}
+
+static void* pthreads_channel_recv(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return Option_None();
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  pthread_mutex_lock(&ch->mu);
+  while (!ch->head && !ch->closed) {
+    pthread_cond_wait(&ch->cv_not_empty, &ch->mu);
+  }
+  if (!ch->head) {
+    pthread_mutex_unlock(&ch->mu);
+    return Option_None();
+  }
+  TLChanNode* node = ch->head;
+  ch->head = node->next;
+  if (!ch->head) ch->tail = NULL;
+  ch->len--;
+  void* val = node->val;
+  free(node);
+  pthread_cond_signal(&ch->cv_not_full);
+  pthread_mutex_unlock(&ch->mu);
+  return Option_Some(val);
+}
+
+static void* pthreads_channel_try_recv(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return Option_None();
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  pthread_mutex_lock(&ch->mu);
+  if (!ch->head) {
+    pthread_mutex_unlock(&ch->mu);
+    return Option_None();
+  }
+  TLChanNode* node = ch->head;
+  ch->head = node->next;
+  if (!ch->head) ch->tail = NULL;
+  ch->len--;
+  void* val = node->val;
+  free(node);
+  pthread_cond_signal(&ch->cv_not_full);
+  pthread_mutex_unlock(&ch->mu);
+  return Option_Some(val);
+}
+
+static void pthreads_channel_close(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return;
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  pthread_mutex_lock(&ch->mu);
+  ch->closed = true;
+  pthread_cond_broadcast(&ch->cv_not_empty);
+  pthread_cond_broadcast(&ch->cv_not_full);
+  pthread_mutex_unlock(&ch->mu);
+}
+
+static bool pthreads_channel_is_closed(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return true;
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  pthread_mutex_lock(&ch->mu);
+  bool c = ch->closed;
+  pthread_mutex_unlock(&ch->mu);
+  return c;
+}
+
+static double pthreads_channel_len(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return 0.0;
+  TLChannel* ch = (TLChannel*)ch_ptr;
+  pthread_mutex_lock(&ch->mu);
+  double n = (double)ch->len;
+  pthread_mutex_unlock(&ch->mu);
+  return n;
+}
+
+static void* pthreads_sync_with_lock(void* m_ptr, void* fn) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX || !fn) return NULL;
+  TLMutex* m = (TLMutex*)m_ptr;
+  pthread_mutex_lock(&m->mu);
+  void* argv[1] = { m->value };
+  void* out = invoke_closure_vec(fn, 1, argv);
+  pthread_mutex_unlock(&m->mu);
+  return out;
+}
+
+static void* pthreads_sync_mutex_get(void* m_ptr) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX) return NULL;
+  TLMutex* m = (TLMutex*)m_ptr;
+  pthread_mutex_lock(&m->mu);
+  void* v = m->value;
+  pthread_mutex_unlock(&m->mu);
+  return v;
+}
+
+static void pthreads_sync_mutex_set(void* m_ptr, void* val) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX) return;
+  void* promoted = tl_runtime_promote_shared(val);
+  TLMutex* m = (TLMutex*)m_ptr;
+  pthread_mutex_lock(&m->mu);
+  m->value = promoted;
+  pthread_mutex_unlock(&m->mu);
+}
+
+static void* pthreads_sync_mutex_update(void* m_ptr, void* fn) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX || !fn) return NULL;
+  TLMutex* m = (TLMutex*)m_ptr;
+  pthread_mutex_lock(&m->mu);
+  void* argv[1] = { m->value };
+  void* next = tl_runtime_promote_shared(invoke_closure_vec(fn, 1, argv));
+  m->value = next;
+  pthread_mutex_unlock(&m->mu);
+  return next;
+}
+
+static double pthreads_sync_atomic_load(void* a_ptr) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return 0.0;
+  TLAtomic* a = (TLAtomic*)a_ptr;
+  pthread_mutex_lock(&a->mu);
+  double v = a->value;
+  pthread_mutex_unlock(&a->mu);
+  return v;
+}
+
+static void pthreads_sync_atomic_store(void* a_ptr, double val) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return;
+  TLAtomic* a = (TLAtomic*)a_ptr;
+  pthread_mutex_lock(&a->mu);
+  a->value = val;
+  pthread_mutex_unlock(&a->mu);
+}
+
+static double pthreads_sync_atomic_add(void* a_ptr, double delta) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return 0.0;
+  TLAtomic* a = (TLAtomic*)a_ptr;
+  pthread_mutex_lock(&a->mu);
+  a->value += delta;
+  double v = a->value;
+  pthread_mutex_unlock(&a->mu);
+  return v;
+}
+
+static bool pthreads_sync_atomic_cas(void* a_ptr, double expected, double desired) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return false;
+  TLAtomic* a = (TLAtomic*)a_ptr;
+  pthread_mutex_lock(&a->mu);
+  bool ok = false;
+  if (a->value == expected) {
+    a->value = desired;
+    ok = true;
+  }
+  pthread_mutex_unlock(&a->mu);
+  return ok;
+}
+
+static void* tl_http_fetch_worker(void* arg) {
+  TLHttpFetchJob* job = (TLHttpFetchJob*)arg;
+  tls_thread_num_id = pthreads_assign_thread_id();
+  void* hdr_map = Map_new();
+  for (size_t i = 0; i < job->header_count; i++) {
+    Map_set(hdr_map, job->headers[i].key, job->headers[i].val);
+  }
+  void* raw_resp = HTTP_request(job->method, job->url, hdr_map, job->body);
+  void* promoted = tl_runtime_promote_shared(raw_resp);
+
+  TLFuture* f = job->fut;
+  pthread_mutex_lock(&f->mu);
+  f->value = promoted;
+  f->done = true;
+  pthread_cond_broadcast(&f->cv);
+  pthread_mutex_unlock(&f->mu);
+
+  for (size_t i = 0; i < job->header_count; i++) {
+    free(job->headers[i].key);
+    free(job->headers[i].val);
+  }
+  free(job->headers);
+  free(job->method);
+  free(job->url);
+  free(job->body);
+  free(job);
+  tl_thread_arena_cleanup();
+  return NULL;
+}
+
+static void* pthreads_http_fetch(const char* method, const char* url, void* headers, const char* body) {
+  TLFuture* f = alloc_future_common(0, true);
+  TLHttpFetchJob* job = (TLHttpFetchJob*)calloc(1u, sizeof(TLHttpFetchJob));
+  if (!job) abort();
+  job->method = tl_heap_strdup(method && method[0] ? method : "GET");
+  job->url = tl_heap_strdup(url ? url : "");
+  job->body = tl_heap_strdup(body ? body : "");
+  job->fut = f;
+
+  if (headers && obj_kind_of(headers) == TL_OBJ_MAP) {
+    TLMap* hm = (TLMap*)headers;
+    size_t count = hm->live_count;
+    if (count > 0u) {
+      job->headers = (TLHttpHeaderKV*)calloc(count, sizeof(TLHttpHeaderKV));
+      if (!job->headers) abort();
+      size_t pos = 0u;
+      for (size_t i = 0; i < hm->entry_len && pos < count; i++) {
+        if (!hm->entries[i].alive || !hm->entries[i].key) continue;
+        job->headers[pos].key = tl_heap_strdup(hm->entries[i].key);
+        job->headers[pos].val = tl_heap_strdup(hm->entries[i].val ? _tl_any_to_string(hm->entries[i].val) : "");
+        pos++;
+      }
+      job->header_count = pos;
+    }
+  }
+
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&tid, &attr, tl_http_fetch_worker, job);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
+    void* resp = HTTP_request(job->method, job->url, headers, job->body);
+    f->value = tl_runtime_promote_shared(resp);
+    f->done = true;
+    for (size_t i = 0; i < job->header_count; i++) {
+      free(job->headers[i].key);
+      free(job->headers[i].val);
+    }
+    free(job->headers);
+    free(job->method);
+    free(job->url);
+    free(job->body);
+    free(job);
+  }
+  return f;
+}
+
+static void* tl_http_conn_worker(void* arg) {
+  TLHttpConnJob* job = (TLHttpConnJob*)arg;
+  tls_thread_num_id = pthreads_assign_thread_id();
+  int cfd = job->conn_fd;
+  void* handler = job->handler;
+  free(job);
+
+  int sock_handle = net_alloc_slot(cfd, false);
+  if (sock_handle < 0) {
+    close(cfd);
+    tl_thread_arena_cleanup();
+    return NULL;
+  }
+
+  void* req = HTTP_readRequest((double)sock_handle);
+  void* err_val = _tl_record_get(req, "error");
+  const char* err_str = err_val ? (const char*)err_val : "";
+  if (err_str[0] == '\0' && handler) {
+    void* argv[1] = { req };
+    void* res = invoke_closure_vec(handler, 1, argv);
+    double status = 200.0;
+    const char* rbody = "";
+    const char* rct = "text/plain; charset=utf-8";
+    if (res && obj_kind_of(res) == TL_OBJ_RECORD) {
+      void* sv = _tl_record_get(res, "status");
+      void* bv = _tl_record_get(res, "body");
+      void* cv = _tl_record_get(res, "contentType");
+      if (sv) status = _tl_unbox_double(sv);
+      if (bv) rbody = _tl_any_to_string(bv);
+      if (cv) rct = _tl_any_to_string(cv);
+    }
+    HTTP_writeResponse((double)sock_handle, status, rbody, rct);
+  }
+  Net_close((double)sock_handle);
+  tl_thread_arena_cleanup();
+  return NULL;
+}
+
+static void tl_http_run_accept_loop(TLHttpServerSlot* srv) {
+  struct pollfd pfds[2];
+  for (;;) {
+    if (srv->stop_flag) break;
+    pfds[0].fd = srv->listen_fd;
+    pfds[0].events = POLLIN;
+    pfds[0].revents = 0;
+    pfds[1].fd = srv->wake_fds[0];
+    pfds[1].events = POLLIN;
+    pfds[1].revents = 0;
+
+    int rc = poll(pfds, 2, -1);
+    if (rc < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (srv->stop_flag || (pfds[1].revents & POLLIN)) break;
+    if (pfds[0].revents & POLLIN) {
+      for (;;) {
+        struct sockaddr_storage ca;
+        socklen_t calen = sizeof(ca);
+        int cfd = accept(srv->listen_fd, (struct sockaddr*)&ca, &calen);
+        if (cfd < 0) {
+          if (errno == EINTR) continue;
+          break;
+        }
+        TLHttpConnJob* job = (TLHttpConnJob*)malloc(sizeof(TLHttpConnJob));
+        if (!job) {
+          close(cfd);
+          break;
+        }
+        job->conn_fd = cfd;
+        job->handler = srv->handler;
+        pthread_t tid;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        int trc = pthread_create(&tid, &attr, tl_http_conn_worker, job);
+        pthread_attr_destroy(&attr);
+        if (trc != 0) {
+          tl_http_conn_worker(job);
+        }
+      }
+    }
+  }
+}
+
+static void* tl_http_accept_thread_entry(void* arg) {
+  TLHttpServerSlot* srv = (TLHttpServerSlot*)arg;
+  tls_thread_num_id = pthreads_assign_thread_id();
+  tl_http_run_accept_loop(srv);
+  tl_thread_arena_cleanup();
+  return NULL;
+}
+
+static TLHttpServerSlot* tl_http_bind_server(double port, void* handler) {
+  int p = (int)port;
+  if (p < 0 || p > 65535) {
+    net_set_error("Invalid HTTP server port");
+    return NULL;
+  }
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    net_set_error(strerror(errno));
+    return NULL;
+  }
+  int yes = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  addr.sin_port = htons((uint16_t)p);
+
+  if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0 ||
+      listen(fd, 128) != 0) {
+    net_set_error(strerror(errno));
+    close(fd);
+    return NULL;
+  }
+  int flags = fcntl(fd, F_GETFL, 0);
+  if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+  struct sockaddr_in bound;
+  socklen_t blen = sizeof(bound);
+  int actual_port = p;
+  if (getsockname(fd, (struct sockaddr*)&bound, &blen) == 0) {
+    actual_port = (int)ntohs(bound.sin_port);
+  }
+
+  int wpipes[2] = { -1, -1 };
+  if (pipe(wpipes) != 0) {
+    net_set_error(strerror(errno));
+    close(fd);
+    return NULL;
+  }
+  void* promoted_handler = tl_runtime_promote_shared(handler);
+
+  pthread_mutex_lock(&g_http_srv_mutex);
+  TLHttpServerSlot* slot = NULL;
+  for (int i = 0; i < TL_HTTP_MAX_SERVERS; i++) {
+    if (!g_http_servers[i].in_use) {
+      slot = &g_http_servers[i];
+      memset(slot, 0, sizeof(*slot));
+      slot->in_use = true;
+      slot->id = g_next_http_server_id++;
+      slot->listen_fd = fd;
+      slot->wake_fds[0] = wpipes[0];
+      slot->wake_fds[1] = wpipes[1];
+      slot->port = actual_port;
+      slot->handler = promoted_handler;
+      slot->stop_flag = 0;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&g_http_srv_mutex);
+
+  if (!slot) {
+    close(wpipes[0]);
+    close(wpipes[1]);
+    close(fd);
+    net_set_error("HTTP server table full");
+    return NULL;
+  }
+  return slot;
+}
+
+static void* pthreads_http_serve_start(double port, void* handler) {
+  TLHttpServerSlot* slot = tl_http_bind_server(port, handler);
+  if (!slot) return make_http_server_handle_record(0, 0);
+  if (pthread_create(&slot->accept_thread, NULL, tl_http_accept_thread_entry, slot) == 0) {
+    slot->has_thread = true;
+  }
+  return make_http_server_handle_record(slot->id, slot->port);
+}
+
+static void pthreads_http_serve(double port, void* handler) {
+  TLHttpServerSlot* slot = tl_http_bind_server(port, handler);
+  if (!slot) return;
+  tl_http_run_accept_loop(slot);
+  pthread_mutex_lock(&g_http_srv_mutex);
+  int fd = slot->listen_fd;
+  int w0 = slot->wake_fds[0];
+  int w1 = slot->wake_fds[1];
+  slot->in_use = false;
+  pthread_mutex_unlock(&g_http_srv_mutex);
+  if (fd >= 0) close(fd);
+  if (w0 >= 0) close(w0);
+  if (w1 >= 0) close(w1);
+}
+
+static void pthreads_http_stop_server(void* server) {
+  if (!server) return;
+  void* idv = _tl_record_get(server, "id");
+  int sid = idv ? (int)_tl_unbox_double(idv) : 0;
+  if (sid <= 0) return;
+
+  pthread_t tid = 0;
+  bool join_it = false;
+  int lfd = -1;
+  int w0 = -1;
+  int w1 = -1;
+
+  pthread_mutex_lock(&g_http_srv_mutex);
+  TLHttpServerSlot* slot = NULL;
+  for (int i = 0; i < TL_HTTP_MAX_SERVERS; i++) {
+    if (g_http_servers[i].in_use && g_http_servers[i].id == sid) {
+      slot = &g_http_servers[i];
+      break;
+    }
+  }
+  if (slot) {
+    slot->stop_flag = 1;
+    if (slot->wake_fds[1] >= 0) {
+      char sig = 1;
+      ssize_t unused_wr = write(slot->wake_fds[1], &sig, 1);
+      (void)unused_wr;
+    }
+    if (slot->has_thread) {
+      tid = slot->accept_thread;
+      join_it = true;
+      slot->has_thread = false;
+    }
+  }
+  pthread_mutex_unlock(&g_http_srv_mutex);
+
+  if (join_it) {
+    pthread_join(tid, NULL);
+  }
+
+  pthread_mutex_lock(&g_http_srv_mutex);
+  if (slot && slot->in_use && slot->id == sid) {
+    lfd = slot->listen_fd;
+    w0 = slot->wake_fds[0];
+    w1 = slot->wake_fds[1];
+    slot->in_use = false;
+  }
+  pthread_mutex_unlock(&g_http_srv_mutex);
+
+  if (lfd >= 0) close(lfd);
+  if (w0 >= 0) close(w0);
+  if (w1 >= 0) close(w1);
+}
+
+static const TLRuntimeVTable g_tl_runtime_pthreads_vtable = {
+  TL_RUNTIME_ABI_VERSION,
+  "pthreads",
+  pthreads_async_spawn,
+  coop_async_resolve,
+  pthreads_async_await,
+  pthreads_async_await,
+  pthreads_async_all,
+  pthreads_async_race,
+  pthreads_async_sleep,
+  pthreads_async_yield_now,
+  pthreads_thread_spawn,
+  pthreads_thread_join,
+  pthreads_thread_cpu_count,
+  pthreads_thread_current_id,
+  pthreads_thread_yield_now,
+  coop_channel_unbounded,
+  coop_channel_bounded,
+  pthreads_channel_send,
+  pthreads_channel_recv,
+  pthreads_channel_try_recv,
+  pthreads_channel_close,
+  pthreads_channel_is_closed,
+  pthreads_channel_len,
+  coop_sync_new_mutex,
+  pthreads_sync_with_lock,
+  pthreads_sync_mutex_get,
+  pthreads_sync_mutex_set,
+  pthreads_sync_mutex_update,
+  coop_sync_new_atomic,
+  pthreads_sync_atomic_load,
+  pthreads_sync_atomic_store,
+  pthreads_sync_atomic_add,
+  pthreads_sync_atomic_cas,
+  pthreads_http_fetch,
+  pthreads_http_serve_start,
+  pthreads_http_serve,
+  pthreads_http_stop_server,
+  coop_http_server_port
+};
+
+#endif /* TL_HAVE_PTHREADS */
+
+static const TLRuntimeVTable* g_tl_runtime_vtable = NULL;
+
+const TLRuntimeVTable* tl_runtime_default_cooperative(void) {
+  return &g_tl_runtime_coop_vtable;
+}
+
+const TLRuntimeVTable* tl_runtime_default_pthreads(void) {
+#if TL_HAVE_PTHREADS
+  return &g_tl_runtime_pthreads_vtable;
+#else
+  return &g_tl_runtime_coop_vtable;
+#endif
+}
+
+void tl_runtime_register(const TLRuntimeVTable* vtable) {
+#if TL_HAVE_PTHREADS
+  pthread_mutex_lock(&g_runtime_mutex);
+#endif
+  g_tl_runtime_vtable = vtable ? vtable : tl_runtime_default_pthreads();
+#if TL_HAVE_PTHREADS
+  pthread_mutex_unlock(&g_runtime_mutex);
+#endif
+}
+
+const TLRuntimeVTable* tl_runtime_get(void) {
+  if (!g_tl_runtime_vtable) {
+    tl_runtime_register(tl_runtime_default_pthreads());
+  }
+  return g_tl_runtime_vtable;
+}
+
+/* --- Public TypeLang Stdlib Exports Dispatching via TLRuntimeVTable --- */
+
+void* Async_spawn(void* fn) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_spawn ? rt->async_spawn(fn) : coop_async_spawn(fn);
+}
+
+void* Async_resolve(void* val) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_resolve ? rt->async_resolve(val) : coop_async_resolve(val);
+}
+
+void* Async_await(void* fut) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_await ? rt->async_await(fut) : coop_async_await(fut);
+}
+
+void* Async_blockOn(void* fut) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_block_on ? rt->async_block_on(fut) : Async_await(fut);
+}
+
+void* Async_all(void* futures) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_all ? rt->async_all(futures) : coop_async_all(futures);
+}
+
+void* Async_race(void* futures) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_race ? rt->async_race(futures) : coop_async_race(futures);
+}
+
+void* Async_sleep(double ms) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_sleep ? rt->async_sleep(ms) : coop_async_sleep(ms);
+}
+
+void* Async_yieldNow(void) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->async_yield_now ? rt->async_yield_now() : coop_async_yield_now();
+}
+
+void* Thread_spawn(void* fn) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->thread_spawn ? rt->thread_spawn(fn) : coop_thread_spawn(fn);
+}
+
+void* Thread_join(void* handle) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->thread_join ? rt->thread_join(handle) : coop_thread_join(handle);
+}
+
+double Thread_cpuCount(void) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->thread_cpu_count ? rt->thread_cpu_count() : 1.0;
+}
+
+double Thread_currentId(void) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->thread_current_id ? rt->thread_current_id() : 1.0;
+}
+
+void Thread_yieldNow(void) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  if (rt->thread_yield_now) rt->thread_yield_now();
+}
+
+void* Channel_unbounded(void) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_unbounded ? rt->channel_unbounded() : coop_channel_unbounded();
+}
+
+void* Channel_bounded(double cap) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_bounded ? rt->channel_bounded(cap) : coop_channel_bounded(cap);
+}
+
+bool Channel_send(void* ch, void* val) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_send ? rt->channel_send(ch, val) : coop_channel_send(ch, val);
+}
+
+void* Channel_recv(void* ch) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_recv ? rt->channel_recv(ch) : coop_channel_recv(ch);
+}
+
+void* Channel_tryRecv(void* ch) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_try_recv ? rt->channel_try_recv(ch) : coop_channel_try_recv(ch);
+}
+
+void Channel_close(void* ch) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  if (rt->channel_close) rt->channel_close(ch);
+}
+
+bool Channel_isClosed(void* ch) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_is_closed ? rt->channel_is_closed(ch) : true;
+}
+
+double Channel_len(void* ch) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->channel_len ? rt->channel_len(ch) : 0.0;
+}
+
+void* Sync_newMutex(void* initial) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_new_mutex ? rt->sync_new_mutex(initial) : coop_sync_new_mutex(initial);
+}
+
+void* Sync_withLock(void* mutex, void* fn) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_with_lock ? rt->sync_with_lock(mutex, fn) : coop_sync_with_lock(mutex, fn);
+}
+
+void* Sync_get(void* mutex) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_mutex_get ? rt->sync_mutex_get(mutex) : coop_sync_mutex_get(mutex);
+}
+
+void Sync_set(void* mutex, void* val) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  if (rt->sync_mutex_set) rt->sync_mutex_set(mutex, val);
+}
+
+void* Sync_update(void* mutex, void* fn) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_mutex_update ? rt->sync_mutex_update(mutex, fn) : coop_sync_mutex_update(mutex, fn);
+}
+
+void* Sync_newAtomic(double initial) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_new_atomic ? rt->sync_new_atomic(initial) : coop_sync_new_atomic(initial);
+}
+
+double Sync_load(void* atomic) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_atomic_load ? rt->sync_atomic_load(atomic) : 0.0;
+}
+
+void Sync_store(void* atomic, double val) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  if (rt->sync_atomic_store) rt->sync_atomic_store(atomic, val);
+}
+
+double Sync_add(void* atomic, double delta) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_atomic_add ? rt->sync_atomic_add(atomic, delta) : 0.0;
+}
+
+bool Sync_compareAndSwap(void* atomic, double expected, double desired) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->sync_atomic_cas ? rt->sync_atomic_cas(atomic, expected, desired) : false;
+}
+
+void* HTTP_response(double status, const char* body, const char* content_type) {
+  return make_http_server_response(status, body, content_type);
+}
+
+void* HTTP_text(double status, const char* body) {
+  return make_http_server_response(status, body, "text/plain; charset=utf-8");
+}
+
+void* HTTP_json(double status, const char* body) {
+  return make_http_server_response(status, body, "application/json; charset=utf-8");
+}
+
+void* HTTP_fetch(const char* url) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->http_fetch ? rt->http_fetch("GET", url, NULL, "") : coop_http_fetch("GET", url, NULL, "");
+}
+
+void* HTTP_fetchWith(const char* method, const char* url, void* headers, const char* body) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->http_fetch ? rt->http_fetch(method, url, headers, body) : coop_http_fetch(method, url, headers, body);
+}
+
+void HTTP_serve(double port, void* handler) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  if (rt->http_serve) rt->http_serve(port, handler);
+}
+
+void* HTTP_serveAsync(double port, void* handler) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->http_serve_start ? rt->http_serve_start(port, handler) : make_http_server_handle_record(0, 0);
+}
+
+void HTTP_stopServer(void* server) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  if (rt->http_stop_server) rt->http_stop_server(server);
+}
+
+double HTTP_serverPort(void* server) {
+  const TLRuntimeVTable* rt = tl_runtime_get();
+  return rt->http_server_port ? rt->http_server_port(server) : coop_http_server_port(server);
+}

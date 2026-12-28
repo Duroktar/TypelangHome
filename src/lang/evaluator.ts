@@ -25,6 +25,11 @@ import {
   EXPLICIT_STDLIB_CTORS,
   getExplicitImportOwner,
 } from './stdlibRegistry';
+import {
+  CoopHostRuntime,
+  TLHostRuntime,
+  getRegisteredHostRuntime,
+} from './runtime_adapter';
 
 export interface DebugHook {
   onStatement?(stmt: Statement, env: RuntimeEnv): void;
@@ -54,6 +59,7 @@ export interface EvaluationResult {
 export interface RuntimeEnvOptions {
   allowUnsafeEval?: boolean;
   debugHook?: DebugHook;
+  runtime?: TLHostRuntime;
 }
 
 export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOptions = {}): RuntimeEnv {
@@ -1244,7 +1250,12 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   for (const name of netEnv.vars.keys()) netEnv.exports.add(name);
   registerStdModule('Net', netEnv);
 
-  // HTTP Module (HTTP/1.1 client/server & URL encoding)
+  // HTTP Module (HTTP/1.1 client/server, Virtual Loopback & URL encoding)
+  const hostRuntime: TLHostRuntime =
+    options.runtime ||
+    getRegisteredHostRuntime() ||
+    new CoopHostRuntime((fn, args) => (typeof fn === 'function' ? fn(...args) : fn));
+
   const extractHeaderPairs = (headers: any): Array<[string, string]> => {
     if (headers instanceof Map) {
       return Array.from(headers.entries()).map(([k, v]) => [String(k), String(v)]);
@@ -1261,14 +1272,28 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   };
   const httpEnv: RuntimeEnv = { vars: new Map(), modules: new Map(), exports: new Set() };
   httpEnv.vars.set('get', (url: any) => {
+    if (hostRuntime instanceof CoopHostRuntime) {
+      return hostRuntime.performHttpSync('GET', String(url ?? ''), [], '');
+    }
     const r = sharedNetBridge.httpRequest('GET', String(url ?? ''), [], '');
     return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap(r.headers), error: r.error };
   });
   httpEnv.vars.set('post', (url: any, body: any) => {
+    if (hostRuntime instanceof CoopHostRuntime) {
+      return hostRuntime.performHttpSync('POST', String(url ?? ''), [], String(body ?? ''));
+    }
     const r = sharedNetBridge.httpRequest('POST', String(url ?? ''), [], String(body ?? ''));
     return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap(r.headers), error: r.error };
   });
   httpEnv.vars.set('request', (method: any, url: any, headers: any, body: any) => {
+    if (hostRuntime instanceof CoopHostRuntime) {
+      return hostRuntime.performHttpSync(
+        String(method ?? 'GET'),
+        String(url ?? ''),
+        extractHeaderPairs(headers),
+        String(body ?? '')
+      );
+    }
     const r = sharedNetBridge.httpRequest(
       String(method ?? 'GET'),
       String(url ?? ''),
@@ -1294,8 +1319,97 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   );
   httpEnv.vars.set('urlEncode', (s: any) => urlEncodePure(String(s ?? '')));
   httpEnv.vars.set('urlDecode', (s: any) => urlDecodePure(String(s ?? '')));
+  httpEnv.vars.set('response', (status: any, body: any, contentType: any) =>
+    hostRuntime.http.response(Number(status), String(body ?? ''), String(contentType ?? ''))
+  );
+  httpEnv.vars.set('text', (status: any, body: any) =>
+    hostRuntime.http.text(Number(status), String(body ?? ''))
+  );
+  httpEnv.vars.set('json', (status: any, body: any) =>
+    hostRuntime.http.json(Number(status), String(body ?? ''))
+  );
+  httpEnv.vars.set('fetch', (url: any) => hostRuntime.http.fetch(String(url ?? '')));
+  httpEnv.vars.set('fetchWith', (method: any, url: any, headers: any, body: any) =>
+    hostRuntime.http.fetchWith(String(method ?? 'GET'), String(url ?? ''), headers, String(body ?? ''))
+  );
+  httpEnv.vars.set('serve', (port: any, handler: any) =>
+    hostRuntime.http.serve(Number(port), handler)
+  );
+  httpEnv.vars.set('serveAsync', (port: any, handler: any) =>
+    hostRuntime.http.serveAsync(Number(port), handler)
+  );
+  httpEnv.vars.set('stopServer', (srv: any) => {
+    hostRuntime.http.stopServer(srv);
+    return null;
+  });
+  httpEnv.vars.set('serverPort', (srv: any) => hostRuntime.http.serverPort(srv));
   for (const name of httpEnv.vars.keys()) httpEnv.exports.add(name);
   registerStdModule('HTTP', httpEnv);
+
+  // Async Module
+  const asyncEnv: RuntimeEnv = { vars: new Map(), modules: new Map(), exports: new Set() };
+  asyncEnv.vars.set('spawn', (fn: any) => hostRuntime.async.spawn(fn));
+  asyncEnv.vars.set('resolve', (v: any) => hostRuntime.async.resolve(v));
+  asyncEnv.vars.set('await', (f: any) => hostRuntime.async.await(f));
+  asyncEnv.vars.set('blockOn', (f: any) => hostRuntime.async.blockOn(f));
+  asyncEnv.vars.set('all', (fs: any) => hostRuntime.async.all(Array.isArray(fs) ? fs : []));
+  asyncEnv.vars.set('race', (fs: any) => hostRuntime.async.race(Array.isArray(fs) ? fs : []));
+  asyncEnv.vars.set('sleep', (ms: any) => hostRuntime.async.sleep(Number(ms) || 0));
+  asyncEnv.vars.set('yieldNow', () => hostRuntime.async.yieldNow());
+  for (const name of asyncEnv.vars.keys()) asyncEnv.exports.add(name);
+  registerStdModule('Async', asyncEnv);
+
+  // Thread Module
+  const threadEnv: RuntimeEnv = { vars: new Map(), modules: new Map(), exports: new Set() };
+  threadEnv.vars.set('spawn', (fn: any) => hostRuntime.thread.spawn(fn));
+  threadEnv.vars.set('join', (h: any) => hostRuntime.thread.join(h));
+  threadEnv.vars.set('cpuCount', () => hostRuntime.thread.cpuCount());
+  threadEnv.vars.set('currentId', () => hostRuntime.thread.currentId());
+  threadEnv.vars.set('yieldNow', () => {
+    hostRuntime.thread.yieldNow();
+    return null;
+  });
+  for (const name of threadEnv.vars.keys()) threadEnv.exports.add(name);
+  registerStdModule('Thread', threadEnv);
+
+  // Channel Module
+  const channelEnv: RuntimeEnv = { vars: new Map(), modules: new Map(), exports: new Set() };
+  channelEnv.vars.set('unbounded', () => hostRuntime.channel.unbounded());
+  channelEnv.vars.set('bounded', (cap: any) => hostRuntime.channel.bounded(Number(cap) || 1));
+  channelEnv.vars.set('send', (ch: any, v: any) => hostRuntime.channel.send(ch, v));
+  channelEnv.vars.set('recv', (ch: any) => hostRuntime.channel.recv(ch));
+  channelEnv.vars.set('tryRecv', (ch: any) => hostRuntime.channel.tryRecv(ch));
+  channelEnv.vars.set('close', (ch: any) => {
+    hostRuntime.channel.close(ch);
+    return null;
+  });
+  channelEnv.vars.set('isClosed', (ch: any) => hostRuntime.channel.isClosed(ch));
+  channelEnv.vars.set('len', (ch: any) => hostRuntime.channel.len(ch));
+  for (const name of channelEnv.vars.keys()) channelEnv.exports.add(name);
+  registerStdModule('Channel', channelEnv);
+
+  // Sync Module
+  const syncEnv: RuntimeEnv = { vars: new Map(), modules: new Map(), exports: new Set() };
+  syncEnv.vars.set('newMutex', (init: any) => hostRuntime.sync.newMutex(init));
+  syncEnv.vars.set('withLock', (m: any, fn: any) => hostRuntime.sync.withLock(m, fn));
+  syncEnv.vars.set('get', (m: any) => hostRuntime.sync.get(m));
+  syncEnv.vars.set('set', (m: any, v: any) => {
+    hostRuntime.sync.set(m, v);
+    return null;
+  });
+  syncEnv.vars.set('update', (m: any, fn: any) => hostRuntime.sync.update(m, fn));
+  syncEnv.vars.set('newAtomic', (init: any) => hostRuntime.sync.newAtomic(Number(init) || 0));
+  syncEnv.vars.set('load', (a: any) => hostRuntime.sync.load(a));
+  syncEnv.vars.set('store', (a: any, v: any) => {
+    hostRuntime.sync.store(a, Number(v) || 0);
+    return null;
+  });
+  syncEnv.vars.set('add', (a: any, d: any) => hostRuntime.sync.add(a, Number(d) || 0));
+  syncEnv.vars.set('compareAndSwap', (a: any, exp: any, des: any) =>
+    hostRuntime.sync.compareAndSwap(a, Number(exp) || 0, Number(des) || 0)
+  );
+  for (const name of syncEnv.vars.keys()) syncEnv.exports.add(name);
+  registerStdModule('Sync', syncEnv);
 
   // State Module
   const wrapState = (fn: (s: any) => [any, any]) => ({
@@ -1567,6 +1681,15 @@ export function formatValue(val: any, visited = new Set<any>()): string {
     visited.add(val);
 
     if (val.$tag) {
+      if (
+        val.$tag === 'Future' ||
+        val.$tag === 'Channel' ||
+        val.$tag === 'ThreadHandle' ||
+        val.$tag === 'Mutex' ||
+        val.$tag === 'Atomic'
+      ) {
+        return `<${val.$tag}>`;
+      }
       // GADT Tagged constructor value
       if (Array.isArray(val.$args)) {
         return val.$args.length === 0
@@ -1600,12 +1723,14 @@ export class Evaluator {
   public maxRecursionDepth = 500;
   public allowUnsafeEval: boolean;
   public debugHook?: DebugHook;
+  public runtime?: TLHostRuntime;
   private activeThrowReported = false;
   private currentLoc?: SourceLoc;
 
   constructor(options: RuntimeEnvOptions = {}) {
     this.allowUnsafeEval = Boolean(options.allowUnsafeEval);
     this.debugHook = options.debugHook;
+    this.runtime = options.runtime;
   }
 
   public evalExpression(expr: Expr, env: RuntimeEnv): any {
@@ -1640,7 +1765,7 @@ export class Evaluator {
       };
     }
     this.recursionDepth = 0;
-    const env = customEnv ?? createInitialRuntimeEnv(this.stdout, { allowUnsafeEval: this.allowUnsafeEval });
+    const env = customEnv ?? createInitialRuntimeEnv(this.stdout, { allowUnsafeEval: this.allowUnsafeEval, runtime: this.runtime });
 
     let lastResult: any = null;
     try {

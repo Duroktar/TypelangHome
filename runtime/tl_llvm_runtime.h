@@ -342,6 +342,108 @@ void* Validation_getOrElse(void* v, void* fallback);
 void* Bifunctor_bimap(void* fab, void* f, void* g);
 void* Foldable_foldLeft(void* fa, void* init, void* fn);
 
+/* Async / Thread / Channel / Sync stdlib helpers */
+void* Async_spawn(void* fn);
+void* Async_resolve(void* val);
+void* Async_await(void* fut);
+void* Async_blockOn(void* fut);
+void* Async_all(void* futures);
+void* Async_race(void* futures);
+void* Async_sleep(double ms);
+void* Async_yieldNow(void);
+
+void* Thread_spawn(void* fn);
+void* Thread_join(void* handle);
+double Thread_cpuCount(void);
+double Thread_currentId(void);
+void Thread_yieldNow(void);
+
+void* Channel_unbounded(void);
+void* Channel_bounded(double cap);
+bool Channel_send(void* ch, void* val);
+void* Channel_recv(void* ch);
+void* Channel_tryRecv(void* ch);
+void Channel_close(void* ch);
+bool Channel_isClosed(void* ch);
+double Channel_len(void* ch);
+
+void* Sync_newMutex(void* initial);
+void* Sync_withLock(void* mutex, void* fn);
+void* Sync_get(void* mutex);
+void Sync_set(void* mutex, void* val);
+void* Sync_update(void* mutex, void* fn);
+void* Sync_newAtomic(double initial);
+double Sync_load(void* atomic);
+void Sync_store(void* atomic, double val);
+double Sync_add(void* atomic, double delta);
+bool Sync_compareAndSwap(void* atomic, double expected, double desired);
+
+/* Concurrent HTTP server & non-blocking client helpers */
+void* HTTP_response(double status, const char* body, const char* content_type);
+void* HTTP_text(double status, const char* body);
+void* HTTP_json(double status, const char* body);
+void* HTTP_fetch(const char* url);
+void* HTTP_fetchWith(const char* method, const char* url, void* headers, const char* body);
+void HTTP_serve(double port, void* handler);
+void* HTTP_serveAsync(double port, void* handler);
+void HTTP_stopServer(void* server);
+double HTTP_serverPort(void* server);
+
+/* Pluggable C-ABI Runtime VTable */
+#define TL_RUNTIME_ABI_VERSION 1u
+
+typedef struct TLRuntimeVTable {
+  uint32_t version;
+  const char* name;
+  /* Async scheduler & futures */
+  void* (*async_spawn)(void* fn);
+  void* (*async_resolve)(void* val);
+  void* (*async_await)(void* fut);
+  void* (*async_block_on)(void* fut);
+  void* (*async_all)(void* futures);
+  void* (*async_race)(void* futures);
+  void* (*async_sleep)(double ms);
+  void* (*async_yield_now)(void);
+  /* OS / worker threads */
+  void* (*thread_spawn)(void* fn);
+  void* (*thread_join)(void* handle);
+  double (*thread_cpu_count)(void);
+  double (*thread_current_id)(void);
+  void (*thread_yield_now)(void);
+  /* Channels */
+  void* (*channel_unbounded)(void);
+  void* (*channel_bounded)(double cap);
+  bool (*channel_send)(void* ch, void* val);
+  void* (*channel_recv)(void* ch);
+  void* (*channel_try_recv)(void* ch);
+  void (*channel_close)(void* ch);
+  bool (*channel_is_closed)(void* ch);
+  double (*channel_len)(void* ch);
+  /* Synchronization */
+  void* (*sync_new_mutex)(void* initial);
+  void* (*sync_with_lock)(void* mutex, void* fn);
+  void* (*sync_mutex_get)(void* mutex);
+  void (*sync_mutex_set)(void* mutex, void* val);
+  void* (*sync_mutex_update)(void* mutex, void* fn);
+  void* (*sync_new_atomic)(double initial);
+  double (*sync_atomic_load)(void* atomic);
+  void (*sync_atomic_store)(void* atomic, double val);
+  double (*sync_atomic_add)(void* atomic, double delta);
+  bool (*sync_atomic_cas)(void* atomic, double expected, double desired);
+  /* Concurrent HTTP server & client */
+  void* (*http_fetch)(const char* method, const char* url, void* headers, const char* body);
+  void* (*http_serve_start)(double port, void* handler);
+  void (*http_serve)(double port, void* handler);
+  void (*http_stop_server)(void* server);
+  double (*http_server_port)(void* server);
+} TLRuntimeVTable;
+
+void tl_runtime_register(const TLRuntimeVTable* vtable);
+const TLRuntimeVTable* tl_runtime_get(void);
+const TLRuntimeVTable* tl_runtime_default_pthreads(void);
+const TLRuntimeVTable* tl_runtime_default_cooperative(void);
+void* tl_runtime_promote_shared(void* val);
+
 /* Node HTTP server simulation helpers */
 void* Node_createApp(void);
 void* Node_get(void* app, void* path, void* handler);

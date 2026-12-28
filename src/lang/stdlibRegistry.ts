@@ -42,6 +42,10 @@ export const EXPLICIT_IMPORT_STDLIB_MODULES = [
   'Node',
   'IO',
   'Task',
+  'Async',
+  'Channel',
+  'Thread',
+  'Sync',
 ] as const;
 
 export const ALL_STDLIB_MODULES = [
@@ -63,9 +67,18 @@ export const PRELUDE_STDLIB_TYPES: ReadonlySet<string> = new Set(['Option', 'Res
 /** Built-in value constructors that stay globally available without import. */
 export const PRELUDE_STDLIB_CTORS: ReadonlySet<string> = new Set(['Some', 'None', 'Ok', 'Err']);
 
-/** Explicit-import sum types mapped to their owning stdlib module. */
+/** Explicit-import sum & handle types mapped to their owning stdlib module. */
 export const EXPLICIT_STDLIB_TYPES: ReadonlyMap<string, ExplicitStdlibModule> = new Map([
   ['Either', 'Either'],
+  ['Future', 'Async'],
+  ['Channel', 'Channel'],
+  ['ThreadHandle', 'Thread'],
+  ['Mutex', 'Sync'],
+  ['Atomic', 'Sync'],
+  ['HttpServer', 'HTTP'],
+  ['HttpRequest', 'HTTP'],
+  ['HttpResponse', 'HTTP'],
+  ['HttpServerResponse', 'HTTP'],
 ]);
 
 /** Explicit-import constructors mapped to their owning stdlib module. */

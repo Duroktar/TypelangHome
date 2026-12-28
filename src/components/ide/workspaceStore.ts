@@ -83,10 +83,177 @@ function buildPastecnStatsFiles(): Record<string, string> {
 
 function buildHttpNetServerFiles(): Record<string, string> {
   return {
-    'typelang.jsonc': `// Multi-file HTTP & Net Standard Library Showcase\n// Run in the IDE terminal (typelang run) for live loopback TCP sockets\n// Optional env var: TYPELANG_FETCH_URL="http://127.0.0.1:3000/hello"\n{\n  "name": "http-net-server",\n  "version": "0.1.0",\n  "entry": "src/main.tl",\n  "paths": {\n    "@/*": "src/*"\n  },\n  "dependencies": {}\n}\n`,
-    'src/client.tl': `// HTTP & Net Client Helpers\nimport HTTP\n\nexport function buildApiUrl(base: string, path: string, queryVal: string): string {\n  String.concat(base, String.concat(path, String.concat("?q=", HTTP.urlEncode(queryVal))))\n}\n\nexport function fetchWithHeaders(method: string, url: string, body: string): any {\n  let headers = Map.new()\n  let _h1 = Map.set(headers, "User-Agent", "TypeLang-HTTP-Workspace/1.0")\n  let _h2 = Map.set(headers, "Accept", "application/json")\n  HTTP.request(method, url, headers, body)\n}\n\nexport function fetchGet(url: string): any {\n  HTTP.get(url)\n}\n\nexport function fetchPost(url: string, body: string): any {\n  HTTP.post(url, body)\n}\n\nexport function flattenHttpResponse(rawResponse: string): string {\n  let mut clean = String.replace(rawResponse, "\\r\\n\\r\\n", " | body=")\n  while (String.contains(clean, "\\r\\n")) {\n    clean = String.replace(clean, "\\r\\n", " | ")\n  }\n  clean\n}\n`,
-    'src/server.tl': `// Minimal HTTP/1.1 Route Handler using HTTP.readRequest & HTTP.writeResponse\nimport HTTP\nimport JSON\n\nexport function handleHttpClient(conn: number) {\n  let req = HTTP.readRequest(conn)\n  let tag = Map.get(req.headers, "x-client")\n  println(String.concat("Server <- ", String.concat(req.method, String.concat(" ", String.concat(req.path, String.concat(" (query=", String.concat(req.query, String.concat(", x-client=", String.concat(tag, ")")))))))))\n\n  if (req.method == "GET" && req.path == "/health") {\n    let payload = "{\\"status\\":\\"ok\\",\\"runtime\\":\\"TypeLang\\"}"\n    let _w = HTTP.writeResponse(conn, 200, payload, "application/json")\n  } else if (req.method == "POST" && req.path == "/echo") {\n    let reply = "{\\"echo\\":" + JSON.stringify(req.body) + "}"\n    let _w = HTTP.writeResponse(conn, 201, reply, "application/json")\n  } else if (req.method == "GET" && req.path == "/fetch-demo") {\n    let target = "https://httpbin.org/get?msg=" + HTTP.urlEncode("hi from server")\n    let info = "{\\"upstream\\":\\"" + target + "\\",\\"note\\":\\"Call HTTP.get(target) against any live server\\"}"\n    let _w = HTTP.writeResponse(conn, 200, info, "application/json")\n  } else {\n    let _w = HTTP.writeResponse(conn, 404, "{\\"error\\":\\"not found\\"}", "application/json")\n  }\n}\n`,
-    'src/main.tl': `import HTTP\nimport Net\nimport OS\nimport { buildApiUrl, fetchGet, fetchPost, fetchWithHeaders, flattenHttpResponse } from "@/client"\nimport { handleHttpClient } from "@/server"\n\nprintln("=== TypeLang HTTP & Net Workspace ===")\n\n// 1. URL parsing, percent-encoding, and DNS resolution\nlet sampleUrl = buildApiUrl("https://api.example.com:8443", "/v1/search", "hello typelang&v=1")\nlet parsed = Net.parseUrl(sampleUrl)\nprintln(String.concat("Parsed URL: ", String.concat(parsed.protocol, String.concat("://", String.concat(parsed.host, String.concat(":", String.concat(to_string(parsed.port), parsed.path)))))))\nprintln(String.concat("Encoded query: ", parsed.query))\nprintln(String.concat("Decoded query: ", HTTP.urlDecode(parsed.query)))\nprintln(String.concat("Resolved localhost -> ", Net.resolve("localhost")))\n\n// 2. Optional live outbound fetch when TYPELANG_FETCH_URL is set\nlet fetchUrl = OS.env("TYPELANG_FETCH_URL")\nif (String.len(fetchUrl) > 0) {\n  println("")\n  println("Live HTTP.get fetch from TYPELANG_FETCH_URL:")\n  let liveRes = fetchGet(fetchUrl)\n  println(String.concat("  Status: ", String.concat(to_string(liveRes.status), String.concat(" ok=", to_string(liveRes.ok)))))\n  println(String.concat("  Body: ", liveRes.body))\n}\n\n// 3. Helper to send a raw HTTP/1.1 request over the loopback TCP socket\nfunction sendRawHttpExchange(srv: number, port: number, rawRequest: string) {\n  let cli = Net.connect("127.0.0.1", port)\n  if (cli <= 0) {\n    println(String.concat("Client connect failed: ", Net.lastError()))\n    return\n  }\n  let _to = Net.setTimeout(cli, 2000)\n  let _sent = Net.send(cli, rawRequest)\n\n  let conn = Net.accept(srv)\n  if (conn <= 0) {\n    println(String.concat("Server accept failed: ", Net.lastError()))\n    Net.close(cli)\n    return\n  }\n  handleHttpClient(conn)\n  Net.close(conn)\n\n  let rawResponse = Net.recvAll(cli, 4096)\n  Net.close(cli)\n  println(String.concat("Client -> ", flattenHttpResponse(rawResponse)))\n}\n\n// 4. Start loopback TCP server & exercise all routes\nprintln("")\nprintln("--- Loopback TCP HTTP/1.1 Server ---")\nlet srv = Net.listen(0)\nif (srv <= 0) {\n  println("Raw TCP sockets are unavailable in this runtime (sandboxed browser preview).")\n  println(String.concat("Last net message: ", Net.lastError()))\n  println("Tip: Run locally with 'typelang run' (Node, LLVM VM, or native C11) for live sockets.")\n} else {\n  let port = Net.localPort(srv)\n  println(String.concat("Server bound to ephemeral loopback port: ", to_string(port > 0)))\n\n  sendRawHttpExchange(\n    srv,\n    port,\n    "GET /health HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nX-Client: ws-1\\r\\n\\r\\n"\n  )\n  sendRawHttpExchange(\n    srv,\n    port,\n    "POST /echo?n=7 HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nX-Client: ws-2\\r\\nContent-Length: 14\\r\\n\\r\\nhello-typelang"\n  )\n  sendRawHttpExchange(\n    srv,\n    port,\n    "GET /fetch-demo HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nX-Client: ws-3\\r\\n\\r\\n"\n  )\n\n  Net.close(srv)\n  println("Server closed cleanly.")\n}\n\n// Keep client helpers referenced for quick outbound calls\nlet _keepPost = fetchPost\nlet _keepReq = fetchWithHeaders\nprintln("=== Done ===")\n`,
+    'typelang.jsonc': `// Multi-file Concurrent HTTP Server & Pluggable Async/Thread Showcase
+// Runs in Browser Preview (virtual loopback + Web Task Pool), Node (http + worker pool),
+// Evaluator, LLVM SSA VM, and Native C11/LLVM (pthreads + non-blocking TCP sockets).
+// Optional env var: TYPELANG_FETCH_URL="https://example.com"
+{
+  "name": "http-net-server",
+  "version": "0.1.0",
+  "entry": "src/main.tl",
+  "paths": {
+    "@/*": "src/*"
+  },
+  "dependencies": {}
+}
+`,
+    'src/client.tl': `// Non-blocking HTTP Client Helpers returning Future<HttpResponse> / Future<string>
+import HTTP
+import Async
+import Map
+
+export function buildApiUrl(base: string, path: string, queryVal: string): string {
+  String.concat(base, String.concat(path, String.concat("?q=", HTTP.urlEncode(queryVal))))
+}
+
+export function fetchWithHeaders(method: string, url: string, body: string): Future<HttpResponse> {
+  let headers = Map.new()
+  let _h1 = Map.set(headers, "User-Agent", "TypeLang-AsyncHTTP/2.0")
+  let _h2 = Map.set(headers, "Accept", "application/json")
+  HTTP.fetchWith(method, url, headers, body)
+}
+
+export function fetchBodyAsync(url: string): Future<string> {
+  Async.spawn(() => {
+    let res = Async.await(HTTP.fetch(url))
+    res.body
+  })
+}
+`,
+    'src/server.tl': `// Concurrent HTTP Server Router with Non-Blocking Server-to-Server Fetch
+import HTTP
+import Async
+import Channel
+import Sync
+import JSON
+import Map
+import String
+
+export function makeServerHandler(
+  hits: Atomic,
+  logCh: Channel<string>,
+  baseUrlBox: Mutex<string>
+): (req: HttpRequest) => HttpServerResponse {
+  (req: HttpRequest) => {
+    let seq = Sync.add(hits, 1)
+    let clientTag = Map.get(req.headers, "accept")
+    let _logged = Channel.send(
+      logCh,
+      String.concat("#", String.concat(to_string(seq), String.concat(" ", String.concat(req.method, String.concat(" ", String.concat(req.path, String.concat(" [accept=", String.concat(clientTag, "]"))))))))
+    )
+
+    if (req.method == "GET" && req.path == "/health") {
+      HTTP.json(200, String.concat("{\\"status\\":\\"ok\\",\\"hits\\":", String.concat(to_string(seq), "}")))
+    } else if (req.method == "GET" && req.path == "/quote") {
+      HTTP.json(200, "{\\"quote\\":\\"Concurrent TypeLang HTTP\\",\\"mode\\":\\"non-blocking\\"}")
+    } else if (req.method == "GET" && req.path == "/aggregate") {
+      let baseUrl = Sync.get(baseUrlBox)
+      let upstream = Async.await(HTTP.fetch(String.concat(baseUrl, "/quote")))
+      HTTP.json(
+        200,
+        String.concat(
+          "{\\"seq\\":",
+          String.concat(
+            to_string(seq),
+            String.concat(",\\"upstreamStatus\\":", String.concat(to_string(upstream.status), String.concat(",\\"upstreamBody\\":", String.concat(JSON.stringify(upstream.body), "}"))))
+          )
+        )
+      )
+    } else if (req.method == "POST" && req.path == "/echo") {
+      HTTP.json(201, String.concat("{\\"echo\\":", String.concat(JSON.stringify(req.body), "}")))
+    } else {
+      HTTP.json(404, "{\\"error\\":\\"not found\\"}")
+    }
+  }
+}
+`,
+    'src/main.tl': `import HTTP
+import Net
+import OS
+import Async
+import Thread
+import Channel
+import Sync
+import String
+import Array
+import { buildApiUrl, fetchBodyAsync, fetchWithHeaders } from "@/client"
+import { makeServerHandler } from "@/server"
+
+println("=== TypeLang Concurrent HTTP & Pluggable Runtime Showcase ===")
+
+// 1. Runtime & Network Diagnostics
+let cpus = Thread.cpuCount()
+let tid = Thread.currentId()
+println(String.concat("Runtime CPUs=", String.concat(to_string(cpus), String.concat(" mainThreadId=", to_string(tid)))))
+
+let sampleUrl = buildApiUrl("https://api.example.com:8443", "/v1/search", "async http&v=2")
+let parsed = Net.parseUrl(sampleUrl)
+println(String.concat("Parsed URL -> ", String.concat(parsed.protocol, String.concat("://", String.concat(parsed.host, String.concat(":", String.concat(to_string(parsed.port), String.concat(parsed.path, String.concat("?", HTTP.urlDecode(parsed.query))))))))))
+println(String.concat("Resolved localhost -> ", Net.resolve("localhost")))
+
+// 2. Shared Synchronization Primitives (Atomic counter, Mutex, Typed Channel)
+let hits = Sync.newAtomic(0)
+let logCh = Channel.unbounded()
+let baseUrlBox = Sync.newMutex("")
+
+// 3. Start Non-Blocking Concurrent HTTP Server
+let handler = makeServerHandler(hits, logCh, baseUrlBox)
+let srv = HTTP.serveAsync(0, handler)
+let port = HTTP.serverPort(srv)
+let baseUrl = String.concat("http://127.0.0.1:", to_string(port))
+Sync.set(baseUrlBox, baseUrl)
+println(String.concat("HTTP.serveAsync listening on ephemeral port > 0: ", to_string(port > 0)))
+
+// 4. Concurrent Client Fan-Out (Async.all + Server-to-Server HTTP.fetch in /aggregate)
+let batch = Async.all([
+  HTTP.fetch(String.concat(baseUrl, "/health")),
+  HTTP.fetch(String.concat(baseUrl, "/aggregate")),
+  fetchWithHeaders("POST", String.concat(baseUrl, "/echo"), "concurrent-payload")
+])
+let responses = Async.await(batch)
+
+let mut idx = 0
+while (idx < Array.len(responses)) {
+  let r = responses[idx]
+  println(String.concat("Client[", String.concat(to_string(idx), String.concat("] status=", String.concat(to_string(r.status), String.concat(" body=", r.body))))))
+  idx = idx + 1
+}
+
+// 5. Off-thread Worker Task (Thread.spawn / Thread.join) + Composed Async Helper
+let worker = Thread.spawn(() => {
+  let _sent = Channel.send(logCh, "worker-thread heartbeat")
+  21 * 2
+})
+let quoteText = Async.await(fetchBodyAsync(String.concat(baseUrl, "/quote")))
+println(String.concat("fetchBodyAsync(/quote) -> ", quoteText))
+
+let joined = Thread.join(worker)
+match (joined) {
+  Ok(val) => println(String.concat("Thread.join result -> ", to_string(val)))
+  Err(e) => println(String.concat("Thread.join error -> ", e))
+}
+
+// 6. Optional External Outbound Fetch via TYPELANG_FETCH_URL
+let extUrl = OS.env("TYPELANG_FETCH_URL")
+if (String.len(extUrl) > 0) {
+  let extRes = Async.await(HTTP.fetch(extUrl))
+  println(String.concat("External fetch status=", to_string(extRes.status)))
+}
+
+// 7. Drain Request Telemetry Channel & Clean Shutdown
+Channel.close(logCh)
+println(String.concat("Total server hits recorded atomically: ", to_string(Sync.load(hits))))
+let mut draining = true
+while (draining) {
+  match (Channel.tryRecv(logCh)) {
+    Some(entry) => println(String.concat("Log -> ", entry))
+    None => { draining = false }
+  }
+}
+
+HTTP.stopServer(srv)
+println("=== Done ===")
+`,
   };
 }
 
@@ -172,7 +339,7 @@ export function createStarterWorkspaces(): IdeProjectRecord[] {
     {
       id: 'ws_http_net_server',
       name: 'http-net-server',
-      description: 'Multi-file HTTP & Net loopback TCP server with route dispatch and fetch client helpers',
+      description: 'Multi-file concurrent HTTP server with Async.all fetch, Thread/Channel/Sync, and pluggable runtime support',
       templateKey: 'http-net',
       files: buildHttpNetServerFiles(),
       openTabs: ['src/main.tl', 'src/server.tl', 'src/client.tl', 'typelang.jsonc'],

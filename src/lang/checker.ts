@@ -2320,6 +2320,42 @@ function buildInitialEnvTemplate(): TypeEnv {
       { name: 'error', type: PRIM_STRING },
     ]
   };
+  const httpServerResponseType: Type = {
+    kind: 'rec',
+    fields: [
+      { name: 'status', type: PRIM_NUMBER },
+      { name: 'body', type: PRIM_STRING },
+      { name: 'contentType', type: PRIM_STRING },
+    ]
+  };
+  const httpServerHandleType: Type = {
+    kind: 'rec',
+    fields: [
+      { name: 'id', type: PRIM_NUMBER },
+      { name: 'port', type: PRIM_NUMBER },
+    ]
+  };
+  const futureHttpResponseType: Type = {
+    kind: 'cons',
+    name: 'Future',
+    args: [httpResponseType]
+  };
+  httpEnv.typeAliases.set('HttpServer', {
+    typeParams: [],
+    type: httpServerHandleType,
+  });
+  httpEnv.typeAliases.set('HttpRequest', {
+    typeParams: [],
+    type: httpRequestType,
+  });
+  httpEnv.typeAliases.set('HttpResponse', {
+    typeParams: [],
+    type: httpResponseType,
+  });
+  httpEnv.typeAliases.set('HttpServerResponse', {
+    typeParams: [],
+    type: httpServerResponseType,
+  });
   httpEnv.vars.set('get', {
     kind: 'fun',
     params: [{ name: 'url', type: PRIM_STRING }],
@@ -2368,8 +2404,416 @@ function buildInitialEnvTemplate(): TypeEnv {
     params: [{ name: 's', type: PRIM_STRING }],
     returnType: PRIM_STRING
   });
+  httpEnv.vars.set('response', {
+    kind: 'fun',
+    params: [
+      { name: 'status', type: PRIM_NUMBER },
+      { name: 'body', type: PRIM_STRING },
+      { name: 'contentType', type: PRIM_STRING }
+    ],
+    returnType: httpServerResponseType
+  });
+  httpEnv.vars.set('text', {
+    kind: 'fun',
+    params: [
+      { name: 'status', type: PRIM_NUMBER },
+      { name: 'body', type: PRIM_STRING }
+    ],
+    returnType: httpServerResponseType
+  });
+  httpEnv.vars.set('json', {
+    kind: 'fun',
+    params: [
+      { name: 'status', type: PRIM_NUMBER },
+      { name: 'body', type: PRIM_STRING }
+    ],
+    returnType: httpServerResponseType
+  });
+  httpEnv.vars.set('fetch', {
+    kind: 'fun',
+    params: [{ name: 'url', type: PRIM_STRING }],
+    returnType: futureHttpResponseType
+  });
+  httpEnv.vars.set('fetchWith', {
+    kind: 'fun',
+    params: [
+      { name: 'method', type: PRIM_STRING },
+      { name: 'url', type: PRIM_STRING },
+      { name: 'headers', type: mapType },
+      { name: 'body', type: PRIM_STRING }
+    ],
+    returnType: futureHttpResponseType
+  });
+  httpEnv.vars.set('serve', {
+    kind: 'fun',
+    params: [
+      { name: 'port', type: PRIM_NUMBER },
+      {
+        name: 'handler',
+        type: {
+          kind: 'fun',
+          params: [{ name: 'req', type: httpRequestType }],
+          returnType: httpServerResponseType
+        }
+      }
+    ],
+    returnType: PRIM_VOID
+  });
+  httpEnv.vars.set('serveAsync', {
+    kind: 'fun',
+    params: [
+      { name: 'port', type: PRIM_NUMBER },
+      {
+        name: 'handler',
+        type: {
+          kind: 'fun',
+          params: [{ name: 'req', type: httpRequestType }],
+          returnType: httpServerResponseType
+        }
+      }
+    ],
+    returnType: httpServerHandleType
+  });
+  httpEnv.vars.set('stopServer', {
+    kind: 'fun',
+    params: [{ name: 'server', type: httpServerHandleType }],
+    returnType: PRIM_VOID
+  });
+  httpEnv.vars.set('serverPort', {
+    kind: 'fun',
+    params: [{ name: 'server', type: httpServerHandleType }],
+    returnType: PRIM_NUMBER
+  });
   for (const name of Array.from(httpEnv.vars.keys())) httpEnv.exports.add(name);
   registerStdModule('HTTP', httpEnv);
+
+  // Async Module (Structured concurrency & Futures)
+  const asyncEnv: TypeEnv = {
+    vars: new Map(),
+    mutVars: new Set(),
+    gadts: new Map(),
+    typeAliases: new Map(),
+    modules: new Map(),
+    exports: new Set()
+  };
+  asyncEnv.gadts.set('Future', {
+    name: 'Future',
+    typeParams: [{ name: 'a' }],
+    constructors: [],
+  });
+  asyncEnv.vars.set('spawn', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'fn', type: { kind: 'fun', params: [], returnType: freshTypeVar('a') } }],
+      returnType: { kind: 'cons', name: 'Future', args: [freshTypeVar('a')] }
+    }
+  });
+  asyncEnv.vars.set('resolve', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'val', type: freshTypeVar('a') }],
+      returnType: { kind: 'cons', name: 'Future', args: [freshTypeVar('a')] }
+    }
+  });
+  const awaitFunType: Type = {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'future', type: { kind: 'cons', name: 'Future', args: [freshTypeVar('a')] } }],
+      returnType: freshTypeVar('a')
+    }
+  };
+  asyncEnv.vars.set('await', awaitFunType);
+  asyncEnv.vars.set('blockOn', awaitFunType);
+  asyncEnv.vars.set('all', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'futures', type: { kind: 'tup', elements: [{ kind: 'cons', name: 'Future', args: [freshTypeVar('a')] }] } }],
+      returnType: { kind: 'cons', name: 'Future', args: [{ kind: 'tup', elements: [freshTypeVar('a')] }] }
+    }
+  });
+  asyncEnv.vars.set('race', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'futures', type: { kind: 'tup', elements: [{ kind: 'cons', name: 'Future', args: [freshTypeVar('a')] }] } }],
+      returnType: { kind: 'cons', name: 'Future', args: [freshTypeVar('a')] }
+    }
+  });
+  asyncEnv.vars.set('sleep', {
+    kind: 'fun',
+    params: [{ name: 'ms', type: PRIM_NUMBER }],
+    returnType: { kind: 'cons', name: 'Future', args: [PRIM_VOID] }
+  });
+  asyncEnv.vars.set('yieldNow', {
+    kind: 'fun',
+    params: [],
+    returnType: { kind: 'cons', name: 'Future', args: [PRIM_VOID] }
+  });
+  for (const name of Array.from(asyncEnv.vars.keys())) asyncEnv.exports.add(name);
+  registerStdModule('Async', asyncEnv);
+
+  // Thread Module (OS threads / Web Workers / Parallel Workers)
+  const threadEnv: TypeEnv = {
+    vars: new Map(),
+    mutVars: new Set(),
+    gadts: new Map(),
+    typeAliases: new Map(),
+    modules: new Map(),
+    exports: new Set()
+  };
+  threadEnv.gadts.set('ThreadHandle', {
+    name: 'ThreadHandle',
+    typeParams: [{ name: 'a' }],
+    constructors: [],
+  });
+  threadEnv.vars.set('spawn', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'fn', type: { kind: 'fun', params: [], returnType: freshTypeVar('a') } }],
+      returnType: { kind: 'cons', name: 'ThreadHandle', args: [freshTypeVar('a')] }
+    }
+  });
+  threadEnv.vars.set('join', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'handle', type: { kind: 'cons', name: 'ThreadHandle', args: [freshTypeVar('a')] } }],
+      returnType: { kind: 'cons', name: 'Result', args: [freshTypeVar('a'), PRIM_STRING] }
+    }
+  });
+  threadEnv.vars.set('cpuCount', {
+    kind: 'fun',
+    params: [],
+    returnType: PRIM_NUMBER
+  });
+  threadEnv.vars.set('currentId', {
+    kind: 'fun',
+    params: [],
+    returnType: PRIM_NUMBER
+  });
+  threadEnv.vars.set('yieldNow', {
+    kind: 'fun',
+    params: [],
+    returnType: PRIM_VOID
+  });
+  for (const name of Array.from(threadEnv.vars.keys())) threadEnv.exports.add(name);
+  registerStdModule('Thread', threadEnv);
+
+  // Channel Module (Typed FIFO message passing)
+  const channelEnv: TypeEnv = {
+    vars: new Map(),
+    mutVars: new Set(),
+    gadts: new Map(),
+    typeAliases: new Map(),
+    modules: new Map(),
+    exports: new Set()
+  };
+  channelEnv.gadts.set('Channel', {
+    name: 'Channel',
+    typeParams: [{ name: 'a' }],
+    constructors: [],
+  });
+  channelEnv.vars.set('unbounded', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [],
+      returnType: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] }
+    }
+  });
+  channelEnv.vars.set('bounded', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'capacity', type: PRIM_NUMBER }],
+      returnType: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] }
+    }
+  });
+  channelEnv.vars.set('send', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [
+        { name: 'ch', type: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] } },
+        { name: 'val', type: freshTypeVar('a') }
+      ],
+      returnType: PRIM_BOOLEAN
+    }
+  });
+  channelEnv.vars.set('recv', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'ch', type: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] } }],
+      returnType: { kind: 'cons', name: 'Option', args: [freshTypeVar('a')] }
+    }
+  });
+  channelEnv.vars.set('tryRecv', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'ch', type: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] } }],
+      returnType: { kind: 'cons', name: 'Option', args: [freshTypeVar('a')] }
+    }
+  });
+  channelEnv.vars.set('close', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'ch', type: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] } }],
+      returnType: PRIM_VOID
+    }
+  });
+  channelEnv.vars.set('isClosed', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'ch', type: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] } }],
+      returnType: PRIM_BOOLEAN
+    }
+  });
+  channelEnv.vars.set('len', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'ch', type: { kind: 'cons', name: 'Channel', args: [freshTypeVar('a')] } }],
+      returnType: PRIM_NUMBER
+    }
+  });
+  for (const name of Array.from(channelEnv.vars.keys())) channelEnv.exports.add(name);
+  registerStdModule('Channel', channelEnv);
+
+  // Sync Module (Mutex<T> & Atomic primitives)
+  const syncEnv: TypeEnv = {
+    vars: new Map(),
+    mutVars: new Set(),
+    gadts: new Map(),
+    typeAliases: new Map(),
+    modules: new Map(),
+    exports: new Set()
+  };
+  syncEnv.gadts.set('Mutex', {
+    name: 'Mutex',
+    typeParams: [{ name: 'a' }],
+    constructors: [],
+  });
+  syncEnv.gadts.set('Atomic', {
+    name: 'Atomic',
+    typeParams: [],
+    constructors: [],
+  });
+  syncEnv.vars.set('newMutex', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'initial', type: freshTypeVar('a') }],
+      returnType: { kind: 'cons', name: 'Mutex', args: [freshTypeVar('a')] }
+    }
+  });
+  syncEnv.vars.set('withLock', {
+    kind: 'poly',
+    quantifiers: ['a', 'b'],
+    type: {
+      kind: 'fun',
+      params: [
+        { name: 'mutex', type: { kind: 'cons', name: 'Mutex', args: [freshTypeVar('a')] } },
+        { name: 'fn', type: { kind: 'fun', params: [{ name: 'val', type: freshTypeVar('a') }], returnType: freshTypeVar('b') } }
+      ],
+      returnType: freshTypeVar('b')
+    }
+  });
+  syncEnv.vars.set('get', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [{ name: 'mutex', type: { kind: 'cons', name: 'Mutex', args: [freshTypeVar('a')] } }],
+      returnType: freshTypeVar('a')
+    }
+  });
+  syncEnv.vars.set('set', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [
+        { name: 'mutex', type: { kind: 'cons', name: 'Mutex', args: [freshTypeVar('a')] } },
+        { name: 'val', type: freshTypeVar('a') }
+      ],
+      returnType: PRIM_VOID
+    }
+  });
+  syncEnv.vars.set('update', {
+    kind: 'poly',
+    quantifiers: ['a'],
+    type: {
+      kind: 'fun',
+      params: [
+        { name: 'mutex', type: { kind: 'cons', name: 'Mutex', args: [freshTypeVar('a')] } },
+        { name: 'fn', type: { kind: 'fun', params: [{ name: 'val', type: freshTypeVar('a') }], returnType: freshTypeVar('a') } }
+      ],
+      returnType: freshTypeVar('a')
+    }
+  });
+  const atomicType: Type = { kind: 'cons', name: 'Atomic', args: [] };
+  syncEnv.vars.set('newAtomic', {
+    kind: 'fun',
+    params: [{ name: 'initial', type: PRIM_NUMBER }],
+    returnType: atomicType
+  });
+  syncEnv.vars.set('load', {
+    kind: 'fun',
+    params: [{ name: 'a', type: atomicType }],
+    returnType: PRIM_NUMBER
+  });
+  syncEnv.vars.set('store', {
+    kind: 'fun',
+    params: [
+      { name: 'a', type: atomicType },
+      { name: 'val', type: PRIM_NUMBER }
+    ],
+    returnType: PRIM_VOID
+  });
+  syncEnv.vars.set('add', {
+    kind: 'fun',
+    params: [
+      { name: 'a', type: atomicType },
+      { name: 'delta', type: PRIM_NUMBER }
+    ],
+    returnType: PRIM_NUMBER
+  });
+  syncEnv.vars.set('compareAndSwap', {
+    kind: 'fun',
+    params: [
+      { name: 'a', type: atomicType },
+      { name: 'expected', type: PRIM_NUMBER },
+      { name: 'desired', type: PRIM_NUMBER }
+    ],
+    returnType: PRIM_BOOLEAN
+  });
+  for (const name of Array.from(syncEnv.vars.keys())) syncEnv.exports.add(name);
+  registerStdModule('Sync', syncEnv);
 
   // State Module
   const stateEnv: TypeEnv = {
@@ -3969,6 +4413,22 @@ export class TypeChecker {
   }
 
   private checkStatementList(statements: Statement[], env: TypeEnv) {
+    // 0. Zeroth pass: Process non-local imports so imported types, aliases, and modules
+    // are in scope before hoisting type aliases, GADTs, and function signatures.
+    const localModuleNames = new Set<string>();
+    for (const stmt of statements) {
+      if (stmt.kind === 's_module') {
+        localModuleNames.add(stmt.name);
+      }
+    }
+    const hoistedImports = new Set<Statement>();
+    for (const stmt of statements) {
+      if (stmt.kind === 's_import' && !localModuleNames.has(stmt.modulePath[0])) {
+        this.processImport(stmt, env);
+        hoistedImports.add(stmt);
+      }
+    }
+
     // 1. First pass: Hoist type aliases & GADT type definitions
     for (const stmt of statements) {
       if (stmt.kind === 's_type_alias') {
@@ -4089,6 +4549,7 @@ export class TypeChecker {
 
     // 3. Third pass: Check all statements sequentially
     for (const stmt of statements) {
+      if (hoistedImports.has(stmt)) continue;
       this.checkStatement(stmt, env);
     }
   }
@@ -4200,6 +4661,14 @@ export class TypeChecker {
         if (env.typeAliases.has(ast.name)) {
           const alias = env.typeAliases.get(ast.name)!;
           if (alias.typeParams.length === 0) return alias.type;
+        }
+        if (this.hasGadtInScope(env, ast.name)) {
+          return { kind: 'cons', name: ast.name, args: [] };
+        }
+        const explicitOwnerVar = EXPLICIT_STDLIB_TYPES.get(ast.name);
+        if (explicitOwnerVar) {
+          this.emitUnimportedStdlibError('type', ast.name, explicitOwnerVar, (ast as any).loc);
+          return { kind: 'cons', name: ast.name, args: [] };
         }
         const v = freshTypeVar(ast.name);
         typeVarMap.set(ast.name, v);
@@ -5053,6 +5522,16 @@ export class TypeChecker {
       env.modules.set(bindingName, current);
       if (EXPLICIT_STDLIB_TYPES.has(bindingName) && current.gadts.has(bindingName)) {
         env.gadts.set(bindingName, current.gadts.get(bindingName)!);
+      }
+      for (const [gName, gDecl] of current.gadts.entries()) {
+        if (EXPLICIT_STDLIB_TYPES.get(gName) === bindingName) {
+          env.gadts.set(gName, gDecl);
+        }
+      }
+      for (const [aName, aDecl] of current.typeAliases.entries()) {
+        if (EXPLICIT_STDLIB_TYPES.get(aName) === bindingName) {
+          env.typeAliases.set(aName, aDecl);
+        }
       }
       if (originFile) {
         env.defLocs?.set(bindingName, { line: 1, col: 1, file: originFile });

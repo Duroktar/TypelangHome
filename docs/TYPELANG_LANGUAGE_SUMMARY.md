@@ -220,11 +220,27 @@ TypeLang separates built-ins into a minimal **Global Prelude** and **Explicit-Im
   - Legacy bare globals (retained for compatibility): `read_file`, `write_file`, `requestAnimationFrame`, `setInterval`, `clearInterval`, `setTimeout`, `clearTimeout`
 - **Explicit Import Required (compile & runtime error otherwise)**:
   - System, I/O, and runtime: `OS`, `FS`, `Net`, `HTTP`, `DOM`, `Node`, `IO`, `Task`
+  - Concurrency & synchronization: `Async` (`Future<T>`), `Thread` (`ThreadHandle<T>`), `Channel` (`Channel<T>`), `Sync` (`Mutex<T>`, `Atomic`)
   - Math and serialization: `Math`, `JSON`
   - Helper / sum / validation modules: `Option` *(helpers)*, `Result` *(helpers)*, `Either` *(type, `Left`/`Right`, and helpers)*, `Validation`
   - Functional / algebraic modules: `Reader`, `Writer`, `State`, `Setoid`, `Ord`, `Semigroup` *(and `SemiGroup` alias)*, `Monoid`, `Group`, `Functor`, `Contravariant`, `Applicative`, `Bifunctor`, `Profunctor`, `Foldable`
 
 Use `import Mod`, `import Mod as Alias`, `import Mod.{ name }`, or `import Mod.{ * }` at the top of any file or module that accesses these namespaces.
+
+## Concurrency & pluggable runtime
+
+TypeLang provides explicit-import concurrency modules backed by a pluggable runtime per target:
+
+- **`Async`** — `spawn`, `resolve`, `await`, `blockOn`, `all`, `race`, `sleep`, `yieldNow` returning/consuming `Future<T>`
+- **`Thread`** — `spawn`, `join` (returning `Result<T, string>`), `cpuCount`, `currentId`, `yieldNow`
+- **`Channel`** — typed FIFO message passing via `unbounded`, `bounded`, `send`, `recv`, `tryRecv`, `close`, `isClosed`, `len`
+- **`Sync`** — opt-in shared state primitives `newMutex`, `withLock`, `get`, `set`, `update`, `newAtomic`, `load`, `store`, `add`, `compareAndSwap`
+- **Concurrent `HTTP`** — `HTTP.response`, `HTTP.text`, `HTTP.json`, non-blocking `HTTP.fetch` / `HTTP.fetchWith` (`Future<HttpResponse>`), `HTTP.serve`, `HTTP.serveAsync`, `HTTP.serverPort`, `HTTP.stopServer`
+
+Runtime swapping:
+- **Native (C11 / LLVM IR)**: Implement `TLRuntimeVTable` (defined in `runtime/tl_llvm_runtime.h`) and call `tl_runtime_register(&vtable)`. Defaults to POSIX `pthreads` (`tl_runtime_default_pthreads()`) with cooperative fallback (`tl_runtime_default_cooperative()`).
+- **WASM (`wasm-js`)**: Pass `options.runtime` to the generated `.mjs` loader (`wasm_loader.ts`), with built-in virtual loopback HTTP dispatching.
+- **JS / Node / Browser Sandbox / Evaluators**: Register a `TLHostRuntime` via `registerHostRuntime(...)` (`src/lang/runtime_adapter.ts`), pass `{ runtime }` to `Evaluator` / `LLVMInterpreter` / `JSSandbox.executeAsync`, or set `globalThis.__TYPELANG_RUNTIME__`.
 
 ## Summary
 

@@ -484,6 +484,46 @@ export class CoreLLVMCodeGen {
       'declare i1 @HTTP_writeResponse(double, double, ptr, ptr)',
       'declare ptr @HTTP_urlEncode(ptr)',
       'declare ptr @HTTP_urlDecode(ptr)',
+      'declare ptr @HTTP_response(double, ptr, ptr)',
+      'declare ptr @HTTP_text(double, ptr)',
+      'declare ptr @HTTP_json(double, ptr)',
+      'declare ptr @HTTP_fetch(ptr)',
+      'declare ptr @HTTP_fetchWith(ptr, ptr, ptr, ptr)',
+      'declare void @HTTP_serve(double, ptr)',
+      'declare ptr @HTTP_serveAsync(double, ptr)',
+      'declare void @HTTP_stopServer(ptr)',
+      'declare double @HTTP_serverPort(ptr)',
+      'declare ptr @Async_spawn(ptr)',
+      'declare ptr @Async_resolve(ptr)',
+      'declare ptr @Async_await(ptr)',
+      'declare ptr @Async_blockOn(ptr)',
+      'declare ptr @Async_all(ptr)',
+      'declare ptr @Async_race(ptr)',
+      'declare ptr @Async_sleep(double)',
+      'declare ptr @Async_yieldNow()',
+      'declare ptr @Thread_spawn(ptr)',
+      'declare ptr @Thread_join(ptr)',
+      'declare double @Thread_cpuCount()',
+      'declare double @Thread_currentId()',
+      'declare void @Thread_yieldNow()',
+      'declare ptr @Channel_unbounded()',
+      'declare ptr @Channel_bounded(double)',
+      'declare i1 @Channel_send(ptr, ptr)',
+      'declare ptr @Channel_recv(ptr)',
+      'declare ptr @Channel_tryRecv(ptr)',
+      'declare void @Channel_close(ptr)',
+      'declare i1 @Channel_isClosed(ptr)',
+      'declare double @Channel_len(ptr)',
+      'declare ptr @Sync_newMutex(ptr)',
+      'declare ptr @Sync_withLock(ptr, ptr)',
+      'declare ptr @Sync_get(ptr)',
+      'declare void @Sync_set(ptr, ptr)',
+      'declare ptr @Sync_update(ptr, ptr)',
+      'declare ptr @Sync_newAtomic(double)',
+      'declare double @Sync_load(ptr)',
+      'declare void @Sync_store(ptr, double)',
+      'declare double @Sync_add(ptr, double)',
+      'declare i1 @Sync_compareAndSwap(ptr, double, double)',
       'declare void @IO_eprintln(ptr)',
       'declare void @_tl_array_register(ptr)',
       'declare ptr @_tl_array_push(ptr, ptr)',
@@ -554,6 +594,15 @@ export class CoreLLVMCodeGen {
       'Net_close', 'Net_localPort', 'Net_setTimeout', 'Net_resolve', 'Net_lastError', 'Net_parseUrl',
       'HTTP_get', 'HTTP_post', 'HTTP_request', 'HTTP_readRequest', 'HTTP_writeResponse',
       'HTTP_urlEncode', 'HTTP_urlDecode',
+      'HTTP_response', 'HTTP_text', 'HTTP_json', 'HTTP_fetch', 'HTTP_fetchWith',
+      'HTTP_serve', 'HTTP_serveAsync', 'HTTP_stopServer', 'HTTP_serverPort',
+      'Async_spawn', 'Async_resolve', 'Async_await', 'Async_blockOn',
+      'Async_all', 'Async_race', 'Async_sleep', 'Async_yieldNow',
+      'Thread_spawn', 'Thread_join', 'Thread_cpuCount', 'Thread_currentId', 'Thread_yieldNow',
+      'Channel_unbounded', 'Channel_bounded', 'Channel_send', 'Channel_recv', 'Channel_tryRecv',
+      'Channel_close', 'Channel_isClosed', 'Channel_len',
+      'Sync_newMutex', 'Sync_withLock', 'Sync_get', 'Sync_set', 'Sync_update',
+      'Sync_newAtomic', 'Sync_load', 'Sync_store', 'Sync_add', 'Sync_compareAndSwap',
       '_tl_array_register', '_tl_index_get', '_tl_index_set', '_tl_adt_field', '_tl_add_any', 'tl_set_args',
       '_tl_record_new_static', '_tl_record_set_slot', '_tl_record_get_slot',
       '_tl_num_array_empty', '_tl_num_array_new', '_tl_num_array_from', '_tl_num_array_register',
@@ -909,6 +958,7 @@ export class CoreLLVMCodeGen {
               'Map_has', 'Map_delete', 'Set_has', 'Set_delete',
               'FS_exists', 'FS_mkdir', 'FS_remove',
               'Net_setTimeout', 'HTTP_writeResponse',
+              'Channel_send', 'Channel_isClosed', 'Sync_compareAndSwap',
             ].includes(callee.name)
           ) {
             return { type: 'i1', kind: 'bool' };
@@ -937,6 +987,10 @@ export class CoreLLVMCodeGen {
               'String_charCodeAt', 'char_code', 'OS_argCount', 'arg_count',
               'OS_exit', 'exit', 'OS_sleep', 'FS_writeFile', 'write_file', 'IO_eprintln', 'eprintln',
               'Net_connect', 'Net_listen', 'Net_accept', 'Net_send', 'Net_localPort', 'Net_close',
+              'HTTP_serve', 'HTTP_stopServer', 'HTTP_serverPort',
+              'Thread_cpuCount', 'Thread_currentId', 'Thread_yieldNow',
+              'Channel_close', 'Channel_len',
+              'Sync_set', 'Sync_load', 'Sync_store', 'Sync_add',
               'parse_int', 'parse_float', 'time_now',
             ].includes(callee.name)
           ) {
@@ -3646,6 +3700,201 @@ export class CoreLLVMCodeGen {
         const reg = this.nextReg();
         lines.push(`  ${reg} = call ptr @${name}(ptr ${s.reg})`);
         return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'HTTP_response' && args.length >= 3) {
+        const st = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const b = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+        const ct = this.ensureString(this.compileExpr(args[2], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @HTTP_response(double ${st.reg}, ptr ${b.reg}, ptr ${ct.reg})`);
+        return { reg, type: 'ptr', kind: 'record' };
+      }
+      if ((name === 'HTTP_text' || name === 'HTTP_json') && args.length >= 2) {
+        const st = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const b = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(double ${st.reg}, ptr ${b.reg})`);
+        return { reg, type: 'ptr', kind: 'record' };
+      }
+      if (name === 'HTTP_fetch' && args.length >= 1) {
+        const u = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @HTTP_fetch(ptr ${u.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'HTTP_fetchWith' && args.length >= 4) {
+        const m = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const u = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+        const h = this.boxValue(this.compileExpr(args[2], env, lines), lines);
+        const b = this.ensureString(this.compileExpr(args[3], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @HTTP_fetchWith(ptr ${m.reg}, ptr ${u.reg}, ptr ${h.reg}, ptr ${b.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'HTTP_serve' && args.length >= 2) {
+        const p = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const h = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+        lines.push(`  call void @HTTP_serve(double ${p.reg}, ptr ${h.reg})`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'HTTP_serveAsync' && args.length >= 2) {
+        const p = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const h = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @HTTP_serveAsync(double ${p.reg}, ptr ${h.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'HTTP_stopServer' && args.length >= 1) {
+        const s = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        lines.push(`  call void @HTTP_stopServer(ptr ${s.reg})`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'HTTP_serverPort' && args.length >= 1) {
+        const s = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @HTTP_serverPort(ptr ${s.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+
+      // Async / Thread / Channel / Sync concurrency builtins
+      if (
+        (name === 'Async_spawn' ||
+          name === 'Async_resolve' ||
+          name === 'Async_await' ||
+          name === 'Async_blockOn' ||
+          name === 'Async_all' ||
+          name === 'Async_race') &&
+        args.length >= 1
+      ) {
+        const a0 = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${a0.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Async_sleep' && args.length >= 1) {
+        const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Async_sleep(double ${ms.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Async_yieldNow') {
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Async_yieldNow()`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if ((name === 'Thread_spawn' || name === 'Thread_join') && args.length >= 1) {
+        const a0 = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${a0.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Thread_cpuCount' || name === 'Thread_currentId') {
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @${name}()`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Thread_yieldNow') {
+        lines.push(`  call void @Thread_yieldNow()`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'Channel_unbounded') {
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Channel_unbounded()`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Channel_bounded' && args.length >= 1) {
+        const cap = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Channel_bounded(double ${cap.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Channel_send' && args.length >= 2) {
+        const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const val = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @Channel_send(ptr ${ch.reg}, ptr ${val.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
+      }
+      if ((name === 'Channel_recv' || name === 'Channel_tryRecv') && args.length >= 1) {
+        const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${ch.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Channel_close' && args.length >= 1) {
+        const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        lines.push(`  call void @Channel_close(ptr ${ch.reg})`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'Channel_isClosed' && args.length >= 1) {
+        const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @Channel_isClosed(ptr ${ch.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
+      }
+      if (name === 'Channel_len' && args.length >= 1) {
+        const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @Channel_len(ptr ${ch.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Sync_newMutex' && args.length >= 1) {
+        const init = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Sync_newMutex(ptr ${init.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if ((name === 'Sync_withLock' || name === 'Sync_update') && args.length >= 2) {
+        const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const fn = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${m.reg}, ptr ${fn.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Sync_get' && args.length >= 1) {
+        const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Sync_get(ptr ${m.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Sync_set' && args.length >= 2) {
+        const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const v = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+        lines.push(`  call void @Sync_set(ptr ${m.reg}, ptr ${v.reg})`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'Sync_newAtomic' && args.length >= 1) {
+        const v = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Sync_newAtomic(double ${v.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'Sync_load' && args.length >= 1) {
+        const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @Sync_load(ptr ${a.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Sync_store' && args.length >= 2) {
+        const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const v = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+        lines.push(`  call void @Sync_store(ptr ${a.reg}, double ${v.reg})`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'Sync_add' && args.length >= 2) {
+        const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const delta = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @Sync_add(ptr ${a.reg}, double ${delta.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Sync_compareAndSwap' && args.length >= 3) {
+        const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const exp = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+        const des = this.ensureDouble(this.compileExpr(args[2], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @Sync_compareAndSwap(ptr ${a.reg}, double ${exp.reg}, double ${des.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
       }
 
       // Frame arena lifecycle helpers

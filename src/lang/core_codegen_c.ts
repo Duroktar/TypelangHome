@@ -43,6 +43,24 @@ const BUILTIN_C_SYMBOLS = new Set([
   'String_split', 'String_slice', 'String_substring', 'String_contains',
   'String_startsWith', 'String_endsWith', 'String_indexOf', 'String_replace',
   'tl_frame_begin', 'tl_frame_end', 'tl_frame_alloc', 'tl_frame_bytes_used',
+  'Map_new', 'Map_set', 'Map_get', 'Map_has', 'Map_delete', 'Map_keys', 'Map_values', 'Map_entries', 'Map_size', 'Map_clear',
+  'Set_new', 'Set_add', 'Set_has', 'Set_delete', 'Set_values', 'Set_size', 'Set_clear',
+  'JSON_parse', 'JSON_stringify',
+  'OS_args', 'OS_argCount', 'OS_env', 'OS_exit', 'OS_sleep',
+  'FS_readFile', 'FS_writeFile', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove', 'IO_eprintln',
+  'Net_connect', 'Net_listen', 'Net_accept', 'Net_send', 'Net_recv', 'Net_recvAll',
+  'Net_close', 'Net_localPort', 'Net_setTimeout', 'Net_resolve', 'Net_lastError', 'Net_parseUrl',
+  'HTTP_get', 'HTTP_post', 'HTTP_request', 'HTTP_readRequest', 'HTTP_writeResponse',
+  'HTTP_urlEncode', 'HTTP_urlDecode',
+  'HTTP_response', 'HTTP_text', 'HTTP_json', 'HTTP_fetch', 'HTTP_fetchWith',
+  'HTTP_serve', 'HTTP_serveAsync', 'HTTP_stopServer', 'HTTP_serverPort',
+  'Async_spawn', 'Async_resolve', 'Async_await', 'Async_blockOn',
+  'Async_all', 'Async_race', 'Async_sleep', 'Async_yieldNow',
+  'Thread_spawn', 'Thread_join', 'Thread_cpuCount', 'Thread_currentId', 'Thread_yieldNow',
+  'Channel_unbounded', 'Channel_bounded', 'Channel_send', 'Channel_recv', 'Channel_tryRecv',
+  'Channel_close', 'Channel_isClosed', 'Channel_len',
+  'Sync_newMutex', 'Sync_withLock', 'Sync_get', 'Sync_set', 'Sync_update',
+  'Sync_newAtomic', 'Sync_load', 'Sync_store', 'Sync_add', 'Sync_compareAndSwap',
 ]);
 
 export class CoreCCodeGen {
@@ -623,7 +641,17 @@ export class CoreCCodeGen {
       name === 'Monoid_String_empty' ||
       name === 'Monoid_Array_empty' ||
       name === 'Monoid_All_empty' ||
-      name === 'Monoid_Any_empty'
+      name === 'Monoid_Any_empty' ||
+      name === 'OS_args' ||
+      name === 'OS_argCount' ||
+      name === 'Net_lastError' ||
+      name === 'Map_new' ||
+      name === 'Set_new' ||
+      name === 'Async_yieldNow' ||
+      name === 'Thread_cpuCount' ||
+      name === 'Thread_currentId' ||
+      name === 'Thread_yieldNow' ||
+      name === 'Channel_unbounded'
     );
   }
 
@@ -677,6 +705,29 @@ export class CoreCCodeGen {
       // Node HTTP server simulation
       'Node_createApp', 'Node_get', 'Node_post', 'Node_use', 'Node_listen',
       'Node_send', 'Node_json', 'Node_status', 'Node_now',
+      // Map / Set / JSON / OS / FS / IO
+      'Map_new', 'Map_set', 'Map_get', 'Map_has', 'Map_delete',
+      'Map_keys', 'Map_values', 'Map_entries', 'Map_size', 'Map_clear',
+      'Set_new', 'Set_add', 'Set_has', 'Set_delete', 'Set_values', 'Set_size', 'Set_clear',
+      'JSON_parse', 'JSON_stringify',
+      'OS_args', 'args', 'OS_argCount', 'arg_count', 'OS_env', 'OS_exit', 'exit', 'OS_sleep',
+      'FS_readFile', 'read_file', 'FS_writeFile', 'write_file', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove',
+      'IO_eprintln', 'eprintln',
+      // Net / HTTP
+      'Net_connect', 'Net_listen', 'Net_accept', 'Net_send', 'Net_recv', 'Net_recvAll',
+      'Net_close', 'Net_localPort', 'Net_setTimeout', 'Net_resolve', 'Net_lastError', 'Net_parseUrl',
+      'HTTP_get', 'HTTP_post', 'HTTP_request', 'HTTP_readRequest', 'HTTP_writeResponse',
+      'HTTP_urlEncode', 'HTTP_urlDecode',
+      'HTTP_response', 'HTTP_text', 'HTTP_json', 'HTTP_fetch', 'HTTP_fetchWith',
+      'HTTP_serve', 'HTTP_serveAsync', 'HTTP_stopServer', 'HTTP_serverPort',
+      // Async / Thread / Channel / Sync
+      'Async_spawn', 'Async_resolve', 'Async_await', 'Async_blockOn',
+      'Async_all', 'Async_race', 'Async_sleep', 'Async_yieldNow',
+      'Thread_spawn', 'Thread_join', 'Thread_cpuCount', 'Thread_currentId', 'Thread_yieldNow',
+      'Channel_unbounded', 'Channel_bounded', 'Channel_send', 'Channel_recv', 'Channel_tryRecv',
+      'Channel_close', 'Channel_isClosed', 'Channel_len',
+      'Sync_newMutex', 'Sync_withLock', 'Sync_get', 'Sync_set', 'Sync_update',
+      'Sync_newAtomic', 'Sync_load', 'Sync_store', 'Sync_add', 'Sync_compareAndSwap',
     ].includes(name);
   }
 
@@ -1098,6 +1149,213 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`Node_status(${g(0)}, ${g(1)})`, lines, indent);
       case 'Node_now':
         return this.emitTempExpr('Node_now()', lines, indent);
+
+      // Map / Set / JSON
+      case 'Map_new':
+        return this.emitTempExpr('Map_new()', lines, indent);
+      case 'Map_set':
+        return this.emitTempExpr(`Map_set(${g(0)}, ${s(1)}, ${g(2)})`, lines, indent);
+      case 'Map_get':
+        return this.emitTempExpr(`Map_get(${g(0)}, ${s(1)})`, lines, indent);
+      case 'Map_has':
+        return this.emitTempExpr(`_tl_box_bool(Map_has(${g(0)}, ${s(1)}))`, lines, indent);
+      case 'Map_delete':
+        return this.emitTempExpr(`_tl_box_bool(Map_delete(${g(0)}, ${s(1)}))`, lines, indent);
+      case 'Map_keys':
+        return this.emitTempExpr(`Map_keys(${g(0)})`, lines, indent);
+      case 'Map_values':
+        return this.emitTempExpr(`Map_values(${g(0)})`, lines, indent);
+      case 'Map_entries':
+        return this.emitTempExpr(`Map_entries(${g(0)})`, lines, indent);
+      case 'Map_size':
+        return this.emitTempExpr(`_tl_box_double(Map_size(${g(0)}))`, lines, indent);
+      case 'Map_clear':
+        lines.push(`${indent}Map_clear(${g(0)});`);
+        return 'NULL';
+      case 'Set_new':
+        return this.emitTempExpr('Set_new()', lines, indent);
+      case 'Set_add':
+        return this.emitTempExpr(`Set_add(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Set_has':
+        return this.emitTempExpr(`_tl_box_bool(Set_has(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Set_delete':
+        return this.emitTempExpr(`_tl_box_bool(Set_delete(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Set_values':
+        return this.emitTempExpr(`Set_values(${g(0)})`, lines, indent);
+      case 'Set_size':
+        return this.emitTempExpr(`_tl_box_double(Set_size(${g(0)}))`, lines, indent);
+      case 'Set_clear':
+        lines.push(`${indent}Set_clear(${g(0)});`);
+        return 'NULL';
+      case 'JSON_parse':
+        return this.emitTempExpr(`JSON_parse(${s(0)})`, lines, indent);
+      case 'JSON_stringify':
+        return this.emitTempExpr(`(void*)JSON_stringify(${g(0)})`, lines, indent);
+
+      // OS / FS / IO
+      case 'OS_args':
+      case 'args':
+        return this.emitTempExpr('OS_args()', lines, indent);
+      case 'OS_argCount':
+      case 'arg_count':
+        return this.emitTempExpr('_tl_box_double(OS_argCount())', lines, indent);
+      case 'OS_env':
+        return this.emitTempExpr(`(void*)OS_env(${s(0)})`, lines, indent);
+      case 'OS_exit':
+      case 'exit':
+        lines.push(`${indent}OS_exit(${d(0)});`);
+        return 'NULL';
+      case 'OS_sleep':
+        lines.push(`${indent}OS_sleep(${d(0)});`);
+        return 'NULL';
+      case 'FS_readFile':
+      case 'read_file':
+        return this.emitTempExpr(`(void*)FS_readFile(${s(0)})`, lines, indent);
+      case 'FS_writeFile':
+      case 'write_file':
+        lines.push(`${indent}FS_writeFile(${s(0)}, ${s(1)});`);
+        return 'NULL';
+      case 'FS_exists':
+        return this.emitTempExpr(`_tl_box_bool(FS_exists(${s(0)}))`, lines, indent);
+      case 'FS_readDir':
+        return this.emitTempExpr(`FS_readDir(${s(0)})`, lines, indent);
+      case 'FS_mkdir':
+        return this.emitTempExpr(`_tl_box_bool(FS_mkdir(${s(0)}))`, lines, indent);
+      case 'FS_remove':
+        return this.emitTempExpr(`_tl_box_bool(FS_remove(${s(0)}))`, lines, indent);
+      case 'IO_eprintln':
+      case 'eprintln':
+        lines.push(`${indent}IO_eprintln(${s(0)});`);
+        return 'NULL';
+
+      // Network & HTTP
+      case 'Net_connect':
+        return this.emitTempExpr(`_tl_box_double(Net_connect(${s(0)}, ${d(1)}))`, lines, indent);
+      case 'Net_listen':
+        return this.emitTempExpr(`_tl_box_double(Net_listen(${d(0)}))`, lines, indent);
+      case 'Net_accept':
+        return this.emitTempExpr(`_tl_box_double(Net_accept(${d(0)}))`, lines, indent);
+      case 'Net_send':
+        return this.emitTempExpr(`_tl_box_double(Net_send(${d(0)}, ${s(1)}))`, lines, indent);
+      case 'Net_recv':
+        return this.emitTempExpr(`(void*)Net_recv(${d(0)}, ${d(1)})`, lines, indent);
+      case 'Net_recvAll':
+        return this.emitTempExpr(`(void*)Net_recvAll(${d(0)}, ${d(1)})`, lines, indent);
+      case 'Net_close':
+        lines.push(`${indent}Net_close(${d(0)});`);
+        return 'NULL';
+      case 'Net_localPort':
+        return this.emitTempExpr(`_tl_box_double(Net_localPort(${d(0)}))`, lines, indent);
+      case 'Net_setTimeout':
+        return this.emitTempExpr(`_tl_box_bool(Net_setTimeout(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Net_resolve':
+        return this.emitTempExpr(`(void*)Net_resolve(${s(0)})`, lines, indent);
+      case 'Net_lastError':
+        return this.emitTempExpr('(void*)Net_lastError()', lines, indent);
+      case 'Net_parseUrl':
+        return this.emitTempExpr(`Net_parseUrl(${s(0)})`, lines, indent);
+      case 'HTTP_get':
+        return this.emitTempExpr(`HTTP_get(${s(0)})`, lines, indent);
+      case 'HTTP_post':
+        return this.emitTempExpr(`HTTP_post(${s(0)}, ${s(1)})`, lines, indent);
+      case 'HTTP_request':
+        return this.emitTempExpr(`HTTP_request(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
+      case 'HTTP_readRequest':
+        return this.emitTempExpr(`HTTP_readRequest(${d(0)})`, lines, indent);
+      case 'HTTP_writeResponse':
+        return this.emitTempExpr(`_tl_box_bool(HTTP_writeResponse(${d(0)}, ${d(1)}, ${s(2)}, ${s(3)}))`, lines, indent);
+      case 'HTTP_urlEncode':
+        return this.emitTempExpr(`(void*)HTTP_urlEncode(${s(0)})`, lines, indent);
+      case 'HTTP_urlDecode':
+        return this.emitTempExpr(`(void*)HTTP_urlDecode(${s(0)})`, lines, indent);
+      case 'HTTP_response':
+        return this.emitTempExpr(`HTTP_response(${d(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+      case 'HTTP_text':
+        return this.emitTempExpr(`HTTP_text(${d(0)}, ${s(1)})`, lines, indent);
+      case 'HTTP_json':
+        return this.emitTempExpr(`HTTP_json(${d(0)}, ${s(1)})`, lines, indent);
+      case 'HTTP_fetch':
+        return this.emitTempExpr(`HTTP_fetch(${s(0)})`, lines, indent);
+      case 'HTTP_fetchWith':
+        return this.emitTempExpr(`HTTP_fetchWith(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
+      case 'HTTP_serve':
+        lines.push(`${indent}HTTP_serve(${d(0)}, ${g(1)});`);
+        return 'NULL';
+      case 'HTTP_serveAsync':
+        return this.emitTempExpr(`HTTP_serveAsync(${d(0)}, ${g(1)})`, lines, indent);
+      case 'HTTP_stopServer':
+        lines.push(`${indent}HTTP_stopServer(${g(0)});`);
+        return 'NULL';
+      case 'HTTP_serverPort':
+        return this.emitTempExpr(`_tl_box_double(HTTP_serverPort(${g(0)}))`, lines, indent);
+
+      // Async / Thread / Channel / Sync
+      case 'Async_spawn':
+        return this.emitTempExpr(`Async_spawn(${g(0)})`, lines, indent);
+      case 'Async_resolve':
+        return this.emitTempExpr(`Async_resolve(${g(0)})`, lines, indent);
+      case 'Async_await':
+        return this.emitTempExpr(`Async_await(${g(0)})`, lines, indent);
+      case 'Async_blockOn':
+        return this.emitTempExpr(`Async_blockOn(${g(0)})`, lines, indent);
+      case 'Async_all':
+        return this.emitTempExpr(`Async_all(${g(0)})`, lines, indent);
+      case 'Async_race':
+        return this.emitTempExpr(`Async_race(${g(0)})`, lines, indent);
+      case 'Async_sleep':
+        return this.emitTempExpr(`Async_sleep(${d(0)})`, lines, indent);
+      case 'Async_yieldNow':
+        return this.emitTempExpr('Async_yieldNow()', lines, indent);
+      case 'Thread_spawn':
+        return this.emitTempExpr(`Thread_spawn(${g(0)})`, lines, indent);
+      case 'Thread_join':
+        return this.emitTempExpr(`Thread_join(${g(0)})`, lines, indent);
+      case 'Thread_cpuCount':
+        return this.emitTempExpr('_tl_box_double(Thread_cpuCount())', lines, indent);
+      case 'Thread_currentId':
+        return this.emitTempExpr('_tl_box_double(Thread_currentId())', lines, indent);
+      case 'Thread_yieldNow':
+        lines.push(`${indent}Thread_yieldNow();`);
+        return 'NULL';
+      case 'Channel_unbounded':
+        return this.emitTempExpr('Channel_unbounded()', lines, indent);
+      case 'Channel_bounded':
+        return this.emitTempExpr(`Channel_bounded(${d(0)})`, lines, indent);
+      case 'Channel_send':
+        return this.emitTempExpr(`_tl_box_bool(Channel_send(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Channel_recv':
+        return this.emitTempExpr(`Channel_recv(${g(0)})`, lines, indent);
+      case 'Channel_tryRecv':
+        return this.emitTempExpr(`Channel_tryRecv(${g(0)})`, lines, indent);
+      case 'Channel_close':
+        lines.push(`${indent}Channel_close(${g(0)});`);
+        return 'NULL';
+      case 'Channel_isClosed':
+        return this.emitTempExpr(`_tl_box_bool(Channel_isClosed(${g(0)}))`, lines, indent);
+      case 'Channel_len':
+        return this.emitTempExpr(`_tl_box_double(Channel_len(${g(0)}))`, lines, indent);
+      case 'Sync_newMutex':
+        return this.emitTempExpr(`Sync_newMutex(${g(0)})`, lines, indent);
+      case 'Sync_withLock':
+        return this.emitTempExpr(`Sync_withLock(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Sync_get':
+        return this.emitTempExpr(`Sync_get(${g(0)})`, lines, indent);
+      case 'Sync_set':
+        lines.push(`${indent}Sync_set(${g(0)}, ${g(1)});`);
+        return 'NULL';
+      case 'Sync_update':
+        return this.emitTempExpr(`Sync_update(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Sync_newAtomic':
+        return this.emitTempExpr(`Sync_newAtomic(${d(0)})`, lines, indent);
+      case 'Sync_load':
+        return this.emitTempExpr(`_tl_box_double(Sync_load(${g(0)}))`, lines, indent);
+      case 'Sync_store':
+        lines.push(`${indent}Sync_store(${g(0)}, ${d(1)});`);
+        return 'NULL';
+      case 'Sync_add':
+        return this.emitTempExpr(`_tl_box_double(Sync_add(${g(0)}, ${d(1)}))`, lines, indent);
+      case 'Sync_compareAndSwap':
+        return this.emitTempExpr(`_tl_box_bool(Sync_compareAndSwap(${g(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
 
       default:
         return 'NULL';

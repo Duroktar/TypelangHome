@@ -179,8 +179,8 @@ export const OutputPanel: React.FC<OutputPanelProps> = ({
   const handleRunSandbox = () => {
     setIsRunningSandbox(true);
     const targetCode = codegenSubTab === 'node' ? nodeCode : jsCode;
-    setTimeout(() => {
-      const res = JSSandbox.execute(targetCode);
+    setTimeout(async () => {
+      const res = await JSSandbox.executeAsync(targetCode);
       setSandboxResult(res);
       setIsRunningSandbox(false);
     }, 40);

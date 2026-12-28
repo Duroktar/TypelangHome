@@ -63,12 +63,12 @@ export const LiveAppPreview: React.FC<LiveAppPreviewProps> = ({
     mountContainerRef.current.innerHTML = '<div id="app-root" class="w-full"></div>';
 
     const rootTarget = mountContainerRef.current.querySelector('#app-root') as HTMLElement;
-    const res = JSSandbox.execute(jsCode, rootTarget || mountContainerRef.current);
-    setSandboxResult(res);
-
-    if (mountContainerRef.current) {
-      setInspectHtml(mountContainerRef.current.innerHTML);
-    }
+    void JSSandbox.executeAsync(jsCode, rootTarget || mountContainerRef.current).then(res => {
+      setSandboxResult(res);
+      if (mountContainerRef.current) {
+        setInspectHtml(mountContainerRef.current.innerHTML);
+      }
+    });
   };
 
   const downloadStandaloneHtml = () => {

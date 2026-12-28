@@ -301,5 +301,48 @@ export class JSSandbox {
       error
     };
   }
+
+  public static async executeAsync(
+    jsCode: string,
+    mountTargetElement?: HTMLElement | null,
+    options?: { runtime?: any }
+  ): Promise<JSRuntimeResult> {
+    const g = typeof globalThis !== 'undefined' ? (globalThis as any) : null;
+    const prevRt = g ? g.__TYPELANG_RUNTIME__ : undefined;
+    if (g && options?.runtime !== undefined) {
+      g.__TYPELANG_RUNTIME__ = options.runtime;
+    }
+    const startTime = performance.now();
+    let syncRes: JSRuntimeResult;
+    try {
+      syncRes = JSSandbox.execute(jsCode, mountTargetElement);
+      if (syncRes.result && typeof syncRes.result.then === 'function') {
+        try {
+          const resolved = await syncRes.result;
+          return {
+            ...syncRes,
+            result: resolved,
+            executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100,
+          };
+        } catch (err: any) {
+          const msg = err?.message || String(err);
+          const stack = err?.stack ? `\nStack: ${err.stack}` : '';
+          syncRes.stdout.push(`Runtime Exception: ${msg}${stack}\n`);
+          return {
+            ...syncRes,
+            result: null,
+            error: msg,
+            executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100,
+          };
+        }
+      }
+      return syncRes;
+    } finally {
+      if (g && options?.runtime !== undefined) {
+        if (prevRt === undefined) delete g.__TYPELANG_RUNTIME__;
+        else g.__TYPELANG_RUNTIME__ = prevRt;
+      }
+    }
+  }
 }
 

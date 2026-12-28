@@ -44,6 +44,8 @@ export class JSCodeGenerator {
   private localScopeVars: Set<string>[] = [];
   private includePrelude = true;
   private moduleExportKeys = new Map<string, string[]>();
+  private asyncUserFns = new Set<string>();
+  private importedAwaitAliases = new Set<string>();
 
   private freshVar(prefix = '_t'): string {
     return `${prefix}$${++this.tempVarCounter}`;
@@ -74,11 +76,200 @@ export class JSCodeGenerator {
     }
   }
 
+  private static readonly AWAIT_STDLIB_METHODS = new Set([
+    'Async.await',
+    'Async.blockOn',
+    'Thread.join',
+    'Channel.send',
+    'Channel.recv',
+    'HTTP.serve',
+    'HTTP.serveAsync',
+    'HTTP.stopServer',
+  ]);
+
+  private collectImportedAwaitAliases(program: Program): void {
+    this.importedAwaitAliases.clear();
+    const walkStmts = (stmts: Statement[]) => {
+      for (const s of stmts) {
+        if (s.kind === 's_import' && s.modulePath.length === 1 && s.specifiers) {
+          const mod = s.modulePath[0];
+          for (const sp of s.specifiers) {
+            if (sp.isAll) {
+              for (const full of JSCodeGenerator.AWAIT_STDLIB_METHODS) {
+                if (full.startsWith(`${mod}.`)) {
+                  this.importedAwaitAliases.add(full.slice(mod.length + 1));
+                }
+              }
+            } else if (JSCodeGenerator.AWAIT_STDLIB_METHODS.has(`${mod}.${sp.name}`)) {
+              this.importedAwaitAliases.add(sp.alias || sp.name);
+            }
+          }
+        } else if (s.kind === 's_module') {
+          walkStmts(s.body);
+        }
+      }
+    };
+    walkStmts(program.statements);
+  }
+
+  private isDirectAwaitCallExpr(expr: Expr): boolean {
+    if (expr.kind === 'e_method_call') {
+      if (expr.object.kind === 'e_var' && (!expr.object.modulePath || expr.object.modulePath.length === 0)) {
+        const key = `${expr.object.name}.${expr.method}`;
+        if (JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+      }
+      if (this.asyncUserFns.has(expr.method)) return true;
+      return false;
+    }
+    if (expr.kind === 'e_call') {
+      const c = expr.callee;
+      if (c.kind === 'e_var') {
+        if (c.modulePath && c.modulePath.length > 0) {
+          const key = `${c.modulePath[c.modulePath.length - 1]}.${c.name}`;
+          if (JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+        } else {
+          if (this.importedAwaitAliases.has(c.name) || this.asyncUserFns.has(c.name)) return true;
+        }
+      } else if (c.kind === 'e_field_access' && c.object.kind === 'e_var') {
+        const key = `${c.object.name}.${c.field}`;
+        if (JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+      }
+    }
+    return false;
+  }
+
+  private nodeContainsAwait(node: Statement | Expr | null | undefined, crossFn = false): boolean {
+    if (!node) return false;
+    const visitExpr = (e: Expr | null | undefined): boolean => {
+      if (!e) return false;
+      switch (e.kind) {
+        case 'e_literal':
+        case 'e_var':
+        case 'e_hole':
+        case 'e_break':
+        case 'e_continue':
+          return false;
+        case 'e_unary':
+          return visitExpr(e.expr);
+        case 'e_binary':
+          return visitExpr(e.left) || visitExpr(e.right);
+        case 'e_assign':
+          return visitExpr(e.target) || visitExpr(e.value);
+        case 'e_return':
+          return visitExpr(e.value);
+        case 'e_call': {
+          if (this.isDirectAwaitCallExpr(e)) return true;
+          if (e.callee.kind === 'e_lambda' && e.callee.body && this.nodeContainsAwait(e.callee.body, false)) return true;
+          return visitExpr(e.callee) || e.args.some(a => visitExpr(a));
+        }
+        case 'e_method_call': {
+          if (this.isDirectAwaitCallExpr(e)) return true;
+          return visitExpr(e.object) || e.args.some(a => visitExpr(a));
+        }
+        case 'e_field_access':
+          return visitExpr(e.object);
+        case 'e_index':
+          return visitExpr(e.target) || visitExpr(e.index);
+        case 'e_record':
+          return e.fields.some(f => visitExpr(f.value));
+        case 'e_record_update':
+          return visitExpr(e.base) || e.updates.some(u => visitExpr(u.value));
+        case 'e_tuple':
+          return e.elements.some(el => visitExpr(el));
+        case 'e_lambda':
+          return crossFn ? visitExpr(e.body) : false;
+        case 'e_if':
+          return visitExpr(e.cond) || visitExpr(e.thenExpr) || visitExpr(e.elseExpr);
+        case 'e_block':
+          return e.statements.some(s => visitStmt(s)) || visitExpr(e.result);
+        case 'e_match':
+          return visitExpr(e.scrutinee) || e.arms.some(arm => visitExpr(arm.guard) || visitExpr(arm.body));
+        case 'e_switch':
+          return (
+            visitExpr(e.discriminant) ||
+            e.cases.some(c => (c.values || []).some(v => visitExpr(v)) || visitExpr(c.value) || visitExpr(c.body)) ||
+            visitExpr(e.defaultCase)
+          );
+        case 'e_range':
+          return visitExpr(e.start) || visitExpr(e.end);
+        case 'e_list_comp':
+          return visitExpr(e.iterable) || visitExpr(e.condition) || visitExpr(e.element);
+        case 'e_for':
+          return (
+            (e.init ? (e.init.kind.startsWith('e_') ? visitExpr(e.init as Expr) : visitStmt(e.init as Statement)) : false) ||
+            visitExpr(e.cond) ||
+            visitExpr(e.update) ||
+            visitExpr(e.body)
+          );
+        case 'e_while':
+          return visitExpr(e.cond) || visitExpr(e.body);
+        case 'e_do':
+          return visitExpr(desugarDo(e));
+        case 'e_where':
+          return e.bindings.some(s => visitStmt(s)) || visitExpr(e.expr);
+        default:
+          return false;
+      }
+    };
+    const visitStmt = (s: Statement): boolean => {
+      switch (s.kind) {
+        case 's_let':
+          return visitExpr(s.init);
+        case 's_function':
+          if (!crossFn) return false;
+          return (s.whereBindings || []).some(w => visitStmt(w)) || visitExpr(s.body);
+        case 's_expr':
+          return visitExpr(s.expr);
+        case 's_module':
+          return s.body.some(inner => visitStmt(inner));
+        default:
+          return false;
+      }
+    };
+    if (node.kind.startsWith('s_')) return visitStmt(node as Statement);
+    return visitExpr(node as Expr);
+  }
+
+  private analyzeAsyncFunctions(program: Program): void {
+    this.asyncUserFns.clear();
+    this.collectImportedAwaitAliases(program);
+
+    const fnDefs: Array<{ name: string; body: Expr; whereBindings?: Statement[] }> = [];
+    const collectDefs = (stmts: Statement[]) => {
+      for (const s of stmts) {
+        if (s.kind === 's_function') {
+          fnDefs.push({ name: s.name, body: s.body, whereBindings: s.whereBindings });
+        } else if (s.kind === 's_let' && s.init.kind === 'e_lambda') {
+          fnDefs.push({ name: s.name, body: s.init.body });
+        } else if (s.kind === 's_module') {
+          collectDefs(s.body);
+        }
+      }
+    };
+    collectDefs(program.statements);
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const fn of fnDefs) {
+        if (this.asyncUserFns.has(fn.name)) continue;
+        const hasAwait =
+          (fn.whereBindings || []).some(w => this.nodeContainsAwait(w, false)) ||
+          this.nodeContainsAwait(fn.body, false);
+        if (hasAwait) {
+          this.asyncUserFns.add(fn.name);
+          changed = true;
+        }
+      }
+    }
+  }
+
   public generate(program: Program, options: JSCodeGenOptions = { target: 'browser', includePrelude: true }): string {
     this.tempVarCounter = 0;
     this.indentLevel = 0;
     this.localScopeVars = [];
     this.moduleExportKeys.clear();
+    this.analyzeAsyncFunctions(program);
     this.includePrelude = options.includePrelude !== false;
     const lines: string[] = [];
 
@@ -87,14 +278,35 @@ export class JSCodeGenerator {
       lines.push('');
     }
 
+    const topLevelNeedsAsync = program.statements.some(stmt =>
+      stmt.kind === 's_function' ? false : this.nodeContainsAwait(stmt, false)
+    );
+
     this.pushScope();
+    const stmtLines: string[] = [];
     for (const stmt of program.statements) {
+      if (topLevelNeedsAsync && stmt.kind !== 's_function') this.indentLevel++;
       const stmtStr = this.generateStatement(stmt);
+      if (topLevelNeedsAsync && stmt.kind !== 's_function') this.indentLevel--;
       if (stmtStr.trim()) {
-        lines.push(stmtStr);
+        stmtLines.push(stmtStr);
       }
     }
     this.popScope();
+
+    if (topLevelNeedsAsync) {
+      const fnDecls: string[] = [];
+      const asyncBody: string[] = [];
+      // Emit s_function declarations cleanly at module scope or inline in the async IIFE;
+      // keeping all statements inside `return (async () => { ... })();` preserves lexical order & top-level awaits.
+      void fnDecls;
+      void asyncBody;
+      lines.push('return (async () => {');
+      lines.push(...stmtLines.map(l => (l.startsWith('  ') ? l : `  ${l}`)));
+      lines.push('})();');
+    } else {
+      lines.push(...stmtLines);
+    }
 
     return lines.join('\n');
   }
@@ -457,6 +669,54 @@ export class JSCodeGenerator {
       '};',
       'const Net$connect = $Net.connect, Net$listen = $Net.listen, Net$accept = $Net.accept, Net$send = $Net.send, Net$recv = $Net.recv, Net$recvAll = $Net.recvAll;',
       'const Net$close = $Net.close, Net$localPort = $Net.localPort, Net$setTimeout = $Net.setTimeout, Net$resolve = $Net.resolve, Net$lastError = $Net.lastError, Net$parseUrl = $Net.parseUrl;',
+      'const $getCustomRt = () => (typeof globalThis !== "undefined" && globalThis.__TYPELANG_RUNTIME__) ? globalThis.__TYPELANG_RUNTIME__ : null;',
+      'const $unwrapFuture = (f) => { if (f && typeof f === "object" && "_promise" in f) return f._promise; if (f && typeof f === "object" && f.$tag === "Future") { if (!f._settled && typeof f._thunk === "function") { try { f._value = f._thunk(); f._settled = true; } catch (e) { f._settled = true; return Promise.reject(e); } } if ("_value" in f) return Promise.resolve(f._value); if ("value" in f) return Promise.resolve(f.value); } return Promise.resolve(f); };',
+      'const $tlFuture = (p) => (p && typeof p === "object" && p.$tag === "Future" && "_promise" in p) ? p : ({ $tag: "Future", _promise: $unwrapFuture(p) });',
+      'const $httpVirtualServers = new Map();',
+      'let $httpNextSrvId = 1, $httpNextVirtualPort = 18080;',
+      'const $isLoopbackHost = (h) => { const s = String(h || "").toLowerCase(); return s === "127.0.0.1" || s === "localhost" || s === "::1" || s === "[::1]" || s === "0.0.0.0"; };',
+      'const $asyncFetchRaw = async (method, url, headers, body) => {',
+      '  const crt = $getCustomRt();',
+      '  if (crt && crt.http && typeof crt.http.fetchWith === "function") {',
+      '    return await $unwrapFuture(crt.http.fetchWith(method, url, headers, body));',
+      '  }',
+      '  const parsed = $netBridge.parseUrl(url);',
+      '  if ($isLoopbackHost(parsed.host)) {',
+      '    const vSrv = $httpVirtualServers.get(parsed.port);',
+      '    if (vSrv && vSrv.running) {',
+      '      const hdrMap = new Map();',
+      '      const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
+      '      for (const [k, v] of pairs) hdrMap.set(String(k).toLowerCase(), String(v));',
+      '      const reqObj = { method: String(method || "GET").toUpperCase(), path: parsed.path || "/", query: parsed.query || "", version: "HTTP/1.1", headers: hdrMap, body: String(body ?? ""), error: "" };',
+      '      try {',
+      '        const resp = await vSrv.handler(reqObj);',
+      '        const st = Number(resp && resp.status ? resp.status : 200) || 200;',
+      '        const rh = new Map([["content-type", String((resp && resp.contentType) || "text/plain; charset=utf-8")], ["server", "TypeLang-Virtual-HTTP/1.1"]]);',
+      '        return { status: st, ok: st >= 200 && st < 300, body: String((resp && resp.body) ?? ""), headers: rh, error: "" };',
+      '      } catch (err) {',
+      '        return { status: 500, ok: false, body: String((err && err.message) || err), headers: new Map([["content-type", "text/plain; charset=utf-8"]]), error: "" };',
+      '      }',
+      '    }',
+      '  }',
+      '  const hdrObj = {};',
+      '  const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
+      '  for (const [k, v] of pairs) hdrObj[String(k)] = String(v);',
+      '  if (typeof fetch === "function") {',
+      '    try {',
+      '      const m = String(method || "GET").toUpperCase();',
+      '      const opts = { method: m, headers: hdrObj };',
+      '      if (m !== "GET" && m !== "HEAD" && body !== undefined && body !== null && String(body).length > 0) opts.body = String(body);',
+      '      const res = await fetch(String(url), opts);',
+      '      const text = await res.text();',
+      '      const outHdrs = new Map();',
+      '      if (res.headers && typeof res.headers.forEach === "function") res.headers.forEach((v, k) => outHdrs.set(String(k).toLowerCase(), String(v)));',
+      '      return { status: res.status, ok: res.ok, body: text, headers: outHdrs, error: "" };',
+      '    } catch (e) {',
+      '      return { status: 0, ok: false, body: "", headers: new Map(), error: (e && e.message) || String(e) };',
+      '    }',
+      '  }',
+      '  return $netBridge.httpRequest(method, url, headers, body);',
+      '};',
       'const $HTTP = {',
       '  get: (url) => $netBridge.httpRequest("GET", url, [], ""),',
       '  post: (url, body) => $netBridge.httpRequest("POST", url, [], body),',
@@ -464,9 +724,156 @@ export class JSCodeGenerator {
       '  readRequest: (sock) => $netBridge.httpReadRequest(sock),',
       '  writeResponse: (sock, status, body, contentType) => $netBridge.httpWriteResponse(sock, status, body, contentType),',
       '  urlEncode: (s) => $netBridge.urlEncode(s),',
-      '  urlDecode: (s) => $netBridge.urlDecode(s)',
+      '  urlDecode: (s) => $netBridge.urlDecode(s),',
+      '  response: (status, body, contentType) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: String(contentType ?? "") || "text/plain; charset=utf-8" }),',
+      '  text: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "text/plain; charset=utf-8" }),',
+      '  json: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "application/json; charset=utf-8" }),',
+      '  fetch: (url) => {',
+      '    const crt = $getCustomRt();',
+      '    if (crt && crt.http && typeof crt.http.fetch === "function") return $tlFuture(crt.http.fetch(String(url ?? "")));',
+      '    return $tlFuture($asyncFetchRaw("GET", String(url ?? ""), [], ""));',
+      '  },',
+      '  fetchWith: (method, url, headers, body) => $tlFuture($asyncFetchRaw(String(method ?? "GET"), String(url ?? ""), headers, String(body ?? ""))),',
+      '  serveAsync: async (port, handler) => {',
+      '    const crt = $getCustomRt();',
+      '    if (crt && crt.http && typeof crt.http.serveAsync === "function") return await crt.http.serveAsync(port, handler);',
+      '    const reqPort = Math.trunc(Number(port) || 0);',
+      '    const id = $httpNextSrvId++;',
+      '    const nodeHttp = (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") ? process.getBuiltinModule("http") : null;',
+      '    if (nodeHttp && typeof nodeHttp.createServer === "function") {',
+      '      return await new Promise((resolve) => {',
+      '        const srv = nodeHttp.createServer((req, res) => {',
+      '          const chunks = [];',
+      '          req.on("data", (c) => chunks.push(c));',
+      '          req.on("end", async () => {',
+      '            try {',
+      '              const rawUrl = String(req.url || "/");',
+      '              const qi = rawUrl.indexOf("?");',
+      '              const path = qi >= 0 ? rawUrl.slice(0, qi) : rawUrl;',
+      '              const query = qi >= 0 ? rawUrl.slice(qi + 1) : "";',
+      '              const hdrs = new Map();',
+      '              for (const [k, v] of Object.entries(req.headers || {})) hdrs.set(k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? ""));',
+      '              const tlReq = { method: String(req.method || "GET"), path: path || "/", query, version: "HTTP/" + (req.httpVersion || "1.1"), headers: hdrs, body: Buffer.concat(chunks).toString("utf8"), error: "" };',
+      '              const r = await handler(tlReq);',
+      '              const st = Math.trunc(Number(r && r.status ? r.status : 200) || 200);',
+      '              const ct = String((r && r.contentType) || "text/plain; charset=utf-8");',
+      '              const bodyStr = String((r && r.body) ?? "");',
+      '              res.writeHead(st, { "Content-Type": ct, "Connection": "close" });',
+      '              res.end(bodyStr);',
+      '            } catch (err) {',
+      '              res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });',
+      '              res.end(String((err && err.message) || err));',
+      '            }',
+      '          });',
+      '        });',
+      '        srv.listen(reqPort, "127.0.0.1", () => {',
+      '          const addr = srv.address();',
+      '          const boundPort = addr && typeof addr === "object" ? addr.port : reqPort;',
+      '          $httpVirtualServers.set(id, { id, port: boundPort, running: true, _nodeServer: srv });',
+      '          resolve({ id, port: boundPort });',
+      '        });',
+      '      });',
+      '    }',
+      '    let boundPort = reqPort;',
+      '    if (boundPort <= 0) { while ($httpVirtualServers.has($httpNextVirtualPort)) $httpNextVirtualPort++; boundPort = $httpNextVirtualPort++; }',
+      '    $httpVirtualServers.set(boundPort, { id, port: boundPort, running: true, handler });',
+      '    $httpVirtualServers.set(-id, { id, port: boundPort, running: true, handler });',
+      '    return { id, port: boundPort };',
+      '  },',
+      '  serve: async (port, handler) => {',
+      '    const h = await $HTTP.serveAsync(port, handler);',
+      '    const entry = $httpVirtualServers.get(h.id) || $httpVirtualServers.get(-h.id);',
+      '    if (entry && entry._nodeServer) {',
+      '      await new Promise((resolve) => entry._nodeServer.once("close", resolve));',
+      '    }',
+      '    return null;',
+      '  },',
+      '  stopServer: async (srv) => {',
+      '    const crt = $getCustomRt();',
+      '    if (crt && crt.http && typeof crt.http.stopServer === "function") { await crt.http.stopServer(srv); return null; }',
+      '    const id = typeof srv === "number" ? srv : Number(srv && srv.id ? srv.id : -1);',
+      '    const entry = $httpVirtualServers.get(id) || $httpVirtualServers.get(-id);',
+      '    if (entry) {',
+      '      entry.running = false;',
+      '      $httpVirtualServers.delete(id);',
+      '      $httpVirtualServers.delete(-id);',
+      '      $httpVirtualServers.delete(entry.port);',
+      '      if (entry._nodeServer) {',
+      '        if (typeof entry._nodeServer.closeAllConnections === "function") entry._nodeServer.closeAllConnections();',
+      '        await new Promise((resolve) => entry._nodeServer.close(() => resolve()));',
+      '      }',
+      '    }',
+      '    return null;',
+      '  },',
+      '  serverPort: (srv) => {',
+      '    const crt = $getCustomRt();',
+      '    if (crt && crt.http && typeof crt.http.serverPort === "function") return crt.http.serverPort(srv);',
+      '    return (srv && typeof srv.port === "number") ? srv.port : -1;',
+      '  }',
       '};',
       'const HTTP$get = $HTTP.get, HTTP$post = $HTTP.post, HTTP$request = $HTTP.request, HTTP$readRequest = $HTTP.readRequest, HTTP$writeResponse = $HTTP.writeResponse, HTTP$urlEncode = $HTTP.urlEncode, HTTP$urlDecode = $HTTP.urlDecode;',
+      'const HTTP$response = $HTTP.response, HTTP$text = $HTTP.text, HTTP$json = $HTTP.json, HTTP$fetch = $HTTP.fetch, HTTP$fetchWith = $HTTP.fetchWith, HTTP$serve = $HTTP.serve, HTTP$serveAsync = $HTTP.serveAsync, HTTP$stopServer = $HTTP.stopServer, HTTP$serverPort = $HTTP.serverPort;',
+      '',
+      '// Standard Library: Async, Thread, Channel, Sync Modules',
+      'const $Async = {',
+      '  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.spawn(fn)); return $tlFuture(Promise.resolve().then(() => fn())); },',
+      '  resolve: (v) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.resolve(v)); return $tlFuture(Promise.resolve(v)); },',
+      '  await: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.await === "function") return await crt.async.await(f); return await $unwrapFuture(f); },',
+      '  blockOn: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.blockOn === "function") return await crt.async.blockOn(f); return await $unwrapFuture(f); },',
+      '  all: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.all === "function") return $tlFuture(crt.async.all(arr)); return $tlFuture(Promise.all((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
+      '  race: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.race === "function") return $tlFuture(crt.async.race(arr)); return $tlFuture(Promise.race((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
+      '  sleep: (ms) => $tlFuture(new Promise((r) => setTimeout(() => r(null), Math.max(0, Number(ms) || 0)))),',
+      '  yieldNow: () => $tlFuture(Promise.resolve(null))',
+      '};',
+      'const Async$spawn = $Async.spawn, Async$resolve = $Async.resolve, Async$await = $Async.await, Async$blockOn = $Async.blockOn, Async$all = $Async.all, Async$race = $Async.race, Async$sleep = $Async.sleep, Async$yieldNow = $Async.yieldNow;',
+      'const $Thread = {',
+      '  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.thread) return crt.thread.spawn(fn); return { $tag: "ThreadHandle", _promise: Promise.resolve().then(async () => { try { return $Ok(await fn()); } catch (e) { return $Err((e && e.message) || String(e)); } }) }; },',
+      '  join: async (h) => { const crt = $getCustomRt(); if (crt && crt.thread) return await crt.thread.join(h); if (!h || !h._promise) return $Err("Invalid thread handle"); return await h._promise; },',
+      '  cpuCount: () => { const crt = $getCustomRt(); if (crt && crt.thread && typeof crt.thread.cpuCount === "function") return crt.thread.cpuCount(); try { const os = $node_req("os"); if (os && typeof os.cpus === "function") return Math.max(1, os.cpus().length); } catch {} return (typeof navigator !== "undefined" && navigator.hardwareConcurrency) ? Math.max(1, navigator.hardwareConcurrency) : 1; },',
+      '  currentId: () => { try { const wt = $node_req("worker_threads"); if (wt && typeof wt.threadId === "number") return wt.threadId; } catch {} return 0; },',
+      '  yieldNow: () => null',
+      '};',
+      'const Thread$spawn = $Thread.spawn, Thread$join = $Thread.join, Thread$cpuCount = $Thread.cpuCount, Thread$currentId = $Thread.currentId, Thread$yieldNow = $Thread.yieldNow;',
+      'const $Channel = {',
+      '  unbounded: () => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.unbounded(); return { $tag: "Channel", cap: 0, closed: false, q: [], rxW: [], txW: [] }; },',
+      '  bounded: (cap) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.bounded(cap); return { $tag: "Channel", cap: Math.max(1, Math.trunc(Number(cap) || 1)), closed: false, q: [], rxW: [], txW: [] }; },',
+      '  send: (ch, val) => {',
+      '    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.send(ch, val);',
+      '    if (!ch || ch.closed) return false;',
+      '    if (ch.rxW.length > 0) { const r = ch.rxW.shift(); r($Some(val)); return true; }',
+      '    if (ch.cap > 0 && ch.q.length >= ch.cap) return new Promise((resolve) => ch.txW.push({ val, resolve }));',
+      '    ch.q.push(val); return true;',
+      '  },',
+      '  recv: (ch) => {',
+      '    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.recv(ch);',
+      '    if (!ch) return $None;',
+      '    if (ch.q.length > 0) { const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v); }',
+      '    if (ch.closed) return $None;',
+      '    return new Promise((resolve) => ch.rxW.push(resolve));',
+      '  },',
+      '  tryRecv: (ch) => {',
+      '    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.tryRecv(ch);',
+      '    if (!ch || ch.q.length === 0) return $None;',
+      '    const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v);',
+      '  },',
+      '  close: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) { crt.channel.close(ch); return null; } if (!ch) return null; ch.closed = true; while (ch.rxW.length > 0) ch.rxW.shift()($None); while (ch.txW.length > 0) ch.txW.shift().resolve(false); return null; },',
+      '  isClosed: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.isClosed(ch); return Boolean(!ch || ch.closed); },',
+      '  len: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.len(ch); return ch && Array.isArray(ch.q) ? ch.q.length : 0; }',
+      '};',
+      'const Channel$unbounded = $Channel.unbounded, Channel$bounded = $Channel.bounded, Channel$send = $Channel.send, Channel$recv = $Channel.recv, Channel$tryRecv = $Channel.tryRecv, Channel$close = $Channel.close, Channel$isClosed = $Channel.isClosed, Channel$len = $Channel.len;',
+      'const $Sync = {',
+      '  newMutex: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newMutex(init); return { $tag: "Mutex", value: init }; },',
+      '  withLock: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.withLock(m, fn); return typeof fn === "function" ? fn(m ? m.value : null) : null; },',
+      '  get: (m) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.get(m); return m ? m.value : null; },',
+      '  set: (m, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.set(m, v); return null; } if (m) m.value = v; return null; },',
+      '  update: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.update(m, fn); if (!m) return null; m.value = typeof fn === "function" ? fn(m.value) : m.value; return m.value; },',
+      '  newAtomic: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newAtomic(init); const v = Math.trunc(Number(init) || 0); const buf = typeof SharedArrayBuffer !== "undefined" ? new Int32Array(new SharedArrayBuffer(4)) : null; if (buf) Atomics.store(buf, 0, v); return { $tag: "Atomic", buf, value: v }; },',
+      '  load: (a) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.load(a); if (!a) return 0; return a.buf ? Atomics.load(a.buf, 0) : a.value; },',
+      '  store: (a, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.store(a, v); return null; } if (!a) return null; const n = Math.trunc(Number(v) || 0); if (a.buf) Atomics.store(a.buf, 0, n); a.value = n; return null; },',
+      '  add: (a, d) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.add(a, d); if (!a) return 0; const n = Math.trunc(Number(d) || 0); if (a.buf) return Atomics.add(a.buf, 0, n) + n; const next = a.value + (Number(d) || 0); a.value = next; return next; },',
+      '  compareAndSwap: (a, expected, desired) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.compareAndSwap(a, expected, desired); if (!a) return false; const exp = Math.trunc(Number(expected) || 0), des = Math.trunc(Number(desired) || 0); if (a.buf) return Atomics.compareExchange(a.buf, 0, exp, des) === exp; if (a.value === exp) { a.value = des; return true; } return false; }',
+      '};',
+      'const Sync$newMutex = $Sync.newMutex, Sync$withLock = $Sync.withLock, Sync$get = $Sync.get, Sync$set = $Sync.set, Sync$update = $Sync.update, Sync$newAtomic = $Sync.newAtomic, Sync$load = $Sync.load, Sync$store = $Sync.store, Sync$add = $Sync.add, Sync$compareAndSwap = $Sync.compareAndSwap;',
       '',
       '// Standard Library: State Module',
       'const $wrapState = (fn) => ({ $tag: "State", run: typeof fn === "function" ? fn : (s) => [null, s] });',
@@ -1098,13 +1505,18 @@ export class JSCodeGenerator {
         this.addLocalVar(stmt.name);
         const paramNames = stmt.params.map(p => sanitizeIdent(p.name));
         this.pushScope(stmt.params.map(p => p.name));
+        const isAsyncFn =
+          this.asyncUserFns.has(stmt.name) ||
+          (stmt.whereBindings || []).some(w => this.nodeContainsAwait(w, false)) ||
+          this.nodeContainsAwait(stmt.body, false);
         let whereStr = '';
         if (stmt.whereBindings && stmt.whereBindings.length > 0) {
           whereStr = stmt.whereBindings.map(s => this.generateStatement(s)).join('\n') + '\n';
         }
         const bodyStr = this.generateFunctionBody(stmt.body);
         this.popScope();
-        return `${this.indent()}function ${safeName}(${paramNames.join(', ')}) {\n${whereStr}${this.indent()}  try {\n${bodyStr}\n${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }\n${this.indent()}}`;
+        const fnKw = isAsyncFn ? 'async function' : 'function';
+        return `${this.indent()}${fnKw} ${safeName}(${paramNames.join(', ')}) {\n${whereStr}${this.indent()}  try {\n${bodyStr}\n${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }\n${this.indent()}}`;
       }
 
       case 's_gadt': {
@@ -1418,7 +1830,8 @@ export class JSCodeGenerator {
       case 'e_call': {
         const callee = this.generateExpr(expr.callee);
         const args = expr.args.map(a => this.generateExpr(a)).join(', ');
-        return `${callee}(${args})`;
+        const callExpr = `${callee}(${args})`;
+        return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
       }
 
       case 'e_method_call': {
@@ -1439,14 +1852,17 @@ export class JSCodeGenerator {
           'save', 'restore', 'translate', 'rotate', 'scale', 'preventDefault', 'stopPropagation'
         ];
         const isStdReceiver = expr.object.kind === 'e_var' && ALL_STDLIB_MODULE_SET.has(expr.object.name) && !this.isLocalVar(expr.object.name);
+        let callExpr: string;
         if (nativeMethods.includes(expr.method) || expr.isModuleMethod || isStdReceiver || !this.includePrelude) {
           const propName = isStdReceiver ? expr.method : sanitizeIdent(expr.method);
-          return `${obj}.${propName}(${args.join(', ')})`;
+          callExpr = `${obj}.${propName}(${args.join(', ')})`;
+        } else {
+          const safeMethod = JSON.stringify(sanitizeIdent(expr.method));
+          callExpr = args.length > 0
+            ? `$callMethod(${obj}, ${safeMethod}, ${args.join(', ')})`
+            : `$callMethod(${obj}, ${safeMethod})`;
         }
-        const safeMethod = JSON.stringify(sanitizeIdent(expr.method));
-        return args.length > 0
-          ? `$callMethod(${obj}, ${safeMethod}, ${args.join(', ')})`
-          : `$callMethod(${obj}, ${safeMethod})`;
+        return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
       }
 
       case 'e_field_access': {
@@ -1492,12 +1908,14 @@ export class JSCodeGenerator {
       case 'e_lambda': {
         const paramNames = expr.params.map(p => sanitizeIdent(p.name));
         this.pushScope(expr.params.map(p => p.name));
+        const isAsyncLam = this.nodeContainsAwait(expr.body, false);
+        const asyncKw = isAsyncLam ? 'async ' : '';
         let res: string;
         if (expr.body.kind === 'e_block') {
           const body = this.generateFunctionBody(expr.body);
-          res = `((${paramNames.join(', ')}) => {\n${this.indent()}  try {\n${body}\n${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }\n${this.indent()}})`;
+          res = `(${asyncKw}(${paramNames.join(', ')}) => {\n${this.indent()}  try {\n${body}\n${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }\n${this.indent()}})`;
         } else {
-          res = `((${paramNames.join(', ')}) => ${this.generateExpr(expr.body)})`;
+          res = `(${asyncKw}(${paramNames.join(', ')}) => ${this.generateExpr(expr.body)})`;
         }
         this.popScope();
         return res;
@@ -1514,6 +1932,7 @@ export class JSCodeGenerator {
       }
 
       case 'e_block': {
+        const needsAwait = this.nodeContainsAwait(expr, false);
         this.indentLevel++;
         this.pushScope();
         const stmts = expr.statements.map(s => this.generateStatement(s));
@@ -1521,7 +1940,9 @@ export class JSCodeGenerator {
         this.popScope();
         this.indentLevel--;
         const content = [...stmts, res].filter(Boolean).join('\n');
-        return `(() => {\n${content}\n${this.indent()}})()`;
+        return needsAwait
+          ? `(await (async () => {\n${content}\n${this.indent()}})())`
+          : `(() => {\n${content}\n${this.indent()}})()`;
       }
 
       case 'e_match': {
@@ -1529,8 +1950,11 @@ export class JSCodeGenerator {
       }
       
       case 'e_switch': {
+        const needsAwait = this.nodeContainsAwait(expr, false);
         const discr = this.generateExpr(expr.discriminant);
-        let out = `(() => {\n  const $discr = ${discr};\n  let $matched = false, $fallthrough = false;\n`;
+        let out = needsAwait
+          ? `(await (async () => {\n  const $discr = ${discr};\n  let $matched = false, $fallthrough = false;\n`
+          : `(() => {\n  const $discr = ${discr};\n  let $matched = false, $fallthrough = false;\n`;
         for (const c of expr.cases) {
           const vals = c.values && c.values.length > 0 ? c.values : (c.value ? [c.value] : []);
           const conds = vals.map(v => `$discr === (${this.generateExpr(v)})`).join(' || ');
@@ -1539,7 +1963,7 @@ export class JSCodeGenerator {
         if (expr.defaultCase) {
           out += `  if ($fallthrough || !$matched) {\n    return ${this.generateExpr(expr.defaultCase)};\n  }\n`;
         }
-        out += `})()`;
+        out += needsAwait ? `})())` : `})()`;
         return out;
       }
 
@@ -1561,11 +1985,17 @@ export class JSCodeGenerator {
       }
 
       case 'e_for': {
-        return `(() => {\n${this.generateForStatement(expr)}\n})()`;
+        const needsAwait = this.nodeContainsAwait(expr, false);
+        return needsAwait
+          ? `(await (async () => {\n${this.generateForStatement(expr)}\n})())`
+          : `(() => {\n${this.generateForStatement(expr)}\n})()`;
       }
 
       case 'e_while': {
-        return `(() => {\n${this.generateWhileStatement(expr)}\n})()`;
+        const needsAwait = this.nodeContainsAwait(expr, false);
+        return needsAwait
+          ? `(await (async () => {\n${this.generateWhileStatement(expr)}\n})())`
+          : `(() => {\n${this.generateWhileStatement(expr)}\n})()`;
       }
 
       case 'e_break':
@@ -1581,13 +2011,16 @@ export class JSCodeGenerator {
         return this.generateExpr(desugared);
       }
       case 'e_where': {
+        const needsAwait = this.nodeContainsAwait(expr, false);
         this.pushScope();
         this.indentLevel++;
         const stmts = expr.bindings.map(s => this.generateStatement(s)).join('\n');
         const res = `${this.indent()}return ${this.generateExpr(expr.expr)};`;
         this.indentLevel--;
         this.popScope();
-        return `(() => {\n${stmts}\n${res}\n${this.indent()}})()`;
+        return needsAwait
+          ? `(await (async () => {\n${stmts}\n${res}\n${this.indent()}})())`
+          : `(() => {\n${stmts}\n${res}\n${this.indent()}})()`;
       }
       default:
         return 'null';
@@ -1647,6 +2080,9 @@ export class JSCodeGenerator {
   }
 
   private generateMatchExpr(scrutinee: Expr, arms: MatchArm[]): string {
+    const needsAwait =
+      this.nodeContainsAwait(scrutinee, false) ||
+      arms.some(a => this.nodeContainsAwait(a.guard, false) || this.nodeContainsAwait(a.body, false));
     const scrutineeStr = this.generateExpr(scrutinee);
     const valVar = this.freshVar('_m');
 
@@ -1687,12 +2123,13 @@ export class JSCodeGenerator {
 
     this.indentLevel--;
 
-    return (
-      `(((${valVar}) => {\n` +
+    const fnHdr = needsAwait ? `async (${valVar}) =>` : `(${valVar}) =>`;
+    const body =
+      `((${fnHdr} {\n` +
       armBlocks.join('\n') + '\n' +
       `${this.indent()}  throw new Error("Unhandled pattern match in TypeLang");\n` +
-      `${this.indent()}})(${scrutineeStr}))`
-    );
+      `${this.indent()}})(${scrutineeStr}))`;
+    return needsAwait ? `(await ${body})` : body;
   }
 
   private compilePatternMatch(

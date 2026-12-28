@@ -75,6 +75,10 @@ TL_IMPORT("_tl_host_net_last_error_len") extern int32_t _tl_host_net_last_error_
 TL_IMPORT("_tl_host_http_request_json") extern int32_t _tl_host_http_request_json(const char* method, int32_t mlen, const char* url, int32_t ulen, const char* headers_json, int32_t hlen, const char* body, int32_t blen);
 TL_IMPORT("_tl_host_http_read_request_json") extern int32_t _tl_host_http_read_request_json(int32_t sock);
 TL_IMPORT("_tl_host_http_write_response") extern int32_t _tl_host_http_write_response(int32_t sock, int32_t status, const char* body, int32_t blen, const char* ct, int32_t ctlen);
+TL_IMPORT("_tl_host_thread_cpu_count") extern int32_t _tl_host_thread_cpu_count(void);
+TL_IMPORT("_tl_host_http_serve_register") extern int32_t _tl_host_http_serve_register(int32_t server_id, int32_t requested_port);
+TL_IMPORT("_tl_host_http_serve_unregister") extern void _tl_host_http_serve_unregister(int32_t server_id);
+TL_IMPORT("_tl_host_http_stage_response") extern void _tl_host_http_stage_response(int32_t status, const char* body, int32_t blen, const char* ct, int32_t ctlen);
 
 #if defined(__wasm32__)
 #if defined(__clang__)
@@ -257,7 +261,12 @@ typedef enum {
   TL_OBJ_NUM_ARRAY = 8,
   TL_OBJ_ADT = 9,
   TL_OBJ_MAP = 10,
-  TL_OBJ_SET = 11
+  TL_OBJ_SET = 11,
+  TL_OBJ_FUTURE = 12,
+  TL_OBJ_THREAD = 13,
+  TL_OBJ_CHANNEL = 14,
+  TL_OBJ_MUTEX = 15,
+  TL_OBJ_ATOMIC = 16
 } TLObjKind;
 
 typedef struct {
@@ -1150,6 +1159,11 @@ char* _tl_any_to_string(void* p) {
   if (k == TL_OBJ_RECORD) return tl_strdup("[Object]");
   if (k == TL_OBJ_MAP) return tl_strdup("<Map>");
   if (k == TL_OBJ_SET) return tl_strdup("<Set>");
+  if (k == TL_OBJ_FUTURE) return tl_strdup("<Future>");
+  if (k == TL_OBJ_THREAD) return tl_strdup("<ThreadHandle>");
+  if (k == TL_OBJ_CHANNEL) return tl_strdup("<Channel>");
+  if (k == TL_OBJ_MUTEX) return tl_strdup("<Mutex>");
+  if (k == TL_OBJ_ATOMIC) return tl_strdup("<Atomic>");
   if (k == TL_OBJ_ADT) return tl_strdup("<ADT>");
   if (k == TL_OBJ_CLOSURE) return tl_strdup("<function>");
   return (char*)p;
@@ -3532,3 +3546,474 @@ bool HTTP_writeResponse(double sock, double status, const char* body, const char
     (int32_t)sock, (int32_t)status, b, (int32_t)strlen(b), ct, (int32_t)strlen(ct)
   ) != 0;
 }
+
+/* ============================================================================
+ * Pluggable Runtime VTable, Concurrency Modules & Loopback HTTP Serve/Fetch
+ * ============================================================================ */
+
+#define TL_RUNTIME_ABI_VERSION 1u
+
+typedef struct TLRuntimeVTable {
+  uint32_t version;
+  const char* name;
+  void* (*async_spawn)(void* fn);
+  void* (*async_resolve)(void* val);
+  void* (*async_await)(void* fut);
+  void* (*async_block_on)(void* fut);
+  void* (*async_all)(void* futures);
+  void* (*async_race)(void* futures);
+  void* (*async_sleep)(double ms);
+  void* (*async_yield_now)(void);
+  void* (*thread_spawn)(void* fn);
+  void* (*thread_join)(void* handle);
+  double (*thread_cpu_count)(void);
+  double (*thread_current_id)(void);
+  void (*thread_yield_now)(void);
+  void* (*channel_unbounded)(void);
+  void* (*channel_bounded)(double cap);
+  bool (*channel_send)(void* ch, void* val);
+  void* (*channel_recv)(void* ch);
+  void* (*channel_try_recv)(void* ch);
+  void (*channel_close)(void* ch);
+  bool (*channel_is_closed)(void* ch);
+  double (*channel_len)(void* ch);
+  void* (*sync_new_mutex)(void* initial);
+  void* (*sync_with_lock)(void* mutex, void* fn);
+  void* (*sync_mutex_get)(void* mutex);
+  void (*sync_mutex_set)(void* mutex, void* val);
+  void* (*sync_mutex_update)(void* mutex, void* fn);
+  void* (*sync_new_atomic)(double initial);
+  double (*sync_atomic_load)(void* atomic);
+  void (*sync_atomic_store)(void* atomic, double val);
+  double (*sync_atomic_add)(void* atomic, double delta);
+  bool (*sync_atomic_cas)(void* atomic, double expected, double desired);
+  void* (*http_fetch)(const char* method, const char* url, void* headers, const char* body);
+  void* (*http_serve_start)(double port, void* handler);
+  void (*http_serve)(double port, void* handler);
+  void (*http_stop_server)(void* server);
+  double (*http_server_port)(void* server);
+} TLRuntimeVTable;
+
+typedef struct {
+  bool done;
+  void* value;
+} TLWasmFuture;
+
+typedef struct {
+  void* result;
+} TLWasmThread;
+
+typedef struct TLWasmChanNode {
+  void* val;
+  struct TLWasmChanNode* next;
+} TLWasmChanNode;
+
+typedef struct {
+  size_t capacity;
+  bool closed;
+  size_t len;
+  TLWasmChanNode* head;
+  TLWasmChanNode* tail;
+} TLWasmChannel;
+
+typedef struct {
+  void* value;
+} TLWasmMutex;
+
+typedef struct {
+  double value;
+} TLWasmAtomic;
+
+#define TL_WASM_MAX_HTTP_SERVERS 32
+
+typedef struct {
+  bool active;
+  int32_t id;
+  int32_t port;
+  void* handler;
+} TLWasmHttpServer;
+
+static TLWasmHttpServer g_wasm_http_servers[TL_WASM_MAX_HTTP_SERVERS];
+static int32_t g_wasm_next_srv_id = 1;
+
+void* tl_runtime_promote_shared(void* val) {
+  return val;
+}
+
+static void* w_coop_async_resolve(void* val) {
+  TLWasmFuture* f = (TLWasmFuture*)malloc(sizeof(TLWasmFuture));
+  f->done = true;
+  f->value = val;
+  obj_register(f, TL_OBJ_FUTURE);
+  return f;
+}
+
+static void* w_coop_async_spawn(void* fn) {
+  void* res = fn ? _tl_call_closure_argv(fn, 0, NULL) : NULL;
+  return w_coop_async_resolve(res);
+}
+
+static void* w_coop_async_await(void* fut) {
+  if (!fut || obj_kind_of(fut) != TL_OBJ_FUTURE) return fut;
+  return ((TLWasmFuture*)fut)->value;
+}
+
+static void* w_coop_async_all(void* futures) {
+  size_t n = array_len_u(futures);
+  TLArray* out = array_alloc(n);
+  if (futures && obj_kind_of(futures) == TL_OBJ_ARRAY) {
+    TLArray* src = (TLArray*)futures;
+    for (size_t i = 0; i < n; i++) {
+      out->data[i] = w_coop_async_await(src->data[i]);
+    }
+  }
+  return w_coop_async_resolve(out);
+}
+
+static void* w_coop_async_race(void* futures) {
+  if (futures && obj_kind_of(futures) == TL_OBJ_ARRAY) {
+    TLArray* src = (TLArray*)futures;
+    if (src->len > 0) return w_coop_async_resolve(w_coop_async_await(src->data[0]));
+  }
+  return w_coop_async_resolve(NULL);
+}
+
+static void* w_coop_async_sleep(double ms) {
+  if (ms > 0.0) _tl_host_sleep(ms);
+  return w_coop_async_resolve(NULL);
+}
+
+static void* w_coop_async_yield_now(void) {
+  return w_coop_async_resolve(NULL);
+}
+
+static void* w_coop_thread_spawn(void* fn) {
+  TLWasmThread* t = (TLWasmThread*)malloc(sizeof(TLWasmThread));
+  void* res = fn ? _tl_call_closure_argv(fn, 0, NULL) : NULL;
+  t->result = Result_Ok(res);
+  obj_register(t, TL_OBJ_THREAD);
+  return t;
+}
+
+static void* w_coop_thread_join(void* handle) {
+  if (!handle || obj_kind_of(handle) != TL_OBJ_THREAD) {
+    return Result_Err(tl_strdup("Invalid ThreadHandle"));
+  }
+  return ((TLWasmThread*)handle)->result;
+}
+
+static double w_coop_thread_cpu_count(void) {
+  int32_t c = _tl_host_thread_cpu_count();
+  return c > 0 ? (double)c : 1.0;
+}
+
+static double w_coop_thread_current_id(void) { return 1.0; }
+static void w_coop_thread_yield_now(void) {}
+
+static void* w_coop_channel_new(size_t cap) {
+  TLWasmChannel* ch = (TLWasmChannel*)malloc(sizeof(TLWasmChannel));
+  ch->capacity = cap;
+  ch->closed = false;
+  ch->len = 0u;
+  ch->head = NULL;
+  ch->tail = NULL;
+  obj_register(ch, TL_OBJ_CHANNEL);
+  return ch;
+}
+
+static void* w_coop_channel_unbounded(void) { return w_coop_channel_new(0u); }
+static void* w_coop_channel_bounded(double cap) {
+  return w_coop_channel_new(cap >= 1.0 ? (size_t)cap : 1u);
+}
+
+static bool w_coop_channel_send(void* ch_ptr, void* val) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return false;
+  TLWasmChannel* ch = (TLWasmChannel*)ch_ptr;
+  if (ch->closed) return false;
+  if (ch->capacity > 0u && ch->len >= ch->capacity) return false;
+  TLWasmChanNode* node = (TLWasmChanNode*)malloc(sizeof(TLWasmChanNode));
+  node->val = val;
+  node->next = NULL;
+  if (ch->tail) ch->tail->next = node;
+  else ch->head = node;
+  ch->tail = node;
+  ch->len++;
+  return true;
+}
+
+static void* w_coop_channel_try_recv(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return Option_None();
+  TLWasmChannel* ch = (TLWasmChannel*)ch_ptr;
+  if (!ch->head) return Option_None();
+  TLWasmChanNode* node = ch->head;
+  ch->head = node->next;
+  if (!ch->head) ch->tail = NULL;
+  ch->len--;
+  return Option_Some(node->val);
+}
+
+static void w_coop_channel_close(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return;
+  ((TLWasmChannel*)ch_ptr)->closed = true;
+}
+
+static bool w_coop_channel_is_closed(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return true;
+  return ((TLWasmChannel*)ch_ptr)->closed;
+}
+
+static double w_coop_channel_len(void* ch_ptr) {
+  if (!ch_ptr || obj_kind_of(ch_ptr) != TL_OBJ_CHANNEL) return 0.0;
+  return (double)((TLWasmChannel*)ch_ptr)->len;
+}
+
+static void* w_coop_sync_new_mutex(void* initial) {
+  TLWasmMutex* m = (TLWasmMutex*)malloc(sizeof(TLWasmMutex));
+  m->value = initial;
+  obj_register(m, TL_OBJ_MUTEX);
+  return m;
+}
+
+static void* w_coop_sync_with_lock(void* m_ptr, void* fn) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX || !fn) return NULL;
+  void* a[1] = { ((TLWasmMutex*)m_ptr)->value };
+  return _tl_call_closure_argv(fn, 1, a);
+}
+
+static void* w_coop_sync_mutex_get(void* m_ptr) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX) return NULL;
+  return ((TLWasmMutex*)m_ptr)->value;
+}
+
+static void w_coop_sync_mutex_set(void* m_ptr, void* val) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX) return;
+  ((TLWasmMutex*)m_ptr)->value = val;
+}
+
+static void* w_coop_sync_mutex_update(void* m_ptr, void* fn) {
+  if (!m_ptr || obj_kind_of(m_ptr) != TL_OBJ_MUTEX || !fn) return NULL;
+  TLWasmMutex* m = (TLWasmMutex*)m_ptr;
+  void* a[1] = { m->value };
+  m->value = _tl_call_closure_argv(fn, 1, a);
+  return m->value;
+}
+
+static void* w_coop_sync_new_atomic(double initial) {
+  TLWasmAtomic* a = (TLWasmAtomic*)malloc(sizeof(TLWasmAtomic));
+  a->value = initial;
+  obj_register(a, TL_OBJ_ATOMIC);
+  return a;
+}
+
+static double w_coop_sync_atomic_load(void* a_ptr) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return 0.0;
+  return ((TLWasmAtomic*)a_ptr)->value;
+}
+
+static void w_coop_sync_atomic_store(void* a_ptr, double val) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return;
+  ((TLWasmAtomic*)a_ptr)->value = val;
+}
+
+static double w_coop_sync_atomic_add(void* a_ptr, double delta) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return 0.0;
+  TLWasmAtomic* a = (TLWasmAtomic*)a_ptr;
+  a->value += delta;
+  return a->value;
+}
+
+static bool w_coop_sync_atomic_cas(void* a_ptr, double expected, double desired) {
+  if (!a_ptr || obj_kind_of(a_ptr) != TL_OBJ_ATOMIC) return false;
+  TLWasmAtomic* a = (TLWasmAtomic*)a_ptr;
+  if (a->value == expected) {
+    a->value = desired;
+    return true;
+  }
+  return false;
+}
+
+static void* w_coop_http_fetch(const char* method, const char* url, void* headers, const char* body) {
+  return w_coop_async_resolve(HTTP_request(method, url, headers, body));
+}
+
+static void* w_make_http_server_rec(int32_t id, int32_t port) {
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "id", _tl_box_double((double)id));
+  _tl_record_set(rec, "port", _tl_box_double((double)port));
+  return rec;
+}
+
+static void* w_coop_http_serve_start(double port, void* handler) {
+  int32_t sid = 0;
+  for (int32_t i = 0; i < TL_WASM_MAX_HTTP_SERVERS; i++) {
+    if (!g_wasm_http_servers[i].active) {
+      sid = g_wasm_next_srv_id++;
+      g_wasm_http_servers[i].active = true;
+      g_wasm_http_servers[i].id = sid;
+      g_wasm_http_servers[i].handler = handler;
+      int32_t actual_port = _tl_host_http_serve_register(sid, (int32_t)port);
+      g_wasm_http_servers[i].port = actual_port;
+      return w_make_http_server_rec(sid, actual_port);
+    }
+  }
+  return w_make_http_server_rec(0, 0);
+}
+
+static void w_coop_http_serve(double port, void* handler) {
+  (void)w_coop_http_serve_start(port, handler);
+}
+
+static void w_coop_http_stop_server(void* server) {
+  if (!server) return;
+  void* idv = _tl_record_get(server, "id");
+  int32_t sid = idv ? (int32_t)_tl_unbox_double(idv) : 0;
+  for (int32_t i = 0; i < TL_WASM_MAX_HTTP_SERVERS; i++) {
+    if (g_wasm_http_servers[i].active && g_wasm_http_servers[i].id == sid) {
+      g_wasm_http_servers[i].active = false;
+      g_wasm_http_servers[i].handler = NULL;
+      _tl_host_http_serve_unregister(sid);
+      break;
+    }
+  }
+}
+
+static double w_coop_http_server_port(void* server) {
+  if (!server) return 0.0;
+  void* pv = _tl_record_get(server, "port");
+  return pv ? _tl_unbox_double(pv) : 0.0;
+}
+
+TL_EXPORT("_tl_wasm_handle_http")
+int32_t _tl_wasm_handle_http(int32_t server_id, const char* req_json, int32_t req_len) {
+  (void)req_len;
+  void* handler = NULL;
+  for (int32_t i = 0; i < TL_WASM_MAX_HTTP_SERVERS; i++) {
+    if (g_wasm_http_servers[i].active && g_wasm_http_servers[i].id == server_id) {
+      handler = g_wasm_http_servers[i].handler;
+      break;
+    }
+  }
+  if (!handler) {
+    const char* nf = "Not Found";
+    const char* ct = "text/plain; charset=utf-8";
+    _tl_host_http_stage_response(404, nf, 9, ct, 24);
+    return 404;
+  }
+  void* req = w_parse_http_request_json(req_json);
+  void* a[1] = { req };
+  void* res = _tl_call_closure_argv(handler, 1, a);
+  int32_t status = 200;
+  const char* body = "";
+  const char* ct = "text/plain; charset=utf-8";
+  if (res && obj_kind_of(res) == TL_OBJ_RECORD) {
+    void* sv = _tl_record_get(res, "status");
+    void* bv = _tl_record_get(res, "body");
+    void* cv = _tl_record_get(res, "contentType");
+    if (sv) status = (int32_t)_tl_unbox_double(sv);
+    if (bv) body = _tl_any_to_string(bv);
+    if (cv) ct = _tl_any_to_string(cv);
+  }
+  _tl_host_http_stage_response(status, body, (int32_t)strlen(body), ct, (int32_t)strlen(ct));
+  return status;
+}
+
+static const TLRuntimeVTable g_wasm_default_vtable = {
+  TL_RUNTIME_ABI_VERSION,
+  "wasm-cooperative",
+  w_coop_async_spawn,
+  w_coop_async_resolve,
+  w_coop_async_await,
+  w_coop_async_await,
+  w_coop_async_all,
+  w_coop_async_race,
+  w_coop_async_sleep,
+  w_coop_async_yield_now,
+  w_coop_thread_spawn,
+  w_coop_thread_join,
+  w_coop_thread_cpu_count,
+  w_coop_thread_current_id,
+  w_coop_thread_yield_now,
+  w_coop_channel_unbounded,
+  w_coop_channel_bounded,
+  w_coop_channel_send,
+  w_coop_channel_try_recv,
+  w_coop_channel_try_recv,
+  w_coop_channel_close,
+  w_coop_channel_is_closed,
+  w_coop_channel_len,
+  w_coop_sync_new_mutex,
+  w_coop_sync_with_lock,
+  w_coop_sync_mutex_get,
+  w_coop_sync_mutex_set,
+  w_coop_sync_mutex_update,
+  w_coop_sync_new_atomic,
+  w_coop_sync_atomic_load,
+  w_coop_sync_atomic_store,
+  w_coop_sync_atomic_add,
+  w_coop_sync_atomic_cas,
+  w_coop_http_fetch,
+  w_coop_http_serve_start,
+  w_coop_http_serve,
+  w_coop_http_stop_server,
+  w_coop_http_server_port
+};
+
+static const TLRuntimeVTable* g_wasm_runtime = &g_wasm_default_vtable;
+
+const TLRuntimeVTable* tl_runtime_default_cooperative(void) { return &g_wasm_default_vtable; }
+void tl_runtime_register(const TLRuntimeVTable* vt) { g_wasm_runtime = vt ? vt : &g_wasm_default_vtable; }
+const TLRuntimeVTable* tl_runtime_get(void) { return g_wasm_runtime ? g_wasm_runtime : &g_wasm_default_vtable; }
+
+void* Async_spawn(void* fn) { return tl_runtime_get()->async_spawn(fn); }
+void* Async_resolve(void* val) { return tl_runtime_get()->async_resolve(val); }
+void* Async_await(void* fut) { return tl_runtime_get()->async_await(fut); }
+void* Async_blockOn(void* fut) { return tl_runtime_get()->async_block_on(fut); }
+void* Async_all(void* futures) { return tl_runtime_get()->async_all(futures); }
+void* Async_race(void* futures) { return tl_runtime_get()->async_race(futures); }
+void* Async_sleep(double ms) { return tl_runtime_get()->async_sleep(ms); }
+void* Async_yieldNow(void) { return tl_runtime_get()->async_yield_now(); }
+
+void* Thread_spawn(void* fn) { return tl_runtime_get()->thread_spawn(fn); }
+void* Thread_join(void* handle) { return tl_runtime_get()->thread_join(handle); }
+double Thread_cpuCount(void) { return tl_runtime_get()->thread_cpu_count(); }
+double Thread_currentId(void) { return tl_runtime_get()->thread_current_id(); }
+void Thread_yieldNow(void) { tl_runtime_get()->thread_yield_now(); }
+
+void* Channel_unbounded(void) { return tl_runtime_get()->channel_unbounded(); }
+void* Channel_bounded(double cap) { return tl_runtime_get()->channel_bounded(cap); }
+bool Channel_send(void* ch, void* val) { return tl_runtime_get()->channel_send(ch, val); }
+void* Channel_recv(void* ch) { return tl_runtime_get()->channel_recv(ch); }
+void* Channel_tryRecv(void* ch) { return tl_runtime_get()->channel_try_recv(ch); }
+void Channel_close(void* ch) { tl_runtime_get()->channel_close(ch); }
+bool Channel_isClosed(void* ch) { return tl_runtime_get()->channel_is_closed(ch); }
+double Channel_len(void* ch) { return tl_runtime_get()->channel_len(ch); }
+
+void* Sync_newMutex(void* initial) { return tl_runtime_get()->sync_new_mutex(initial); }
+void* Sync_withLock(void* mutex, void* fn) { return tl_runtime_get()->sync_with_lock(mutex, fn); }
+void* Sync_get(void* mutex) { return tl_runtime_get()->sync_mutex_get(mutex); }
+void Sync_set(void* mutex, void* val) { tl_runtime_get()->sync_mutex_set(mutex, val); }
+void* Sync_update(void* mutex, void* fn) { return tl_runtime_get()->sync_mutex_update(mutex, fn); }
+void* Sync_newAtomic(double initial) { return tl_runtime_get()->sync_new_atomic(initial); }
+double Sync_load(void* atomic) { return tl_runtime_get()->sync_atomic_load(atomic); }
+void Sync_store(void* atomic, double val) { tl_runtime_get()->sync_atomic_store(atomic, val); }
+double Sync_add(void* atomic, double delta) { return tl_runtime_get()->sync_atomic_add(atomic, delta); }
+bool Sync_compareAndSwap(void* atomic, double expected, double desired) { return tl_runtime_get()->sync_atomic_cas(atomic, expected, desired); }
+
+void* HTTP_response(double status, const char* body, const char* content_type) {
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "status", _tl_box_double(status > 0.0 ? status : 200.0));
+  _tl_record_set(rec, "body", tl_strdup(body ? body : ""));
+  _tl_record_set(rec, "contentType", tl_strdup((content_type && content_type[0]) ? content_type : "text/plain; charset=utf-8"));
+  return rec;
+}
+void* HTTP_text(double status, const char* body) { return HTTP_response(status, body, "text/plain; charset=utf-8"); }
+void* HTTP_json(double status, const char* body) { return HTTP_response(status, body, "application/json; charset=utf-8"); }
+void* HTTP_fetch(const char* url) { return tl_runtime_get()->http_fetch("GET", url, NULL, ""); }
+void* HTTP_fetchWith(const char* method, const char* url, void* headers, const char* body) {
+  return tl_runtime_get()->http_fetch(method, url, headers, body);
+}
+void HTTP_serve(double port, void* handler) { tl_runtime_get()->http_serve(port, handler); }
+void* HTTP_serveAsync(double port, void* handler) { return tl_runtime_get()->http_serve_start(port, handler); }
+void HTTP_stopServer(void* server) { tl_runtime_get()->http_stop_server(server); }
+double HTTP_serverPort(void* server) { return tl_runtime_get()->http_server_port(server); }
+

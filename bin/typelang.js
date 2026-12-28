@@ -4235,20 +4235,31 @@ type Ord<a> = { compare: (x: a, y: a) => Ordering }`,
         id: "HTTP",
         name: "HTTP",
         category: "Runtime",
-        tagline: "HTTP/1.1 client requests, server helpers, and URL encoding",
-        description: "Provides synchronous HTTP/1.1 GET/POST/custom requests (returning status, ok, body, lowercase headers Map, and error), server request parsing and response writing over Net sockets, and RFC-style percent-encoding helpers.",
+        tagline: "Concurrent HTTP/1.1 client & server, async fetch, and URL encoding",
+        description: "Provides non-blocking HTTP.serve/serveAsync listeners, awaitable HTTP.fetch client calls returning Future<HttpResponse>, synchronous helpers (get/post/request), response constructors (text/json/response), raw socket request parsing/writing, and RFC-style percent-encoding.",
         typeDefinition: `type HttpResponse = { status: number, ok: boolean, body: string, headers: Map, error: string }
-type HttpRequest = { method: string, path: string, query: string, version: string, headers: Map, body: string, error: string }`,
+type HttpRequest = { method: string, path: string, query: string, version: string, headers: Map, body: string, error: string }
+type HttpServerResponse = { status: number, body: string, contentType: string }
+type HttpServer = { id: number, port: number }`,
         typeLangSource: `module HTTP {
   export function get(url: string): HttpResponse
   export function post(url: string, body: string): HttpResponse
   export function request(method: string, url: string, headers: Map, body: string): HttpResponse
+  export function fetch(url: string): Future<HttpResponse>
+  export function fetchWith(method: string, url: string, headers: Map, body: string): Future<HttpResponse>
+  export function serve(port: number, handler: (req: HttpRequest) -> HttpServerResponse): void
+  export function serveAsync(port: number, handler: (req: HttpRequest) -> HttpServerResponse): HttpServer
+  export function stopServer(server: HttpServer): void
+  export function serverPort(server: HttpServer): number
+  export function response(status: number, body: string, contentType: string): HttpServerResponse
+  export function text(status: number, body: string): HttpServerResponse
+  export function json(status: number, body: string): HttpServerResponse
   export function readRequest(sock: number): HttpRequest
   export function writeResponse(sock: number, status: number, body: string, contentType: string): boolean
   export function urlEncode(s: string): string
   export function urlDecode(s: string): string
 }`,
-        jsSource: `const $HTTP = { get, post, request, readRequest, writeResponse, urlEncode, urlDecode };`,
+        jsSource: `const $HTTP = { get, post, request, fetch, fetchWith, serve, serveAsync, stopServer, serverPort, response, text, json, readRequest, writeResponse, urlEncode, urlDecode };`,
         functions: [
           {
             name: "get",
@@ -4273,6 +4284,78 @@ type HttpRequest = { method: string, path: string, query: string, version: strin
             typeLangImpl: "function request(method: string, url: string, headers: Map, body: string): HttpResponse",
             jsImpl: "(method, url, headers, body) => $netBridge.httpRequest(method, url, headers, body)",
             example: 'let res = HTTP.request("PUT", url, hdrs, payload)'
+          },
+          {
+            name: "fetch",
+            signature: "fetch(url: string): Future<HttpResponse>",
+            description: "Starts a non-blocking HTTP/1.1 GET request and returns an awaitable Future<HttpResponse>.",
+            typeLangImpl: "function fetch(url: string): Future<HttpResponse>",
+            jsImpl: '(url) => $tlRuntime.httpFetch("GET", url, {}, "")',
+            example: 'let res = Async.await(HTTP.fetch("http://127.0.0.1:8080/health"))'
+          },
+          {
+            name: "fetchWith",
+            signature: "fetchWith(method: string, url: string, headers: Map, body: string): Future<HttpResponse>",
+            description: "Starts a non-blocking HTTP/1.1 request with custom method, headers Map, and body.",
+            typeLangImpl: "function fetchWith(method: string, url: string, headers: Map, body: string): Future<HttpResponse>",
+            jsImpl: "(method, url, headers, body) => $tlRuntime.httpFetch(method, url, headers, body)",
+            example: 'let res = Async.await(HTTP.fetchWith("POST", url, hdrs, payload))'
+          },
+          {
+            name: "serve",
+            signature: "serve(port: number, handler: (req: HttpRequest) -> HttpServerResponse): void",
+            description: "Starts a concurrent HTTP/1.1 server loop on the given port until stopped.",
+            typeLangImpl: "function serve(port: number, handler: (req: HttpRequest) -> HttpServerResponse): void",
+            jsImpl: "(port, handler) => $tlRuntime.httpServe(port, handler)",
+            example: 'HTTP.serve(8080, (req) => HTTP.text(200, "ok"))'
+          },
+          {
+            name: "serveAsync",
+            signature: "serveAsync(port: number, handler: (req: HttpRequest) -> HttpServerResponse): HttpServer",
+            description: "Starts a non-blocking background HTTP/1.1 server and returns an HttpServer handle immediately.",
+            typeLangImpl: "function serveAsync(port: number, handler: (req: HttpRequest) -> HttpServerResponse): HttpServer",
+            jsImpl: "(port, handler) => $tlRuntime.httpServeAsync(port, handler)",
+            example: 'let srv = HTTP.serveAsync(0, (req) => HTTP.json(200, "{\\"ok\\":true}"))'
+          },
+          {
+            name: "stopServer",
+            signature: "stopServer(server: HttpServer): void",
+            description: "Gracefully stops an active HTTP server started with HTTP.serveAsync.",
+            typeLangImpl: "function stopServer(server: HttpServer): void",
+            jsImpl: "(server) => $tlRuntime.httpStopServer(server)",
+            example: "HTTP.stopServer(srv)"
+          },
+          {
+            name: "serverPort",
+            signature: "serverPort(server: HttpServer): number",
+            description: "Returns the bound TCP port number of an HttpServer handle.",
+            typeLangImpl: "function serverPort(server: HttpServer): number",
+            jsImpl: "(server) => $tlRuntime.httpServerPort(server)",
+            example: "let p = HTTP.serverPort(srv)"
+          },
+          {
+            name: "response",
+            signature: "response(status: number, body: string, contentType: string): HttpServerResponse",
+            description: "Builds a typed HttpServerResponse record for HTTP.serve handlers.",
+            typeLangImpl: "function response(status: number, body: string, contentType: string): HttpServerResponse",
+            jsImpl: "(status, body, contentType) => ({ status, body, contentType })",
+            example: 'HTTP.response(200, "<h1>Hi</h1>", "text/html")'
+          },
+          {
+            name: "text",
+            signature: "text(status: number, body: string): HttpServerResponse",
+            description: "Builds a plain-text HttpServerResponse record.",
+            typeLangImpl: "function text(status: number, body: string): HttpServerResponse",
+            jsImpl: '(status, body) => ({ status, body, contentType: "text/plain; charset=utf-8" })',
+            example: 'HTTP.text(200, "hello")'
+          },
+          {
+            name: "json",
+            signature: "json(status: number, body: string): HttpServerResponse",
+            description: "Builds an application/json HttpServerResponse record.",
+            typeLangImpl: "function json(status: number, body: string): HttpServerResponse",
+            jsImpl: '(status, body) => ({ status, body, contentType: "application/json" })',
+            example: 'HTTP.json(200, "{\\"ok\\":true}")'
           },
           {
             name: "readRequest",
@@ -4305,6 +4388,338 @@ type HttpRequest = { method: string, path: string, query: string, version: strin
             typeLangImpl: "function urlDecode(s: string): string",
             jsImpl: "(s) => urlDecodePure(s)",
             example: 'let raw = HTTP.urlDecode("hello%20world%26x%3D1")'
+          }
+        ]
+      },
+      {
+        id: "Async",
+        name: "Async",
+        category: "Concurrency",
+        tagline: "Pluggable structured concurrency with Future<a>, spawn, await, all, and race",
+        description: "Schedules lightweight concurrent tasks via each target\u2019s pluggable async runtime (V8 Promises on JS/Node, task workers on Native/C11, host/poll_oneoff on WASM).",
+        typeDefinition: `type Future<a>`,
+        typeLangSource: `module Async {
+  export function spawn<a>(fn: () -> a): Future<a>
+  export function await<a>(future: Future<a>): a
+  export function blockOn<a>(future: Future<a>): a
+  export function all<a>(futures: Future<a>[]): Future<a[]>
+  export function race<a>(futures: Future<a>[]): Future<a>
+  export function resolve<a>(val: a): Future<a>
+  export function sleep(ms: number): Future<void>
+  export function yieldNow(): Future<void>
+}`,
+        jsSource: `const $Async = { spawn, await: awaitFn, blockOn, all, race, resolve, sleep, yieldNow };`,
+        functions: [
+          {
+            name: "spawn",
+            signature: "spawn<a>(fn: () -> a): Future<a>",
+            description: "Launches an asynchronous task on the active pluggable runtime and returns its Future.",
+            typeLangImpl: "function spawn<a>(fn: () -> a): Future<a>",
+            jsImpl: "(fn) => $tlRuntime.asyncSpawn(fn)",
+            example: "let f = Async.spawn(() => 42)"
+          },
+          {
+            name: "await",
+            signature: "await<a>(future: Future<a>): a",
+            description: "Awaits completion of a Future and returns its resolved value.",
+            typeLangImpl: "function await<a>(future: Future<a>): a",
+            jsImpl: "(f) => $tlRuntime.asyncAwait(f)",
+            example: "let val = Async.await(f)"
+          },
+          {
+            name: "blockOn",
+            signature: "blockOn<a>(future: Future<a>): a",
+            description: "Blocks or drives the current executor until the Future completes.",
+            typeLangImpl: "function blockOn<a>(future: Future<a>): a",
+            jsImpl: "(f) => $tlRuntime.asyncAwait(f)",
+            example: "let val = Async.blockOn(f)"
+          },
+          {
+            name: "all",
+            signature: "all<a>(futures: Future<a>[]): Future<a[]>",
+            description: "Combines an array of Futures into a single Future resolving to an array of all results.",
+            typeLangImpl: "function all<a>(futures: Future<a>[]): Future<a[]>",
+            jsImpl: "(fs) => $tlRuntime.asyncAll(fs)",
+            example: "let list = Async.await(Async.all([f1, f2]))"
+          },
+          {
+            name: "race",
+            signature: "race<a>(futures: Future<a>[]): Future<a>",
+            description: "Resolves with the value of the first Future in the array to complete.",
+            typeLangImpl: "function race<a>(futures: Future<a>[]): Future<a>",
+            jsImpl: "(fs) => $tlRuntime.asyncRace(fs)",
+            example: "let first = Async.await(Async.race([f1, f2]))"
+          },
+          {
+            name: "resolve",
+            signature: "resolve<a>(val: a): Future<a>",
+            description: "Creates an immediately resolved Future wrapping the given value.",
+            typeLangImpl: "function resolve<a>(val: a): Future<a>",
+            jsImpl: "(v) => $tlRuntime.asyncResolve(v)",
+            example: 'let f = Async.resolve("done")'
+          },
+          {
+            name: "sleep",
+            signature: "sleep(ms: number): Future<void>",
+            description: "Creates a non-blocking timer Future resolving after ms milliseconds.",
+            typeLangImpl: "function sleep(ms: number): Future<void>",
+            jsImpl: "(ms) => $tlRuntime.asyncSleep(ms)",
+            example: "Async.await(Async.sleep(10))"
+          },
+          {
+            name: "yieldNow",
+            signature: "yieldNow(): Future<void>",
+            description: "Yields control to sibling tasks on the active scheduler.",
+            typeLangImpl: "function yieldNow(): Future<void>",
+            jsImpl: "() => $tlRuntime.asyncYield()",
+            example: "Async.await(Async.yieldNow())"
+          }
+        ]
+      },
+      {
+        id: "Thread",
+        name: "Thread",
+        category: "Concurrency",
+        tagline: "Parallel OS/Worker thread execution with isolated heaps and join",
+        description: "Spawns parallel execution units across CPU cores (POSIX threads on Native, Worker threads/Web Workers on JS/WASM host, cooperative fallback on pure WASI).",
+        typeDefinition: `type ThreadHandle<a>`,
+        typeLangSource: `module Thread {
+  export function spawn<a>(fn: () -> a): ThreadHandle<a>
+  export function join<a>(handle: ThreadHandle<a>): Result<a, string>
+  export function cpuCount(): number
+  export function currentId(): number
+  export function yieldNow(): void
+}`,
+        jsSource: `const $Thread = { spawn, join, cpuCount, currentId, yieldNow };`,
+        functions: [
+          {
+            name: "spawn",
+            signature: "spawn<a>(fn: () -> a): ThreadHandle<a>",
+            description: "Spawns a parallel worker thread executing fn and returns a ThreadHandle.",
+            typeLangImpl: "function spawn<a>(fn: () -> a): ThreadHandle<a>",
+            jsImpl: "(fn) => $tlRuntime.threadSpawn(fn)",
+            example: "let h = Thread.spawn(() => 21 * 2)"
+          },
+          {
+            name: "join",
+            signature: "join<a>(handle: ThreadHandle<a>): Result<a, string>",
+            description: "Waits for a worker thread to finish and returns Ok(value) or Err(message).",
+            typeLangImpl: "function join<a>(handle: ThreadHandle<a>): Result<a, string>",
+            jsImpl: "(h) => $tlRuntime.threadJoin(h)",
+            example: "let res = Thread.join(h)"
+          },
+          {
+            name: "cpuCount",
+            signature: "cpuCount(): number",
+            description: "Returns the number of logical CPU cores reported by the host runtime.",
+            typeLangImpl: "function cpuCount(): number",
+            jsImpl: "() => $tlRuntime.threadCpuCount()",
+            example: "let cores = Thread.cpuCount()"
+          },
+          {
+            name: "currentId",
+            signature: "currentId(): number",
+            description: "Returns the numeric identifier of the current thread (0 on main).",
+            typeLangImpl: "function currentId(): number",
+            jsImpl: "() => $tlRuntime.threadCurrentId()",
+            example: "let tid = Thread.currentId()"
+          },
+          {
+            name: "yieldNow",
+            signature: "yieldNow(): void",
+            description: "Hints the scheduler to yield the current thread time slice.",
+            typeLangImpl: "function yieldNow(): void",
+            jsImpl: "() => $tlRuntime.threadYield()",
+            example: "Thread.yieldNow()"
+          }
+        ]
+      },
+      {
+        id: "Channel",
+        name: "Channel",
+        category: "Concurrency",
+        tagline: "Typed multi-producer/multi-consumer FIFO message passing channels",
+        description: "Safe message-passing queues between tasks and threads supporting unbounded/bounded buffering, blocking/non-blocking receives, and explicit closing.",
+        typeDefinition: `type Channel<a>`,
+        typeLangSource: `module Channel {
+  export function unbounded<a>(): Channel<a>
+  export function bounded<a>(capacity: number): Channel<a>
+  export function send<a>(ch: Channel<a>, val: a): boolean
+  export function recv<a>(ch: Channel<a>): Option<a>
+  export function tryRecv<a>(ch: Channel<a>): Option<a>
+  export function close<a>(ch: Channel<a>): void
+  export function isClosed<a>(ch: Channel<a>): boolean
+  export function len<a>(ch: Channel<a>): number
+}`,
+        jsSource: `const $Channel = { unbounded, bounded, send, recv, tryRecv, close, isClosed, len };`,
+        functions: [
+          {
+            name: "unbounded",
+            signature: "unbounded<a>(): Channel<a>",
+            description: "Creates an unbounded multi-producer multi-consumer FIFO channel.",
+            typeLangImpl: "function unbounded<a>(): Channel<a>",
+            jsImpl: "() => $tlRuntime.chanNew(-1)",
+            example: "let ch = Channel.unbounded()"
+          },
+          {
+            name: "bounded",
+            signature: "bounded<a>(capacity: number): Channel<a>",
+            description: "Creates a bounded FIFO channel with maximum buffered capacity.",
+            typeLangImpl: "function bounded<a>(capacity: number): Channel<a>",
+            jsImpl: "(cap) => $tlRuntime.chanNew(cap)",
+            example: "let ch = Channel.bounded(8)"
+          },
+          {
+            name: "send",
+            signature: "send<a>(ch: Channel<a>, val: a): boolean",
+            description: "Enqueues a value into the channel. Returns false if the channel is closed.",
+            typeLangImpl: "function send<a>(ch: Channel<a>, val: a): boolean",
+            jsImpl: "(ch, val) => $tlRuntime.chanSend(ch, val)",
+            example: 'Channel.send(ch, "ping")'
+          },
+          {
+            name: "recv",
+            signature: "recv<a>(ch: Channel<a>): Option<a>",
+            description: "Receives the next queued value, or None if the channel is closed and empty.",
+            typeLangImpl: "function recv<a>(ch: Channel<a>): Option<a>",
+            jsImpl: "(ch) => $tlRuntime.chanRecv(ch)",
+            example: "let msg = Channel.recv(ch)"
+          },
+          {
+            name: "tryRecv",
+            signature: "tryRecv<a>(ch: Channel<a>): Option<a>",
+            description: "Attempts a non-blocking receive without waiting if the channel is empty.",
+            typeLangImpl: "function tryRecv<a>(ch: Channel<a>): Option<a>",
+            jsImpl: "(ch) => $tlRuntime.chanTryRecv(ch)",
+            example: "let maybe = Channel.tryRecv(ch)"
+          },
+          {
+            name: "close",
+            signature: "close<a>(ch: Channel<a>): void",
+            description: "Closes the channel and wakes any waiting receivers/senders.",
+            typeLangImpl: "function close<a>(ch: Channel<a>): void",
+            jsImpl: "(ch) => $tlRuntime.chanClose(ch)",
+            example: "Channel.close(ch)"
+          },
+          {
+            name: "isClosed",
+            signature: "isClosed<a>(ch: Channel<a>): boolean",
+            description: "Returns true if the channel has been closed.",
+            typeLangImpl: "function isClosed<a>(ch: Channel<a>): boolean",
+            jsImpl: "(ch) => $tlRuntime.chanIsClosed(ch)",
+            example: "Channel.isClosed(ch)"
+          },
+          {
+            name: "len",
+            signature: "len<a>(ch: Channel<a>): number",
+            description: "Returns the current number of buffered messages in the channel.",
+            typeLangImpl: "function len<a>(ch: Channel<a>): number",
+            jsImpl: "(ch) => $tlRuntime.chanLen(ch)",
+            example: "Channel.len(ch)"
+          }
+        ]
+      },
+      {
+        id: "Sync",
+        name: "Sync",
+        category: "Concurrency",
+        tagline: "Opt-in shared-memory synchronization via Mutex<T> and Atomic integers",
+        description: "Provides mutually exclusive value containers (Mutex<T>) and lock-free atomic counters (Atomic) for explicit shared state across tasks and threads.",
+        typeDefinition: `type Mutex<a>
+type Atomic`,
+        typeLangSource: `module Sync {
+  export function newMutex<a>(initial: a): Mutex<a>
+  export function withLock<a, b>(mutex: Mutex<a>, fn: (val: a) -> b): b
+  export function get<a>(mutex: Mutex<a>): a
+  export function set<a>(mutex: Mutex<a>, val: a): void
+  export function update<a>(mutex: Mutex<a>, fn: (val: a) -> a): a
+  export function newAtomic(initial: number): Atomic
+  export function load(a: Atomic): number
+  export function store(a: Atomic, val: number): void
+  export function add(a: Atomic, delta: number): number
+  export function compareAndSwap(a: Atomic, expected: number, desired: number): boolean
+}`,
+        jsSource: `const $Sync = { newMutex, withLock, get, set, update, newAtomic, load, store, add, compareAndSwap };`,
+        functions: [
+          {
+            name: "newMutex",
+            signature: "newMutex<a>(initial: a): Mutex<a>",
+            description: "Creates a new Mutex wrapping the given initial value.",
+            typeLangImpl: "function newMutex<a>(initial: a): Mutex<a>",
+            jsImpl: "(v) => $tlRuntime.mutexNew(v)",
+            example: "let m = Sync.newMutex(0)"
+          },
+          {
+            name: "withLock",
+            signature: "withLock<a, b>(mutex: Mutex<a>, fn: (val: a) -> b): b",
+            description: "Acquires the mutex lock, invokes fn with the protected value, and releases the lock.",
+            typeLangImpl: "function withLock<a, b>(mutex: Mutex<a>, fn: (val: a) -> b): b",
+            jsImpl: "(m, fn) => $tlRuntime.mutexWithLock(m, fn)",
+            example: "let n = Sync.withLock(m, (v) => v + 1)"
+          },
+          {
+            name: "get",
+            signature: "get<a>(mutex: Mutex<a>): a",
+            description: "Locks the mutex, reads the current protected value, and unlocks.",
+            typeLangImpl: "function get<a>(mutex: Mutex<a>): a",
+            jsImpl: "(m) => $tlRuntime.mutexGet(m)",
+            example: "let v = Sync.get(m)"
+          },
+          {
+            name: "set",
+            signature: "set<a>(mutex: Mutex<a>, val: a): void",
+            description: "Locks the mutex, replaces the protected value, and unlocks.",
+            typeLangImpl: "function set<a>(mutex: Mutex<a>, val: a): void",
+            jsImpl: "(m, v) => $tlRuntime.mutexSet(m, v)",
+            example: "Sync.set(m, 42)"
+          },
+          {
+            name: "update",
+            signature: "update<a>(mutex: Mutex<a>, fn: (val: a) -> a): a",
+            description: "Atomically updates the protected value using fn under the mutex lock and returns the new value.",
+            typeLangImpl: "function update<a>(mutex: Mutex<a>, fn: (val: a) -> a): a",
+            jsImpl: "(m, fn) => $tlRuntime.mutexUpdate(m, fn)",
+            example: "let next = Sync.update(m, (v) => v + 1)"
+          },
+          {
+            name: "newAtomic",
+            signature: "newAtomic(initial: number): Atomic",
+            description: "Creates an Atomic integer initialized to the given number.",
+            typeLangImpl: "function newAtomic(initial: number): Atomic",
+            jsImpl: "(v) => $tlRuntime.atomicNew(v)",
+            example: "let hits = Sync.newAtomic(0)"
+          },
+          {
+            name: "load",
+            signature: "load(a: Atomic): number",
+            description: "Atomically reads the current integer value.",
+            typeLangImpl: "function load(a: Atomic): number",
+            jsImpl: "(a) => $tlRuntime.atomicLoad(a)",
+            example: "let n = Sync.load(hits)"
+          },
+          {
+            name: "store",
+            signature: "store(a: Atomic, val: number): void",
+            description: "Atomically writes a new integer value.",
+            typeLangImpl: "function store(a: Atomic, val: number): void",
+            jsImpl: "(a, v) => $tlRuntime.atomicStore(a, v)",
+            example: "Sync.store(hits, 10)"
+          },
+          {
+            name: "add",
+            signature: "add(a: Atomic, delta: number): number",
+            description: "Atomically adds delta and returns the updated value.",
+            typeLangImpl: "function add(a: Atomic, delta: number): number",
+            jsImpl: "(a, d) => $tlRuntime.atomicAdd(a, d)",
+            example: "let total = Sync.add(hits, 1)"
+          },
+          {
+            name: "compareAndSwap",
+            signature: "compareAndSwap(a: Atomic, expected: number, desired: number): boolean",
+            description: "Atomically sets the value to desired if current == expected; returns whether the swap succeeded.",
+            typeLangImpl: "function compareAndSwap(a: Atomic, expected: number, desired: number): boolean",
+            jsImpl: "(a, e, d) => $tlRuntime.atomicCas(a, e, d)",
+            example: "let ok = Sync.compareAndSwap(hits, 0, 1)"
           }
         ]
       }
@@ -4410,7 +4825,11 @@ var init_stdlibRegistry = __esm({
       "DOM",
       "Node",
       "IO",
-      "Task"
+      "Task",
+      "Async",
+      "Channel",
+      "Thread",
+      "Sync"
     ];
     ALL_STDLIB_MODULES = [
       ...PRELUDE_STDLIB_MODULES,
@@ -4420,7 +4839,16 @@ var init_stdlibRegistry = __esm({
     EXPLICIT_IMPORT_STDLIB_MODULE_SET = new Set(EXPLICIT_IMPORT_STDLIB_MODULES);
     ALL_STDLIB_MODULE_SET = new Set(ALL_STDLIB_MODULES);
     EXPLICIT_STDLIB_TYPES = /* @__PURE__ */ new Map([
-      ["Either", "Either"]
+      ["Either", "Either"],
+      ["Future", "Async"],
+      ["Channel", "Channel"],
+      ["ThreadHandle", "Thread"],
+      ["Mutex", "Sync"],
+      ["Atomic", "Sync"],
+      ["HttpServer", "HTTP"],
+      ["HttpRequest", "HTTP"],
+      ["HttpResponse", "HTTP"],
+      ["HttpServerResponse", "HTTP"]
     ]);
     EXPLICIT_STDLIB_CTORS = /* @__PURE__ */ new Map([
       ["Left", "Either"],
@@ -6648,6 +7076,42 @@ function buildInitialEnvTemplate() {
       { name: "error", type: PRIM_STRING }
     ]
   };
+  const httpServerResponseType = {
+    kind: "rec",
+    fields: [
+      { name: "status", type: PRIM_NUMBER },
+      { name: "body", type: PRIM_STRING },
+      { name: "contentType", type: PRIM_STRING }
+    ]
+  };
+  const httpServerHandleType = {
+    kind: "rec",
+    fields: [
+      { name: "id", type: PRIM_NUMBER },
+      { name: "port", type: PRIM_NUMBER }
+    ]
+  };
+  const futureHttpResponseType = {
+    kind: "cons",
+    name: "Future",
+    args: [httpResponseType]
+  };
+  httpEnv.typeAliases.set("HttpServer", {
+    typeParams: [],
+    type: httpServerHandleType
+  });
+  httpEnv.typeAliases.set("HttpRequest", {
+    typeParams: [],
+    type: httpRequestType
+  });
+  httpEnv.typeAliases.set("HttpResponse", {
+    typeParams: [],
+    type: httpResponseType
+  });
+  httpEnv.typeAliases.set("HttpServerResponse", {
+    typeParams: [],
+    type: httpServerResponseType
+  });
   httpEnv.vars.set("get", {
     kind: "fun",
     params: [{ name: "url", type: PRIM_STRING }],
@@ -6696,8 +7160,408 @@ function buildInitialEnvTemplate() {
     params: [{ name: "s", type: PRIM_STRING }],
     returnType: PRIM_STRING
   });
+  httpEnv.vars.set("response", {
+    kind: "fun",
+    params: [
+      { name: "status", type: PRIM_NUMBER },
+      { name: "body", type: PRIM_STRING },
+      { name: "contentType", type: PRIM_STRING }
+    ],
+    returnType: httpServerResponseType
+  });
+  httpEnv.vars.set("text", {
+    kind: "fun",
+    params: [
+      { name: "status", type: PRIM_NUMBER },
+      { name: "body", type: PRIM_STRING }
+    ],
+    returnType: httpServerResponseType
+  });
+  httpEnv.vars.set("json", {
+    kind: "fun",
+    params: [
+      { name: "status", type: PRIM_NUMBER },
+      { name: "body", type: PRIM_STRING }
+    ],
+    returnType: httpServerResponseType
+  });
+  httpEnv.vars.set("fetch", {
+    kind: "fun",
+    params: [{ name: "url", type: PRIM_STRING }],
+    returnType: futureHttpResponseType
+  });
+  httpEnv.vars.set("fetchWith", {
+    kind: "fun",
+    params: [
+      { name: "method", type: PRIM_STRING },
+      { name: "url", type: PRIM_STRING },
+      { name: "headers", type: mapType },
+      { name: "body", type: PRIM_STRING }
+    ],
+    returnType: futureHttpResponseType
+  });
+  httpEnv.vars.set("serve", {
+    kind: "fun",
+    params: [
+      { name: "port", type: PRIM_NUMBER },
+      {
+        name: "handler",
+        type: {
+          kind: "fun",
+          params: [{ name: "req", type: httpRequestType }],
+          returnType: httpServerResponseType
+        }
+      }
+    ],
+    returnType: PRIM_VOID
+  });
+  httpEnv.vars.set("serveAsync", {
+    kind: "fun",
+    params: [
+      { name: "port", type: PRIM_NUMBER },
+      {
+        name: "handler",
+        type: {
+          kind: "fun",
+          params: [{ name: "req", type: httpRequestType }],
+          returnType: httpServerResponseType
+        }
+      }
+    ],
+    returnType: httpServerHandleType
+  });
+  httpEnv.vars.set("stopServer", {
+    kind: "fun",
+    params: [{ name: "server", type: httpServerHandleType }],
+    returnType: PRIM_VOID
+  });
+  httpEnv.vars.set("serverPort", {
+    kind: "fun",
+    params: [{ name: "server", type: httpServerHandleType }],
+    returnType: PRIM_NUMBER
+  });
   for (const name of Array.from(httpEnv.vars.keys())) httpEnv.exports.add(name);
   registerStdModule("HTTP", httpEnv);
+  const asyncEnv = {
+    vars: /* @__PURE__ */ new Map(),
+    mutVars: /* @__PURE__ */ new Set(),
+    gadts: /* @__PURE__ */ new Map(),
+    typeAliases: /* @__PURE__ */ new Map(),
+    modules: /* @__PURE__ */ new Map(),
+    exports: /* @__PURE__ */ new Set()
+  };
+  asyncEnv.gadts.set("Future", {
+    name: "Future",
+    typeParams: [{ name: "a" }],
+    constructors: []
+  });
+  asyncEnv.vars.set("spawn", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "fn", type: { kind: "fun", params: [], returnType: freshTypeVar("a") } }],
+      returnType: { kind: "cons", name: "Future", args: [freshTypeVar("a")] }
+    }
+  });
+  asyncEnv.vars.set("resolve", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "val", type: freshTypeVar("a") }],
+      returnType: { kind: "cons", name: "Future", args: [freshTypeVar("a")] }
+    }
+  });
+  const awaitFunType = {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "future", type: { kind: "cons", name: "Future", args: [freshTypeVar("a")] } }],
+      returnType: freshTypeVar("a")
+    }
+  };
+  asyncEnv.vars.set("await", awaitFunType);
+  asyncEnv.vars.set("blockOn", awaitFunType);
+  asyncEnv.vars.set("all", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "futures", type: { kind: "tup", elements: [{ kind: "cons", name: "Future", args: [freshTypeVar("a")] }] } }],
+      returnType: { kind: "cons", name: "Future", args: [{ kind: "tup", elements: [freshTypeVar("a")] }] }
+    }
+  });
+  asyncEnv.vars.set("race", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "futures", type: { kind: "tup", elements: [{ kind: "cons", name: "Future", args: [freshTypeVar("a")] }] } }],
+      returnType: { kind: "cons", name: "Future", args: [freshTypeVar("a")] }
+    }
+  });
+  asyncEnv.vars.set("sleep", {
+    kind: "fun",
+    params: [{ name: "ms", type: PRIM_NUMBER }],
+    returnType: { kind: "cons", name: "Future", args: [PRIM_VOID] }
+  });
+  asyncEnv.vars.set("yieldNow", {
+    kind: "fun",
+    params: [],
+    returnType: { kind: "cons", name: "Future", args: [PRIM_VOID] }
+  });
+  for (const name of Array.from(asyncEnv.vars.keys())) asyncEnv.exports.add(name);
+  registerStdModule("Async", asyncEnv);
+  const threadEnv = {
+    vars: /* @__PURE__ */ new Map(),
+    mutVars: /* @__PURE__ */ new Set(),
+    gadts: /* @__PURE__ */ new Map(),
+    typeAliases: /* @__PURE__ */ new Map(),
+    modules: /* @__PURE__ */ new Map(),
+    exports: /* @__PURE__ */ new Set()
+  };
+  threadEnv.gadts.set("ThreadHandle", {
+    name: "ThreadHandle",
+    typeParams: [{ name: "a" }],
+    constructors: []
+  });
+  threadEnv.vars.set("spawn", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "fn", type: { kind: "fun", params: [], returnType: freshTypeVar("a") } }],
+      returnType: { kind: "cons", name: "ThreadHandle", args: [freshTypeVar("a")] }
+    }
+  });
+  threadEnv.vars.set("join", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "handle", type: { kind: "cons", name: "ThreadHandle", args: [freshTypeVar("a")] } }],
+      returnType: { kind: "cons", name: "Result", args: [freshTypeVar("a"), PRIM_STRING] }
+    }
+  });
+  threadEnv.vars.set("cpuCount", {
+    kind: "fun",
+    params: [],
+    returnType: PRIM_NUMBER
+  });
+  threadEnv.vars.set("currentId", {
+    kind: "fun",
+    params: [],
+    returnType: PRIM_NUMBER
+  });
+  threadEnv.vars.set("yieldNow", {
+    kind: "fun",
+    params: [],
+    returnType: PRIM_VOID
+  });
+  for (const name of Array.from(threadEnv.vars.keys())) threadEnv.exports.add(name);
+  registerStdModule("Thread", threadEnv);
+  const channelEnv = {
+    vars: /* @__PURE__ */ new Map(),
+    mutVars: /* @__PURE__ */ new Set(),
+    gadts: /* @__PURE__ */ new Map(),
+    typeAliases: /* @__PURE__ */ new Map(),
+    modules: /* @__PURE__ */ new Map(),
+    exports: /* @__PURE__ */ new Set()
+  };
+  channelEnv.gadts.set("Channel", {
+    name: "Channel",
+    typeParams: [{ name: "a" }],
+    constructors: []
+  });
+  channelEnv.vars.set("unbounded", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [],
+      returnType: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] }
+    }
+  });
+  channelEnv.vars.set("bounded", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "capacity", type: PRIM_NUMBER }],
+      returnType: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] }
+    }
+  });
+  channelEnv.vars.set("send", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [
+        { name: "ch", type: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] } },
+        { name: "val", type: freshTypeVar("a") }
+      ],
+      returnType: PRIM_BOOLEAN
+    }
+  });
+  channelEnv.vars.set("recv", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "ch", type: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] } }],
+      returnType: { kind: "cons", name: "Option", args: [freshTypeVar("a")] }
+    }
+  });
+  channelEnv.vars.set("tryRecv", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "ch", type: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] } }],
+      returnType: { kind: "cons", name: "Option", args: [freshTypeVar("a")] }
+    }
+  });
+  channelEnv.vars.set("close", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "ch", type: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] } }],
+      returnType: PRIM_VOID
+    }
+  });
+  channelEnv.vars.set("isClosed", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "ch", type: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] } }],
+      returnType: PRIM_BOOLEAN
+    }
+  });
+  channelEnv.vars.set("len", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "ch", type: { kind: "cons", name: "Channel", args: [freshTypeVar("a")] } }],
+      returnType: PRIM_NUMBER
+    }
+  });
+  for (const name of Array.from(channelEnv.vars.keys())) channelEnv.exports.add(name);
+  registerStdModule("Channel", channelEnv);
+  const syncEnv = {
+    vars: /* @__PURE__ */ new Map(),
+    mutVars: /* @__PURE__ */ new Set(),
+    gadts: /* @__PURE__ */ new Map(),
+    typeAliases: /* @__PURE__ */ new Map(),
+    modules: /* @__PURE__ */ new Map(),
+    exports: /* @__PURE__ */ new Set()
+  };
+  syncEnv.gadts.set("Mutex", {
+    name: "Mutex",
+    typeParams: [{ name: "a" }],
+    constructors: []
+  });
+  syncEnv.gadts.set("Atomic", {
+    name: "Atomic",
+    typeParams: [],
+    constructors: []
+  });
+  syncEnv.vars.set("newMutex", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "initial", type: freshTypeVar("a") }],
+      returnType: { kind: "cons", name: "Mutex", args: [freshTypeVar("a")] }
+    }
+  });
+  syncEnv.vars.set("withLock", {
+    kind: "poly",
+    quantifiers: ["a", "b"],
+    type: {
+      kind: "fun",
+      params: [
+        { name: "mutex", type: { kind: "cons", name: "Mutex", args: [freshTypeVar("a")] } },
+        { name: "fn", type: { kind: "fun", params: [{ name: "val", type: freshTypeVar("a") }], returnType: freshTypeVar("b") } }
+      ],
+      returnType: freshTypeVar("b")
+    }
+  });
+  syncEnv.vars.set("get", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [{ name: "mutex", type: { kind: "cons", name: "Mutex", args: [freshTypeVar("a")] } }],
+      returnType: freshTypeVar("a")
+    }
+  });
+  syncEnv.vars.set("set", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [
+        { name: "mutex", type: { kind: "cons", name: "Mutex", args: [freshTypeVar("a")] } },
+        { name: "val", type: freshTypeVar("a") }
+      ],
+      returnType: PRIM_VOID
+    }
+  });
+  syncEnv.vars.set("update", {
+    kind: "poly",
+    quantifiers: ["a"],
+    type: {
+      kind: "fun",
+      params: [
+        { name: "mutex", type: { kind: "cons", name: "Mutex", args: [freshTypeVar("a")] } },
+        { name: "fn", type: { kind: "fun", params: [{ name: "val", type: freshTypeVar("a") }], returnType: freshTypeVar("a") } }
+      ],
+      returnType: freshTypeVar("a")
+    }
+  });
+  const atomicType = { kind: "cons", name: "Atomic", args: [] };
+  syncEnv.vars.set("newAtomic", {
+    kind: "fun",
+    params: [{ name: "initial", type: PRIM_NUMBER }],
+    returnType: atomicType
+  });
+  syncEnv.vars.set("load", {
+    kind: "fun",
+    params: [{ name: "a", type: atomicType }],
+    returnType: PRIM_NUMBER
+  });
+  syncEnv.vars.set("store", {
+    kind: "fun",
+    params: [
+      { name: "a", type: atomicType },
+      { name: "val", type: PRIM_NUMBER }
+    ],
+    returnType: PRIM_VOID
+  });
+  syncEnv.vars.set("add", {
+    kind: "fun",
+    params: [
+      { name: "a", type: atomicType },
+      { name: "delta", type: PRIM_NUMBER }
+    ],
+    returnType: PRIM_NUMBER
+  });
+  syncEnv.vars.set("compareAndSwap", {
+    kind: "fun",
+    params: [
+      { name: "a", type: atomicType },
+      { name: "expected", type: PRIM_NUMBER },
+      { name: "desired", type: PRIM_NUMBER }
+    ],
+    returnType: PRIM_BOOLEAN
+  });
+  for (const name of Array.from(syncEnv.vars.keys())) syncEnv.exports.add(name);
+  registerStdModule("Sync", syncEnv);
   const stateEnv = {
     vars: /* @__PURE__ */ new Map(),
     mutVars: /* @__PURE__ */ new Set(),
@@ -8183,6 +9047,19 @@ var init_checker = __esm({
         return env;
       }
       checkStatementList(statements, env) {
+        const localModuleNames = /* @__PURE__ */ new Set();
+        for (const stmt of statements) {
+          if (stmt.kind === "s_module") {
+            localModuleNames.add(stmt.name);
+          }
+        }
+        const hoistedImports = /* @__PURE__ */ new Set();
+        for (const stmt of statements) {
+          if (stmt.kind === "s_import" && !localModuleNames.has(stmt.modulePath[0])) {
+            this.processImport(stmt, env);
+            hoistedImports.add(stmt);
+          }
+        }
         for (const stmt of statements) {
           if (stmt.kind === "s_type_alias") {
             const typeVarMap = /* @__PURE__ */ new Map();
@@ -8292,6 +9169,7 @@ var init_checker = __esm({
           }
         }
         for (const stmt of statements) {
+          if (hoistedImports.has(stmt)) continue;
           this.checkStatement(stmt, env);
         }
       }
@@ -8399,6 +9277,14 @@ var init_checker = __esm({
             if (env.typeAliases.has(ast.name)) {
               const alias = env.typeAliases.get(ast.name);
               if (alias.typeParams.length === 0) return alias.type;
+            }
+            if (this.hasGadtInScope(env, ast.name)) {
+              return { kind: "cons", name: ast.name, args: [] };
+            }
+            const explicitOwnerVar = EXPLICIT_STDLIB_TYPES.get(ast.name);
+            if (explicitOwnerVar) {
+              this.emitUnimportedStdlibError("type", ast.name, explicitOwnerVar, ast.loc);
+              return { kind: "cons", name: ast.name, args: [] };
             }
             const v = freshTypeVar(ast.name);
             typeVarMap.set(ast.name, v);
@@ -9179,6 +10065,16 @@ var init_checker = __esm({
           env.modules.set(bindingName, current);
           if (EXPLICIT_STDLIB_TYPES.has(bindingName) && current.gadts.has(bindingName)) {
             env.gadts.set(bindingName, current.gadts.get(bindingName));
+          }
+          for (const [gName, gDecl] of current.gadts.entries()) {
+            if (EXPLICIT_STDLIB_TYPES.get(gName) === bindingName) {
+              env.gadts.set(gName, gDecl);
+            }
+          }
+          for (const [aName, aDecl] of current.typeAliases.entries()) {
+            if (EXPLICIT_STDLIB_TYPES.get(aName) === bindingName) {
+              env.typeAliases.set(aName, aDecl);
+            }
           }
           if (originFile) {
             env.defLocs?.set(bindingName, { line: 1, col: 1, file: originFile });
@@ -14703,6 +15599,330 @@ parentPort.on('message', async (msg) => {
   }
 });
 
+// src/lang/runtime_adapter.ts
+function getBuiltinModuleSafe2(name) {
+  try {
+    if (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") {
+      return process.getBuiltinModule(name);
+    }
+  } catch {
+  }
+  return null;
+}
+function extractHeaderPairs(headers) {
+  if (headers instanceof Map) {
+    return Array.from(headers.entries()).map(([k, v]) => [String(k), String(v)]);
+  }
+  if (headers && typeof headers === "object") {
+    return Object.entries(headers).map(([k, v]) => [String(k), String(v)]);
+  }
+  return [];
+}
+function pairsToHeaderMap(pairs) {
+  const m = /* @__PURE__ */ new Map();
+  for (const [k, v] of pairs) {
+    m.set(String(k).toLowerCase(), String(v));
+  }
+  return m;
+}
+function isLoopbackHost(host) {
+  const h = String(host || "").toLowerCase();
+  return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]" || h === "0.0.0.0";
+}
+function getRegisteredHostRuntime() {
+  return customGlobalHostRuntime;
+}
+var SomeVal, NoneVal, OkVal, ErrVal, customGlobalHostRuntime, CoopHostRuntime;
+var init_runtime_adapter = __esm({
+  "src/lang/runtime_adapter.ts"() {
+    init_net_bridge();
+    SomeVal = (val) => Object.freeze({ $tag: "Some", val, $args: [val] });
+    NoneVal = Object.freeze({ $tag: "None", $args: [] });
+    OkVal = (val) => Object.freeze({ $tag: "Ok", val, $args: [val] });
+    ErrVal = (err) => Object.freeze({ $tag: "Err", err, $args: [err] });
+    customGlobalHostRuntime = null;
+    CoopHostRuntime = class {
+      constructor(invokeFn, name = "coop-interpreter") {
+        this.nextServerId = 1;
+        this.nextVirtualPort = 18080;
+        this.virtualServers = /* @__PURE__ */ new Map();
+        this.portToServer = /* @__PURE__ */ new Map();
+        this.async = {
+          spawn: (fn) => this.makeFuture(() => this.invokeFn(fn, []), true),
+          resolve: (v) => this.makeFuture(v, false),
+          await: (fut) => this.resolveFutureValue(fut),
+          blockOn: (fut) => this.resolveFutureValue(fut),
+          all: (futures) => this.makeFuture(() => {
+            const list = Array.isArray(futures) ? futures : [];
+            return list.map((f) => this.resolveFutureValue(f));
+          }, true),
+          race: (futures) => this.makeFuture(() => {
+            const list = Array.isArray(futures) ? futures : [];
+            if (list.length === 0) return null;
+            return this.resolveFutureValue(list[0]);
+          }, true),
+          sleep: (ms) => this.makeFuture(() => {
+            sharedNetBridge.sleep(Number(ms) || 0);
+            return null;
+          }, true),
+          yieldNow: () => this.makeFuture(null, false)
+        };
+        this.thread = {
+          spawn: (fn) => {
+            try {
+              const val = this.invokeFn(fn, []);
+              return { $tag: "ThreadHandle", _ok: true, _value: val, _error: "" };
+            } catch (err) {
+              return { $tag: "ThreadHandle", _ok: false, _value: null, _error: err?.message || String(err) };
+            }
+          },
+          join: (handle) => {
+            if (!handle || typeof handle !== "object") return ErrVal("Invalid thread handle");
+            if (handle._joined) return ErrVal("Thread already joined");
+            handle._joined = true;
+            return handle._ok ? OkVal(handle._value) : ErrVal(handle._error || "Thread execution failed");
+          },
+          cpuCount: () => {
+            try {
+              const os2 = getBuiltinModuleSafe2("os");
+              if (os2 && typeof os2.cpus === "function") {
+                return Math.max(1, os2.cpus().length);
+              }
+            } catch {
+            }
+            if (typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number") {
+              return Math.max(1, navigator.hardwareConcurrency);
+            }
+            return 1;
+          },
+          currentId: () => 1,
+          yieldNow: () => void 0
+        };
+        this.channel = {
+          unbounded: () => ({ $tag: "Channel", capacity: 0, closed: false, queue: [] }),
+          bounded: (cap) => ({
+            $tag: "Channel",
+            capacity: Math.max(1, Math.trunc(Number(cap) || 1)),
+            closed: false,
+            queue: []
+          }),
+          send: (ch, val) => {
+            if (!ch || typeof ch !== "object" || !Array.isArray(ch.queue)) return false;
+            if (ch.closed) return false;
+            if (ch.capacity > 0 && ch.queue.length >= ch.capacity) return false;
+            ch.queue.push(val);
+            return true;
+          },
+          recv: (ch) => {
+            if (!ch || typeof ch !== "object" || !Array.isArray(ch.queue)) return NoneVal;
+            if (ch.queue.length === 0) return NoneVal;
+            return SomeVal(ch.queue.shift());
+          },
+          tryRecv: (ch) => {
+            if (!ch || typeof ch !== "object" || !Array.isArray(ch.queue)) return NoneVal;
+            if (ch.queue.length === 0) return NoneVal;
+            return SomeVal(ch.queue.shift());
+          },
+          close: (ch) => {
+            if (ch && typeof ch === "object") ch.closed = true;
+          },
+          isClosed: (ch) => Boolean(!ch || ch.closed),
+          len: (ch) => ch && Array.isArray(ch.queue) ? ch.queue.length : 0
+        };
+        this.sync = {
+          newMutex: (init) => ({ $tag: "Mutex", value: init }),
+          withLock: (mtx, fn) => {
+            if (!mtx || typeof mtx !== "object") return this.invokeFn(fn, [null]);
+            return this.invokeFn(fn, [mtx.value]);
+          },
+          get: (mtx) => mtx && typeof mtx === "object" ? mtx.value : null,
+          set: (mtx, val) => {
+            if (mtx && typeof mtx === "object") mtx.value = val;
+          },
+          update: (mtx, fn) => {
+            if (!mtx || typeof mtx !== "object") return null;
+            const next = this.invokeFn(fn, [mtx.value]);
+            mtx.value = next;
+            return next;
+          },
+          newAtomic: (init) => ({ $tag: "Atomic", value: Number(init) || 0 }),
+          load: (a) => a && typeof a === "object" ? Number(a.value) || 0 : 0,
+          store: (a, val) => {
+            if (a && typeof a === "object") a.value = Number(val) || 0;
+          },
+          add: (a, delta) => {
+            if (!a || typeof a !== "object") return 0;
+            const next = (Number(a.value) || 0) + (Number(delta) || 0);
+            a.value = next;
+            return next;
+          },
+          compareAndSwap: (a, expected, desired) => {
+            if (!a || typeof a !== "object") return false;
+            if (Number(a.value) === Math.trunc(Number(expected) || 0)) {
+              a.value = Math.trunc(Number(desired) || 0);
+              return true;
+            }
+            return false;
+          }
+        };
+        this.http = {
+          response: (status, body, contentType) => ({
+            status: Math.trunc(Number(status) || 200),
+            body: String(body ?? ""),
+            contentType: String(contentType ?? "") || "text/plain; charset=utf-8"
+          }),
+          text: (status, body) => ({
+            status: Math.trunc(Number(status) || 200),
+            body: String(body ?? ""),
+            contentType: "text/plain; charset=utf-8"
+          }),
+          json: (status, body) => ({
+            status: Math.trunc(Number(status) || 200),
+            body: String(body ?? ""),
+            contentType: "application/json; charset=utf-8"
+          }),
+          fetch: (url) => this.makeFuture(() => this.performHttpSync("GET", String(url ?? ""), [], ""), true),
+          fetchWith: (method, url, headers, body) => this.makeFuture(
+            () => this.performHttpSync(
+              String(method ?? "GET"),
+              String(url ?? ""),
+              extractHeaderPairs(headers),
+              String(body ?? "")
+            ),
+            true
+          ),
+          serve: (port, handler) => {
+            const handle = this.http.serveAsync(port, handler);
+            return handle;
+          },
+          serveAsync: (port, handler) => {
+            const id = this.nextServerId++;
+            const actualPort = this.resolveVirtualPort(port);
+            const entry = {
+              id,
+              port: actualPort,
+              running: true,
+              handler
+            };
+            this.virtualServers.set(id, entry);
+            this.portToServer.set(actualPort, entry);
+            return { id, port: actualPort };
+          },
+          stopServer: (srv) => {
+            const id = typeof srv === "number" ? srv : Number(srv?.id ?? -1);
+            const entry = this.virtualServers.get(id);
+            if (entry) {
+              entry.running = false;
+              this.virtualServers.delete(id);
+              this.portToServer.delete(entry.port);
+            }
+            return null;
+          },
+          serverPort: (srv) => {
+            if (typeof srv === "number") {
+              const entry = this.virtualServers.get(srv);
+              return entry ? entry.port : -1;
+            }
+            return typeof srv?.port === "number" ? srv.port : -1;
+          }
+        };
+        this.name = name;
+        this.invokeFn = invokeFn || ((fn, args) => typeof fn === "function" ? fn(...args) : fn);
+      }
+      clearServers() {
+        for (const s of this.virtualServers.values()) s.running = false;
+        this.virtualServers.clear();
+        this.portToServer.clear();
+      }
+      resolveVirtualPort(requestedPort) {
+        const p = Math.trunc(Number(requestedPort) || 0);
+        if (p > 0) return p;
+        while (this.portToServer.has(this.nextVirtualPort)) {
+          this.nextVirtualPort++;
+        }
+        return this.nextVirtualPort++;
+      }
+      dispatchVirtualHttp(method, url, headerPairs, body) {
+        const parsed = parseUrlPure(url);
+        if (!isLoopbackHost(parsed.host)) return null;
+        const srv = this.portToServer.get(parsed.port);
+        if (!srv || !srv.running) return null;
+        const req = {
+          method: String(method || "GET").toUpperCase(),
+          path: parsed.path || "/",
+          query: parsed.query || "",
+          version: "HTTP/1.1",
+          headers: pairsToHeaderMap(headerPairs),
+          body: String(body ?? ""),
+          error: ""
+        };
+        try {
+          const resp = this.invokeFn(srv.handler, [req]);
+          const status = Number(resp?.status ?? 200) || 200;
+          const respBody = String(resp?.body ?? "");
+          const ct = String(resp?.contentType ?? "text/plain; charset=utf-8");
+          const headers = /* @__PURE__ */ new Map();
+          headers.set("content-type", ct);
+          headers.set("server", "TypeLang-Coop-HTTP/1.1");
+          return {
+            status,
+            ok: status >= 200 && status < 300,
+            body: respBody,
+            headers,
+            error: ""
+          };
+        } catch (err) {
+          return {
+            status: 500,
+            ok: false,
+            body: String(err?.message || err),
+            headers: /* @__PURE__ */ new Map([["content-type", "text/plain; charset=utf-8"]]),
+            error: ""
+          };
+        }
+      }
+      performHttpSync(method, url, headerPairs, body) {
+        const localHit = this.dispatchVirtualHttp(method, url, headerPairs, body);
+        if (localHit) return localHit;
+        const r = sharedNetBridge.httpRequest(method, url, headerPairs, body);
+        return {
+          status: r.status,
+          ok: r.ok,
+          body: r.body,
+          headers: pairsToHeaderMap(r.headers),
+          error: r.error
+        };
+      }
+      resolveFutureValue(fut) {
+        if (!fut || typeof fut !== "object") return fut;
+        if (fut.$tag === "Future") {
+          if (!fut._settled) {
+            try {
+              fut._value = typeof fut._thunk === "function" ? fut._thunk() : fut._value;
+              fut._error = null;
+            } catch (err) {
+              fut._error = err;
+            }
+            fut._settled = true;
+          }
+          if (fut._error) throw fut._error;
+          return fut._value;
+        }
+        return fut;
+      }
+      makeFuture(thunkOrVal, isThunk = true) {
+        return {
+          $tag: "Future",
+          _settled: !isThunk,
+          _value: isThunk ? null : thunkOrVal,
+          _error: null,
+          _thunk: isThunk ? thunkOrVal : null
+        };
+      }
+    };
+  }
+});
+
 // src/lang/evaluator.ts
 function createInitialRuntimeEnv(stdout, options = {}) {
   const env = {
@@ -15039,16 +16259,16 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   for (const name of jsonEnv.vars.keys()) jsonEnv.exports.add(name);
   registerStdModule("JSON", jsonEnv);
   const SomeCtor = (v) => ({ $tag: "Some", val: v, $args: [v] });
-  const NoneVal = Object.freeze({ $tag: "None", $args: [] });
+  const NoneVal2 = Object.freeze({ $tag: "None", $args: [] });
   env.vars.set("Some", SomeCtor);
-  env.vars.set("None", NoneVal);
+  env.vars.set("None", NoneVal2);
   const optionEnv = {
     vars: /* @__PURE__ */ new Map(),
     modules: /* @__PURE__ */ new Map(),
     exports: /* @__PURE__ */ new Set()
   };
   optionEnv.vars.set("Some", SomeCtor);
-  optionEnv.vars.set("None", NoneVal);
+  optionEnv.vars.set("None", NoneVal2);
   optionEnv.vars.set("pure", (v) => SomeCtor(v));
   optionEnv.vars.set("of", (v) => SomeCtor(v));
   optionEnv.vars.set("isSome", (opt) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some"));
@@ -15058,31 +16278,31 @@ function createInitialRuntimeEnv(stdout, options = {}) {
     if (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function") {
       return SomeCtor(fn(opt.val));
     }
-    return NoneVal;
+    return NoneVal2;
   });
   optionEnv.vars.set("flatMap", (opt, fn) => {
     if (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function") {
       return fn(opt.val);
     }
-    return NoneVal;
+    return NoneVal2;
   });
   optionEnv.vars.set("filter", (opt, pred) => {
     if (opt && typeof opt === "object" && opt.$tag === "Some" && typeof pred === "function") {
-      return pred(opt.val) ? opt : NoneVal;
+      return pred(opt.val) ? opt : NoneVal2;
     }
-    return NoneVal;
+    return NoneVal2;
   });
   optionEnv.vars.set("flatten", (opt) => {
     if (opt && typeof opt === "object" && opt.$tag === "Some") return opt.val;
-    return NoneVal;
+    return NoneVal2;
   });
   optionEnv.vars.set("zip", (optA, optB) => {
     if (optA && typeof optA === "object" && optA.$tag === "Some" && optB && typeof optB === "object" && optB.$tag === "Some") {
       return SomeCtor([optA.val, optB.val]);
     }
-    return NoneVal;
+    return NoneVal2;
   });
-  optionEnv.vars.set("fromNullable", (val) => val === null || val === void 0 ? NoneVal : SomeCtor(val));
+  optionEnv.vars.set("fromNullable", (val) => val === null || val === void 0 ? NoneVal2 : SomeCtor(val));
   optionEnv.vars.set("fold", (opt, defaultVal, fn) => {
     if (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function") {
       return fn(opt.val);
@@ -15149,7 +16369,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   resultEnv.vars.set("toOption", (res) => {
     if (res && typeof res === "object" && res.$tag === "Ok") return SomeCtor(res.val);
-    return NoneVal;
+    return NoneVal2;
   });
   resultEnv.vars.set("fromOption", (opt, errVal) => {
     if (opt && typeof opt === "object" && opt.$tag === "Some") return OkCtor(opt.val);
@@ -15238,7 +16458,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   eitherEnv.vars.set("toOption", (e) => {
     if (e && typeof e === "object" && e.$tag === "Right") return SomeCtor(e.right);
-    return NoneVal;
+    return NoneVal2;
   });
   eitherEnv.vars.set("toResult", (e) => {
     if (e && typeof e === "object" && e.$tag === "Right") return OkCtor(e.right);
@@ -15488,7 +16708,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   const mapFunctor = (fa, fn) => {
     if (fa && typeof fa === "object") {
       if (fa.$tag === "Some") return SomeCtor(fn(fa.val));
-      if (fa.$tag === "None") return NoneVal;
+      if (fa.$tag === "None") return NoneVal2;
       if (fa.$tag === "Ok") return OkCtor(fn(fa.val));
       if (fa.$tag === "Err") return fa;
       if (fa.$tag === "Right") return RightCtor(fn(fa.right));
@@ -15535,7 +16755,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   const apApplicative = (ff, fa) => {
     if (ff && typeof ff === "object" && fa && typeof fa === "object") {
       if (ff.$tag === "Some" && fa.$tag === "Some") return SomeCtor(ff.val(fa.val));
-      if (ff.$tag === "None" || fa.$tag === "None") return NoneVal;
+      if (ff.$tag === "None" || fa.$tag === "None") return NoneVal2;
       if (ff.$tag === "Ok" && fa.$tag === "Ok") return OkCtor(ff.val(fa.val));
       if (ff.$tag === "Err") return ff;
       if (fa.$tag === "Err") return fa;
@@ -15812,7 +17032,8 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   netEnv.vars.set("parseUrl", (url) => parseUrlPure(String(url ?? "")));
   for (const name of netEnv.vars.keys()) netEnv.exports.add(name);
   registerStdModule("Net", netEnv);
-  const extractHeaderPairs = (headers) => {
+  const hostRuntime = options.runtime || getRegisteredHostRuntime() || new CoopHostRuntime((fn, args) => typeof fn === "function" ? fn(...args) : fn);
+  const extractHeaderPairs2 = (headers) => {
     if (headers instanceof Map) {
       return Array.from(headers.entries()).map(([k, v]) => [String(k), String(v)]);
     }
@@ -15821,28 +17042,42 @@ function createInitialRuntimeEnv(stdout, options = {}) {
     }
     return [];
   };
-  const pairsToHeaderMap = (pairs) => {
+  const pairsToHeaderMap2 = (pairs) => {
     const m = /* @__PURE__ */ new Map();
     for (const [k, v] of pairs) m.set(String(k).toLowerCase(), String(v));
     return m;
   };
   const httpEnv = { vars: /* @__PURE__ */ new Map(), modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() };
   httpEnv.vars.set("get", (url) => {
+    if (hostRuntime instanceof CoopHostRuntime) {
+      return hostRuntime.performHttpSync("GET", String(url ?? ""), [], "");
+    }
     const r = sharedNetBridge.httpRequest("GET", String(url ?? ""), [], "");
-    return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap(r.headers), error: r.error };
+    return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap2(r.headers), error: r.error };
   });
   httpEnv.vars.set("post", (url, body) => {
+    if (hostRuntime instanceof CoopHostRuntime) {
+      return hostRuntime.performHttpSync("POST", String(url ?? ""), [], String(body ?? ""));
+    }
     const r = sharedNetBridge.httpRequest("POST", String(url ?? ""), [], String(body ?? ""));
-    return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap(r.headers), error: r.error };
+    return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap2(r.headers), error: r.error };
   });
   httpEnv.vars.set("request", (method, url, headers, body) => {
+    if (hostRuntime instanceof CoopHostRuntime) {
+      return hostRuntime.performHttpSync(
+        String(method ?? "GET"),
+        String(url ?? ""),
+        extractHeaderPairs2(headers),
+        String(body ?? "")
+      );
+    }
     const r = sharedNetBridge.httpRequest(
       String(method ?? "GET"),
       String(url ?? ""),
-      extractHeaderPairs(headers),
+      extractHeaderPairs2(headers),
       String(body ?? "")
     );
-    return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap(r.headers), error: r.error };
+    return { status: r.status, ok: r.ok, body: r.body, headers: pairsToHeaderMap2(r.headers), error: r.error };
   });
   httpEnv.vars.set("readRequest", (sock) => {
     const req = sharedNetBridge.httpReadRequest(Number(sock));
@@ -15851,7 +17086,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
       path: req.path,
       query: req.query,
       version: req.version,
-      headers: pairsToHeaderMap(req.headers),
+      headers: pairsToHeaderMap2(req.headers),
       body: req.body,
       error: req.error
     };
@@ -15862,8 +17097,96 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   );
   httpEnv.vars.set("urlEncode", (s) => urlEncodePure(String(s ?? "")));
   httpEnv.vars.set("urlDecode", (s) => urlDecodePure(String(s ?? "")));
+  httpEnv.vars.set(
+    "response",
+    (status, body, contentType) => hostRuntime.http.response(Number(status), String(body ?? ""), String(contentType ?? ""))
+  );
+  httpEnv.vars.set(
+    "text",
+    (status, body) => hostRuntime.http.text(Number(status), String(body ?? ""))
+  );
+  httpEnv.vars.set(
+    "json",
+    (status, body) => hostRuntime.http.json(Number(status), String(body ?? ""))
+  );
+  httpEnv.vars.set("fetch", (url) => hostRuntime.http.fetch(String(url ?? "")));
+  httpEnv.vars.set(
+    "fetchWith",
+    (method, url, headers, body) => hostRuntime.http.fetchWith(String(method ?? "GET"), String(url ?? ""), headers, String(body ?? ""))
+  );
+  httpEnv.vars.set(
+    "serve",
+    (port, handler) => hostRuntime.http.serve(Number(port), handler)
+  );
+  httpEnv.vars.set(
+    "serveAsync",
+    (port, handler) => hostRuntime.http.serveAsync(Number(port), handler)
+  );
+  httpEnv.vars.set("stopServer", (srv) => {
+    hostRuntime.http.stopServer(srv);
+    return null;
+  });
+  httpEnv.vars.set("serverPort", (srv) => hostRuntime.http.serverPort(srv));
   for (const name of httpEnv.vars.keys()) httpEnv.exports.add(name);
   registerStdModule("HTTP", httpEnv);
+  const asyncEnv = { vars: /* @__PURE__ */ new Map(), modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() };
+  asyncEnv.vars.set("spawn", (fn) => hostRuntime.async.spawn(fn));
+  asyncEnv.vars.set("resolve", (v) => hostRuntime.async.resolve(v));
+  asyncEnv.vars.set("await", (f) => hostRuntime.async.await(f));
+  asyncEnv.vars.set("blockOn", (f) => hostRuntime.async.blockOn(f));
+  asyncEnv.vars.set("all", (fs10) => hostRuntime.async.all(Array.isArray(fs10) ? fs10 : []));
+  asyncEnv.vars.set("race", (fs10) => hostRuntime.async.race(Array.isArray(fs10) ? fs10 : []));
+  asyncEnv.vars.set("sleep", (ms) => hostRuntime.async.sleep(Number(ms) || 0));
+  asyncEnv.vars.set("yieldNow", () => hostRuntime.async.yieldNow());
+  for (const name of asyncEnv.vars.keys()) asyncEnv.exports.add(name);
+  registerStdModule("Async", asyncEnv);
+  const threadEnv = { vars: /* @__PURE__ */ new Map(), modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() };
+  threadEnv.vars.set("spawn", (fn) => hostRuntime.thread.spawn(fn));
+  threadEnv.vars.set("join", (h) => hostRuntime.thread.join(h));
+  threadEnv.vars.set("cpuCount", () => hostRuntime.thread.cpuCount());
+  threadEnv.vars.set("currentId", () => hostRuntime.thread.currentId());
+  threadEnv.vars.set("yieldNow", () => {
+    hostRuntime.thread.yieldNow();
+    return null;
+  });
+  for (const name of threadEnv.vars.keys()) threadEnv.exports.add(name);
+  registerStdModule("Thread", threadEnv);
+  const channelEnv = { vars: /* @__PURE__ */ new Map(), modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() };
+  channelEnv.vars.set("unbounded", () => hostRuntime.channel.unbounded());
+  channelEnv.vars.set("bounded", (cap) => hostRuntime.channel.bounded(Number(cap) || 1));
+  channelEnv.vars.set("send", (ch, v) => hostRuntime.channel.send(ch, v));
+  channelEnv.vars.set("recv", (ch) => hostRuntime.channel.recv(ch));
+  channelEnv.vars.set("tryRecv", (ch) => hostRuntime.channel.tryRecv(ch));
+  channelEnv.vars.set("close", (ch) => {
+    hostRuntime.channel.close(ch);
+    return null;
+  });
+  channelEnv.vars.set("isClosed", (ch) => hostRuntime.channel.isClosed(ch));
+  channelEnv.vars.set("len", (ch) => hostRuntime.channel.len(ch));
+  for (const name of channelEnv.vars.keys()) channelEnv.exports.add(name);
+  registerStdModule("Channel", channelEnv);
+  const syncEnv = { vars: /* @__PURE__ */ new Map(), modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() };
+  syncEnv.vars.set("newMutex", (init) => hostRuntime.sync.newMutex(init));
+  syncEnv.vars.set("withLock", (m, fn) => hostRuntime.sync.withLock(m, fn));
+  syncEnv.vars.set("get", (m) => hostRuntime.sync.get(m));
+  syncEnv.vars.set("set", (m, v) => {
+    hostRuntime.sync.set(m, v);
+    return null;
+  });
+  syncEnv.vars.set("update", (m, fn) => hostRuntime.sync.update(m, fn));
+  syncEnv.vars.set("newAtomic", (init) => hostRuntime.sync.newAtomic(Number(init) || 0));
+  syncEnv.vars.set("load", (a) => hostRuntime.sync.load(a));
+  syncEnv.vars.set("store", (a, v) => {
+    hostRuntime.sync.store(a, Number(v) || 0);
+    return null;
+  });
+  syncEnv.vars.set("add", (a, d) => hostRuntime.sync.add(a, Number(d) || 0));
+  syncEnv.vars.set(
+    "compareAndSwap",
+    (a, exp, des) => hostRuntime.sync.compareAndSwap(a, Number(exp) || 0, Number(des) || 0)
+  );
+  for (const name of syncEnv.vars.keys()) syncEnv.exports.add(name);
+  registerStdModule("Sync", syncEnv);
   const wrapState = (fn) => ({
     $tag: "State",
     run: typeof fn === "function" ? fn : (s) => [null, s]
@@ -16196,6 +17519,9 @@ function formatValue(val, visited = /* @__PURE__ */ new Set()) {
     if (visited.has(val)) return "...";
     visited.add(val);
     if (val.$tag) {
+      if (val.$tag === "Future" || val.$tag === "Channel" || val.$tag === "ThreadHandle" || val.$tag === "Mutex" || val.$tag === "Atomic") {
+        return `<${val.$tag}>`;
+      }
       if (Array.isArray(val.$args)) {
         return val.$args.length === 0 ? val.$tag : `${val.$tag}(${val.$args.map((v) => formatValue(v, visited)).join(", ")})`;
       }
@@ -16218,6 +17544,7 @@ var init_evaluator = __esm({
     init_ast();
     init_net_bridge();
     init_stdlibRegistry();
+    init_runtime_adapter();
     BreakSignal = class {
     };
     ContinueSignal = class {
@@ -16235,6 +17562,7 @@ var init_evaluator = __esm({
         this.activeThrowReported = false;
         this.allowUnsafeEval = Boolean(options.allowUnsafeEval);
         this.debugHook = options.debugHook;
+        this.runtime = options.runtime;
       }
       evalExpression(expr, env) {
         const prevHook = this.debugHook;
@@ -16267,7 +17595,7 @@ var init_evaluator = __esm({
           };
         }
         this.recursionDepth = 0;
-        const env = customEnv ?? createInitialRuntimeEnv(this.stdout, { allowUnsafeEval: this.allowUnsafeEval });
+        const env = customEnv ?? createInitialRuntimeEnv(this.stdout, { allowUnsafeEval: this.allowUnsafeEval, runtime: this.runtime });
         let lastResult = null;
         try {
           for (const stmt of program.statements) {
@@ -19476,6 +20804,46 @@ var init_core_codegen_llvm = __esm({
           "declare i1 @HTTP_writeResponse(double, double, ptr, ptr)",
           "declare ptr @HTTP_urlEncode(ptr)",
           "declare ptr @HTTP_urlDecode(ptr)",
+          "declare ptr @HTTP_response(double, ptr, ptr)",
+          "declare ptr @HTTP_text(double, ptr)",
+          "declare ptr @HTTP_json(double, ptr)",
+          "declare ptr @HTTP_fetch(ptr)",
+          "declare ptr @HTTP_fetchWith(ptr, ptr, ptr, ptr)",
+          "declare void @HTTP_serve(double, ptr)",
+          "declare ptr @HTTP_serveAsync(double, ptr)",
+          "declare void @HTTP_stopServer(ptr)",
+          "declare double @HTTP_serverPort(ptr)",
+          "declare ptr @Async_spawn(ptr)",
+          "declare ptr @Async_resolve(ptr)",
+          "declare ptr @Async_await(ptr)",
+          "declare ptr @Async_blockOn(ptr)",
+          "declare ptr @Async_all(ptr)",
+          "declare ptr @Async_race(ptr)",
+          "declare ptr @Async_sleep(double)",
+          "declare ptr @Async_yieldNow()",
+          "declare ptr @Thread_spawn(ptr)",
+          "declare ptr @Thread_join(ptr)",
+          "declare double @Thread_cpuCount()",
+          "declare double @Thread_currentId()",
+          "declare void @Thread_yieldNow()",
+          "declare ptr @Channel_unbounded()",
+          "declare ptr @Channel_bounded(double)",
+          "declare i1 @Channel_send(ptr, ptr)",
+          "declare ptr @Channel_recv(ptr)",
+          "declare ptr @Channel_tryRecv(ptr)",
+          "declare void @Channel_close(ptr)",
+          "declare i1 @Channel_isClosed(ptr)",
+          "declare double @Channel_len(ptr)",
+          "declare ptr @Sync_newMutex(ptr)",
+          "declare ptr @Sync_withLock(ptr, ptr)",
+          "declare ptr @Sync_get(ptr)",
+          "declare void @Sync_set(ptr, ptr)",
+          "declare ptr @Sync_update(ptr, ptr)",
+          "declare ptr @Sync_newAtomic(double)",
+          "declare double @Sync_load(ptr)",
+          "declare void @Sync_store(ptr, double)",
+          "declare double @Sync_add(ptr, double)",
+          "declare i1 @Sync_compareAndSwap(ptr, double, double)",
           "declare void @IO_eprintln(ptr)",
           "declare void @_tl_array_register(ptr)",
           "declare ptr @_tl_array_push(ptr, ptr)",
@@ -19638,6 +21006,46 @@ var init_core_codegen_llvm = __esm({
           "HTTP_writeResponse",
           "HTTP_urlEncode",
           "HTTP_urlDecode",
+          "HTTP_response",
+          "HTTP_text",
+          "HTTP_json",
+          "HTTP_fetch",
+          "HTTP_fetchWith",
+          "HTTP_serve",
+          "HTTP_serveAsync",
+          "HTTP_stopServer",
+          "HTTP_serverPort",
+          "Async_spawn",
+          "Async_resolve",
+          "Async_await",
+          "Async_blockOn",
+          "Async_all",
+          "Async_race",
+          "Async_sleep",
+          "Async_yieldNow",
+          "Thread_spawn",
+          "Thread_join",
+          "Thread_cpuCount",
+          "Thread_currentId",
+          "Thread_yieldNow",
+          "Channel_unbounded",
+          "Channel_bounded",
+          "Channel_send",
+          "Channel_recv",
+          "Channel_tryRecv",
+          "Channel_close",
+          "Channel_isClosed",
+          "Channel_len",
+          "Sync_newMutex",
+          "Sync_withLock",
+          "Sync_get",
+          "Sync_set",
+          "Sync_update",
+          "Sync_newAtomic",
+          "Sync_load",
+          "Sync_store",
+          "Sync_add",
+          "Sync_compareAndSwap",
           "_tl_array_register",
           "_tl_index_get",
           "_tl_index_set",
@@ -20001,7 +21409,10 @@ var init_core_codegen_llvm = __esm({
                 "FS_mkdir",
                 "FS_remove",
                 "Net_setTimeout",
-                "HTTP_writeResponse"
+                "HTTP_writeResponse",
+                "Channel_send",
+                "Channel_isClosed",
+                "Sync_compareAndSwap"
               ].includes(callee.name)) {
                 return { type: "i1", kind: "bool" };
               }
@@ -20090,6 +21501,18 @@ var init_core_codegen_llvm = __esm({
                 "Net_send",
                 "Net_localPort",
                 "Net_close",
+                "HTTP_serve",
+                "HTTP_stopServer",
+                "HTTP_serverPort",
+                "Thread_cpuCount",
+                "Thread_currentId",
+                "Thread_yieldNow",
+                "Channel_close",
+                "Channel_len",
+                "Sync_set",
+                "Sync_load",
+                "Sync_store",
+                "Sync_add",
                 "parse_int",
                 "parse_float",
                 "time_now"
@@ -22437,6 +23860,191 @@ var init_core_codegen_llvm = __esm({
             lines.push(`  ${reg} = call ptr @${name}(ptr ${s.reg})`);
             return { reg, type: "ptr", kind: "string" };
           }
+          if (name === "HTTP_response" && args.length >= 3) {
+            const st = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const b = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+            const ct = this.ensureString(this.compileExpr(args[2], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @HTTP_response(double ${st.reg}, ptr ${b.reg}, ptr ${ct.reg})`);
+            return { reg, type: "ptr", kind: "record" };
+          }
+          if ((name === "HTTP_text" || name === "HTTP_json") && args.length >= 2) {
+            const st = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const b = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(double ${st.reg}, ptr ${b.reg})`);
+            return { reg, type: "ptr", kind: "record" };
+          }
+          if (name === "HTTP_fetch" && args.length >= 1) {
+            const u = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @HTTP_fetch(ptr ${u.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "HTTP_fetchWith" && args.length >= 4) {
+            const m = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const u = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+            const h = this.boxValue(this.compileExpr(args[2], env, lines), lines);
+            const b = this.ensureString(this.compileExpr(args[3], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @HTTP_fetchWith(ptr ${m.reg}, ptr ${u.reg}, ptr ${h.reg}, ptr ${b.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "HTTP_serve" && args.length >= 2) {
+            const p = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const h = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+            lines.push(`  call void @HTTP_serve(double ${p.reg}, ptr ${h.reg})`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "HTTP_serveAsync" && args.length >= 2) {
+            const p = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const h = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @HTTP_serveAsync(double ${p.reg}, ptr ${h.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "HTTP_stopServer" && args.length >= 1) {
+            const s = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            lines.push(`  call void @HTTP_stopServer(ptr ${s.reg})`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "HTTP_serverPort" && args.length >= 1) {
+            const s = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @HTTP_serverPort(ptr ${s.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if ((name === "Async_spawn" || name === "Async_resolve" || name === "Async_await" || name === "Async_blockOn" || name === "Async_all" || name === "Async_race") && args.length >= 1) {
+            const a0 = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${a0.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Async_sleep" && args.length >= 1) {
+            const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Async_sleep(double ${ms.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Async_yieldNow") {
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Async_yieldNow()`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if ((name === "Thread_spawn" || name === "Thread_join") && args.length >= 1) {
+            const a0 = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${a0.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Thread_cpuCount" || name === "Thread_currentId") {
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @${name}()`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Thread_yieldNow") {
+            lines.push(`  call void @Thread_yieldNow()`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "Channel_unbounded") {
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Channel_unbounded()`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Channel_bounded" && args.length >= 1) {
+            const cap = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Channel_bounded(double ${cap.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Channel_send" && args.length >= 2) {
+            const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const val = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @Channel_send(ptr ${ch.reg}, ptr ${val.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
+          if ((name === "Channel_recv" || name === "Channel_tryRecv") && args.length >= 1) {
+            const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${ch.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Channel_close" && args.length >= 1) {
+            const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            lines.push(`  call void @Channel_close(ptr ${ch.reg})`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "Channel_isClosed" && args.length >= 1) {
+            const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @Channel_isClosed(ptr ${ch.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
+          if (name === "Channel_len" && args.length >= 1) {
+            const ch = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @Channel_len(ptr ${ch.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Sync_newMutex" && args.length >= 1) {
+            const init = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Sync_newMutex(ptr ${init.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if ((name === "Sync_withLock" || name === "Sync_update") && args.length >= 2) {
+            const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const fn = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${m.reg}, ptr ${fn.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Sync_get" && args.length >= 1) {
+            const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Sync_get(ptr ${m.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Sync_set" && args.length >= 2) {
+            const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const v = this.boxValue(this.compileExpr(args[1], env, lines), lines);
+            lines.push(`  call void @Sync_set(ptr ${m.reg}, ptr ${v.reg})`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "Sync_newAtomic" && args.length >= 1) {
+            const v = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Sync_newAtomic(double ${v.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "Sync_load" && args.length >= 1) {
+            const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @Sync_load(ptr ${a.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Sync_store" && args.length >= 2) {
+            const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const v = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+            lines.push(`  call void @Sync_store(ptr ${a.reg}, double ${v.reg})`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "Sync_add" && args.length >= 2) {
+            const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const delta = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @Sync_add(ptr ${a.reg}, double ${delta.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Sync_compareAndSwap" && args.length >= 3) {
+            const a = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const exp = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+            const des = this.ensureDouble(this.compileExpr(args[2], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @Sync_compareAndSwap(ptr ${a.reg}, double ${exp.reg}, double ${des.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
           if (name === "tl_frame_begin" || name === "tl_frame_end") {
             lines.push(`  call void @${name}()`);
             return { reg: "0.0", type: "double", kind: "number" };
@@ -23012,6 +24620,7 @@ var LLVMExitSignal, LLVMInterpreter;
 var init_llvm_interpreter = __esm({
   "src/lang/llvm_interpreter.ts"() {
     init_net_bridge();
+    init_runtime_adapter();
     LLVMExitSignal = class {
       constructor(code, message) {
         this.code = code;
@@ -23032,6 +24641,53 @@ var init_llvm_interpreter = __esm({
         this.runtimeArgs = [];
         this.virtualFiles = /* @__PURE__ */ new Map();
       }
+      buildLLVMRecord(fields) {
+        const recPtr = this.nextHeapPtr++;
+        const slotKeys = Object.keys(fields);
+        const rec = {
+          _ptr: recPtr,
+          _isRecord: true,
+          _rec: fields,
+          _slots: slotKeys.map((k) => fields[k]),
+          _slotKeys: slotKeys
+        };
+        this.heap.set(recPtr, rec);
+        return rec;
+      }
+      buildLLVMHttpResponse(r) {
+        const mapPtr = this.nextHeapPtr++;
+        const hMap = /* @__PURE__ */ new Map();
+        if (r.headers instanceof Map) {
+          for (const [k, v] of r.headers.entries()) hMap.set(String(k).toLowerCase(), String(v));
+        }
+        const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
+        this.heap.set(mapPtr, mapObj);
+        return this.buildLLVMRecord({
+          status: this.boxNumber(Number(r.status) || 0),
+          ok: this.boxBool(Boolean(r.ok)),
+          body: String(r.body ?? ""),
+          headers: mapObj,
+          error: String(r.error ?? "")
+        });
+      }
+      buildLLVMHttpRequest(req) {
+        const mapPtr = this.nextHeapPtr++;
+        const hMap = /* @__PURE__ */ new Map();
+        if (req.headers instanceof Map) {
+          for (const [k, v] of req.headers.entries()) hMap.set(String(k).toLowerCase(), String(v));
+        }
+        const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
+        this.heap.set(mapPtr, mapObj);
+        return this.buildLLVMRecord({
+          method: String(req.method ?? "GET"),
+          path: String(req.path ?? "/"),
+          query: String(req.query ?? ""),
+          version: String(req.version ?? "HTTP/1.1"),
+          headers: mapObj,
+          body: String(req.body ?? ""),
+          error: String(req.error ?? "")
+        });
+      }
       execute(llvmCode, options = {}) {
         const startTime = performance.now();
         this.globals.clear();
@@ -23046,6 +24702,7 @@ var init_llvm_interpreter = __esm({
         this.virtualFiles = new Map(Object.entries(options.files || {}));
         this.onReadFile = options.onReadFile;
         this.onWriteFile = options.onWriteFile;
+        this.hostRuntime = options.runtime || getRegisteredHostRuntime() || new CoopHostRuntime((fn, fnArgs) => this.invokeClosure(fn, fnArgs), "llvm-ssa-coop");
         try {
           this.parseModule(llvmCode);
           let mainFn = this.functions.get("main");
@@ -25606,46 +27263,34 @@ var init_llvm_interpreter = __esm({
               }
               body = this.unwrapString(args[3]);
             }
+            if (this.hostRuntime instanceof CoopHostRuntime) {
+              const r = this.hostRuntime.performHttpSync(method, url, headerPairs, body);
+              return { handled: true, value: this.buildLLVMHttpResponse(r) };
+            }
             const res = sharedNetBridge.httpRequest(method, url, headerPairs, body);
-            const mapPtr = this.nextHeapPtr++;
             const hMap = /* @__PURE__ */ new Map();
             for (const [k, v] of res.headers) hMap.set(k.toLowerCase(), v);
-            const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
-            this.heap.set(mapPtr, mapObj);
-            const recPtr = this.nextHeapPtr++;
-            const fields = {
-              status: this.boxNumber(res.status),
-              ok: this.boxBool(res.ok),
-              body: res.body,
-              headers: mapObj,
-              error: res.error
+            return {
+              handled: true,
+              value: this.buildLLVMHttpResponse({ status: res.status, ok: res.ok, body: res.body, headers: hMap, error: res.error })
             };
-            const slotKeys = Object.keys(fields);
-            const rec = { _ptr: recPtr, _isRecord: true, _rec: fields, _slots: slotKeys.map((k) => fields[k]), _slotKeys: slotKeys };
-            this.heap.set(recPtr, rec);
-            return { handled: true, value: rec };
           }
           case "HTTP_readRequest": {
             const req = sharedNetBridge.httpReadRequest(this.unboxNumber(args[0]));
-            const mapPtr = this.nextHeapPtr++;
             const hMap = /* @__PURE__ */ new Map();
             for (const [k, v] of req.headers) hMap.set(k.toLowerCase(), v);
-            const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
-            this.heap.set(mapPtr, mapObj);
-            const recPtr = this.nextHeapPtr++;
-            const fields = {
-              method: req.method,
-              path: req.path,
-              query: req.query,
-              version: req.version,
-              headers: mapObj,
-              body: req.body,
-              error: req.error
+            return {
+              handled: true,
+              value: this.buildLLVMHttpRequest({
+                method: req.method,
+                path: req.path,
+                query: req.query,
+                version: req.version,
+                headers: hMap,
+                body: req.body,
+                error: req.error
+              })
             };
-            const slotKeys = Object.keys(fields);
-            const rec = { _ptr: recPtr, _isRecord: true, _rec: fields, _slots: slotKeys.map((k) => fields[k]), _slotKeys: slotKeys };
-            this.heap.set(recPtr, rec);
-            return { handled: true, value: rec };
           }
           case "HTTP_writeResponse":
             return {
@@ -25661,6 +27306,238 @@ var init_llvm_interpreter = __esm({
             return { handled: true, value: urlEncodePure(this.unwrapString(args[0])) };
           case "HTTP_urlDecode":
             return { handled: true, value: urlDecodePure(this.unwrapString(args[0])) };
+          case "HTTP_response":
+            return {
+              handled: true,
+              value: this.buildLLVMRecord({
+                status: this.boxNumber(Math.trunc(this.unboxNumber(args[0]) || 200)),
+                body: this.unwrapString(args[1]),
+                contentType: this.unwrapString(args[2]) || "text/plain; charset=utf-8"
+              })
+            };
+          case "HTTP_text":
+            return {
+              handled: true,
+              value: this.buildLLVMRecord({
+                status: this.boxNumber(Math.trunc(this.unboxNumber(args[0]) || 200)),
+                body: this.unwrapString(args[1]),
+                contentType: "text/plain; charset=utf-8"
+              })
+            };
+          case "HTTP_json":
+            return {
+              handled: true,
+              value: this.buildLLVMRecord({
+                status: this.boxNumber(Math.trunc(this.unboxNumber(args[0]) || 200)),
+                body: this.unwrapString(args[1]),
+                contentType: "application/json; charset=utf-8"
+              })
+            };
+          case "HTTP_fetch": {
+            const url = this.unwrapString(args[0]);
+            const fut = this.hostRuntime.http.fetch(url);
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "HTTP_fetchWith": {
+            const method = this.unwrapString(args[0]);
+            const url = this.unwrapString(args[1]);
+            const hdrObj = args[2];
+            const pairs = [];
+            if (hdrObj && typeof hdrObj === "object" && hdrObj._isMap && hdrObj._map instanceof Map) {
+              for (const [k, v] of hdrObj._map.entries()) pairs.push([String(k), this.unwrapString(v)]);
+            } else if (hdrObj && typeof hdrObj === "object" && hdrObj._isRecord && hdrObj._rec) {
+              for (const [k, v] of Object.entries(hdrObj._rec)) pairs.push([k, this.unwrapString(v)]);
+            } else {
+              pairs.push(...extractHeaderPairs(hdrObj));
+            }
+            const body = this.unwrapString(args[3]);
+            const hdrMap = new Map(pairs);
+            const fut = this.hostRuntime.http.fetchWith(method, url, hdrMap, body);
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "HTTP_serve":
+          case "HTTP_serveAsync": {
+            const port = Math.trunc(this.unboxNumber(args[0]) || 0);
+            const handlerClosure = args[1];
+            const wrappedHandler = (tlReq) => {
+              const llvmReq = this.buildLLVMHttpRequest(tlReq);
+              const resp = this.invokeClosure(handlerClosure, [llvmReq]);
+              const r = resp && resp._rec ? resp._rec : resp || {};
+              return {
+                status: Math.trunc(this.unboxNumber(r.status) || 200),
+                body: this.unwrapString(r.body),
+                contentType: this.unwrapString(r.contentType) || "text/plain; charset=utf-8"
+              };
+            };
+            const srv = name === "HTTP_serve" ? this.hostRuntime.http.serve(port, wrappedHandler) : this.hostRuntime.http.serveAsync(port, wrappedHandler);
+            const srvId = typeof srv?.id === "number" ? srv.id : 0;
+            const srvPort = typeof srv?.port === "number" ? srv.port : port;
+            return {
+              handled: true,
+              value: this.buildLLVMRecord({
+                id: this.boxNumber(srvId),
+                port: this.boxNumber(srvPort)
+              })
+            };
+          }
+          case "HTTP_stopServer": {
+            const s = args[0];
+            const id = s && s._rec ? Math.trunc(this.unboxNumber(s._rec.id)) : Math.trunc(this.unboxNumber(s));
+            this.hostRuntime.http.stopServer({ id });
+            return { handled: true, value: 0 };
+          }
+          case "HTTP_serverPort": {
+            const s = args[0];
+            if (s && s._rec && s._rec.port !== void 0) {
+              return { handled: true, value: this.unboxNumber(s._rec.port) };
+            }
+            return { handled: true, value: this.hostRuntime.http.serverPort(s) };
+          }
+          case "Async_spawn": {
+            const fn = args[0];
+            const fut = this.hostRuntime.async.spawn(() => this.invokeClosure(fn, []));
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "Async_resolve": {
+            const fut = this.hostRuntime.async.resolve(args[0]);
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "Async_await":
+          case "Async_blockOn": {
+            const raw = args[0];
+            const inner = raw && raw._isFuture ? raw.inner : raw;
+            const val = this.hostRuntime.async.await(inner);
+            if (val && typeof val === "object" && "status" in val && "ok" in val && "body" in val && !val._isRecord) {
+              return { handled: true, value: this.buildLLVMHttpResponse(val) };
+            }
+            return { handled: true, value: val };
+          }
+          case "Async_all": {
+            const elems = this.extractArrayElements(args[0]).map((f) => f && f._isFuture ? f.inner : f);
+            const fut = this.hostRuntime.async.all(elems);
+            return {
+              handled: true,
+              value: {
+                _isFuture: true,
+                _mapArray: (arr) => this.makeArrayObject(
+                  arr.map(
+                    (item) => item && typeof item === "object" && "status" in item && "ok" in item && "body" in item && !item._isRecord ? this.buildLLVMHttpResponse(item) : this.boxIfPrimitive(item)
+                  )
+                ),
+                inner: {
+                  $tag: "Future",
+                  _settled: false,
+                  _thunk: () => {
+                    const arr = this.hostRuntime.async.await(fut);
+                    const mapped = Array.isArray(arr) ? arr.map(
+                      (item) => item && typeof item === "object" && "status" in item && "ok" in item && "body" in item && !item._isRecord ? this.buildLLVMHttpResponse(item) : this.boxIfPrimitive(item)
+                    ) : [];
+                    return this.makeArrayObject(mapped);
+                  }
+                }
+              }
+            };
+          }
+          case "Async_race": {
+            const elems = this.extractArrayElements(args[0]).map((f) => f && f._isFuture ? f.inner : f);
+            const fut = this.hostRuntime.async.race(elems);
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "Async_sleep": {
+            const ms = this.unboxNumber(args[0]);
+            const fut = this.hostRuntime.async.sleep(ms);
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "Async_yieldNow": {
+            const fut = this.hostRuntime.async.yieldNow();
+            return { handled: true, value: { _isFuture: true, inner: fut } };
+          }
+          case "Thread_spawn": {
+            const fn = args[0];
+            const handle = this.hostRuntime.thread.spawn(() => this.invokeClosure(fn, []));
+            return { handled: true, value: { _isThread: true, handle } };
+          }
+          case "Thread_join": {
+            const h = args[0];
+            const res = this.hostRuntime.thread.join(h && h._isThread ? h.handle : h);
+            return {
+              handled: true,
+              value: res && res.$tag === "Ok" ? this.makeCtorVal("Ok", res.val) : this.makeCtorVal("Err", String(res?.err ?? "Thread join failed"))
+            };
+          }
+          case "Thread_cpuCount":
+            return { handled: true, value: this.hostRuntime.thread.cpuCount() };
+          case "Thread_currentId":
+            return { handled: true, value: this.hostRuntime.thread.currentId() };
+          case "Thread_yieldNow":
+            this.hostRuntime.thread.yieldNow();
+            return { handled: true, value: 0 };
+          case "Channel_unbounded":
+            return { handled: true, value: this.hostRuntime.channel.unbounded() };
+          case "Channel_bounded":
+            return { handled: true, value: this.hostRuntime.channel.bounded(this.unboxNumber(args[0])) };
+          case "Channel_send":
+            return { handled: true, value: Boolean(this.hostRuntime.channel.send(args[0], args[1])) };
+          case "Channel_recv": {
+            const opt = this.hostRuntime.channel.recv(args[0]);
+            return {
+              handled: true,
+              value: opt && opt.$tag === "Some" ? this.makeCtorVal("Some", opt.val) : this.makeCtorVal("None")
+            };
+          }
+          case "Channel_tryRecv": {
+            const opt = this.hostRuntime.channel.tryRecv(args[0]);
+            return {
+              handled: true,
+              value: opt && opt.$tag === "Some" ? this.makeCtorVal("Some", opt.val) : this.makeCtorVal("None")
+            };
+          }
+          case "Channel_close":
+            this.hostRuntime.channel.close(args[0]);
+            return { handled: true, value: 0 };
+          case "Channel_isClosed":
+            return { handled: true, value: this.hostRuntime.channel.isClosed(args[0]) };
+          case "Channel_len":
+            return { handled: true, value: this.hostRuntime.channel.len(args[0]) };
+          case "Sync_newMutex":
+            return { handled: true, value: this.hostRuntime.sync.newMutex(args[0]) };
+          case "Sync_withLock": {
+            const fn = args[1];
+            return {
+              handled: true,
+              value: this.hostRuntime.sync.withLock(args[0], (val) => this.invokeClosure(fn, [val]))
+            };
+          }
+          case "Sync_get":
+            return { handled: true, value: this.hostRuntime.sync.get(args[0]) };
+          case "Sync_set":
+            this.hostRuntime.sync.set(args[0], args[1]);
+            return { handled: true, value: 0 };
+          case "Sync_update": {
+            const fn = args[1];
+            return {
+              handled: true,
+              value: this.hostRuntime.sync.update(args[0], (val) => this.invokeClosure(fn, [val]))
+            };
+          }
+          case "Sync_newAtomic":
+            return { handled: true, value: this.hostRuntime.sync.newAtomic(this.unboxNumber(args[0])) };
+          case "Sync_load":
+            return { handled: true, value: this.hostRuntime.sync.load(args[0]) };
+          case "Sync_store":
+            this.hostRuntime.sync.store(args[0], this.unboxNumber(args[1]));
+            return { handled: true, value: 0 };
+          case "Sync_add":
+            return { handled: true, value: this.hostRuntime.sync.add(args[0], this.unboxNumber(args[1])) };
+          case "Sync_compareAndSwap":
+            return {
+              handled: true,
+              value: this.hostRuntime.sync.compareAndSwap(
+                args[0],
+                this.unboxNumber(args[1]),
+                this.unboxNumber(args[2])
+              )
+            };
           case "FS_writeFile":
           case "write_file": {
             const path16 = this.unwrapString(args[0]);
@@ -27989,7 +29866,97 @@ var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
   "tl_frame_begin",
   "tl_frame_end",
   "tl_frame_alloc",
-  "tl_frame_bytes_used"
+  "tl_frame_bytes_used",
+  "Map_new",
+  "Map_set",
+  "Map_get",
+  "Map_has",
+  "Map_delete",
+  "Map_keys",
+  "Map_values",
+  "Map_entries",
+  "Map_size",
+  "Map_clear",
+  "Set_new",
+  "Set_add",
+  "Set_has",
+  "Set_delete",
+  "Set_values",
+  "Set_size",
+  "Set_clear",
+  "JSON_parse",
+  "JSON_stringify",
+  "OS_args",
+  "OS_argCount",
+  "OS_env",
+  "OS_exit",
+  "OS_sleep",
+  "FS_readFile",
+  "FS_writeFile",
+  "FS_exists",
+  "FS_readDir",
+  "FS_mkdir",
+  "FS_remove",
+  "IO_eprintln",
+  "Net_connect",
+  "Net_listen",
+  "Net_accept",
+  "Net_send",
+  "Net_recv",
+  "Net_recvAll",
+  "Net_close",
+  "Net_localPort",
+  "Net_setTimeout",
+  "Net_resolve",
+  "Net_lastError",
+  "Net_parseUrl",
+  "HTTP_get",
+  "HTTP_post",
+  "HTTP_request",
+  "HTTP_readRequest",
+  "HTTP_writeResponse",
+  "HTTP_urlEncode",
+  "HTTP_urlDecode",
+  "HTTP_response",
+  "HTTP_text",
+  "HTTP_json",
+  "HTTP_fetch",
+  "HTTP_fetchWith",
+  "HTTP_serve",
+  "HTTP_serveAsync",
+  "HTTP_stopServer",
+  "HTTP_serverPort",
+  "Async_spawn",
+  "Async_resolve",
+  "Async_await",
+  "Async_blockOn",
+  "Async_all",
+  "Async_race",
+  "Async_sleep",
+  "Async_yieldNow",
+  "Thread_spawn",
+  "Thread_join",
+  "Thread_cpuCount",
+  "Thread_currentId",
+  "Thread_yieldNow",
+  "Channel_unbounded",
+  "Channel_bounded",
+  "Channel_send",
+  "Channel_recv",
+  "Channel_tryRecv",
+  "Channel_close",
+  "Channel_isClosed",
+  "Channel_len",
+  "Sync_newMutex",
+  "Sync_withLock",
+  "Sync_get",
+  "Sync_set",
+  "Sync_update",
+  "Sync_newAtomic",
+  "Sync_load",
+  "Sync_store",
+  "Sync_add",
+  "Sync_compareAndSwap"
 ]);
 var CoreCCodeGen = class {
   constructor() {
@@ -28474,7 +30441,7 @@ ${lamLines.join("\n")}
     }
   }
   isZeroArgBuiltin(name) {
-    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty";
+    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded";
   }
   isBuiltinName(name) {
     return [
@@ -28690,7 +30657,106 @@ ${lamLines.join("\n")}
       "Node_send",
       "Node_json",
       "Node_status",
-      "Node_now"
+      "Node_now",
+      // Map / Set / JSON / OS / FS / IO
+      "Map_new",
+      "Map_set",
+      "Map_get",
+      "Map_has",
+      "Map_delete",
+      "Map_keys",
+      "Map_values",
+      "Map_entries",
+      "Map_size",
+      "Map_clear",
+      "Set_new",
+      "Set_add",
+      "Set_has",
+      "Set_delete",
+      "Set_values",
+      "Set_size",
+      "Set_clear",
+      "JSON_parse",
+      "JSON_stringify",
+      "OS_args",
+      "args",
+      "OS_argCount",
+      "arg_count",
+      "OS_env",
+      "OS_exit",
+      "exit",
+      "OS_sleep",
+      "FS_readFile",
+      "read_file",
+      "FS_writeFile",
+      "write_file",
+      "FS_exists",
+      "FS_readDir",
+      "FS_mkdir",
+      "FS_remove",
+      "IO_eprintln",
+      "eprintln",
+      // Net / HTTP
+      "Net_connect",
+      "Net_listen",
+      "Net_accept",
+      "Net_send",
+      "Net_recv",
+      "Net_recvAll",
+      "Net_close",
+      "Net_localPort",
+      "Net_setTimeout",
+      "Net_resolve",
+      "Net_lastError",
+      "Net_parseUrl",
+      "HTTP_get",
+      "HTTP_post",
+      "HTTP_request",
+      "HTTP_readRequest",
+      "HTTP_writeResponse",
+      "HTTP_urlEncode",
+      "HTTP_urlDecode",
+      "HTTP_response",
+      "HTTP_text",
+      "HTTP_json",
+      "HTTP_fetch",
+      "HTTP_fetchWith",
+      "HTTP_serve",
+      "HTTP_serveAsync",
+      "HTTP_stopServer",
+      "HTTP_serverPort",
+      // Async / Thread / Channel / Sync
+      "Async_spawn",
+      "Async_resolve",
+      "Async_await",
+      "Async_blockOn",
+      "Async_all",
+      "Async_race",
+      "Async_sleep",
+      "Async_yieldNow",
+      "Thread_spawn",
+      "Thread_join",
+      "Thread_cpuCount",
+      "Thread_currentId",
+      "Thread_yieldNow",
+      "Channel_unbounded",
+      "Channel_bounded",
+      "Channel_send",
+      "Channel_recv",
+      "Channel_tryRecv",
+      "Channel_close",
+      "Channel_isClosed",
+      "Channel_len",
+      "Sync_newMutex",
+      "Sync_withLock",
+      "Sync_get",
+      "Sync_set",
+      "Sync_update",
+      "Sync_newAtomic",
+      "Sync_load",
+      "Sync_store",
+      "Sync_add",
+      "Sync_compareAndSwap"
     ].includes(name);
   }
   emitBuiltinCall(name, args, env, lines, indent) {
@@ -29089,6 +31155,209 @@ ${lamLines.join("\n")}
         return this.emitTempExpr(`Node_status(${g(0)}, ${g(1)})`, lines, indent);
       case "Node_now":
         return this.emitTempExpr("Node_now()", lines, indent);
+      // Map / Set / JSON
+      case "Map_new":
+        return this.emitTempExpr("Map_new()", lines, indent);
+      case "Map_set":
+        return this.emitTempExpr(`Map_set(${g(0)}, ${s(1)}, ${g(2)})`, lines, indent);
+      case "Map_get":
+        return this.emitTempExpr(`Map_get(${g(0)}, ${s(1)})`, lines, indent);
+      case "Map_has":
+        return this.emitTempExpr(`_tl_box_bool(Map_has(${g(0)}, ${s(1)}))`, lines, indent);
+      case "Map_delete":
+        return this.emitTempExpr(`_tl_box_bool(Map_delete(${g(0)}, ${s(1)}))`, lines, indent);
+      case "Map_keys":
+        return this.emitTempExpr(`Map_keys(${g(0)})`, lines, indent);
+      case "Map_values":
+        return this.emitTempExpr(`Map_values(${g(0)})`, lines, indent);
+      case "Map_entries":
+        return this.emitTempExpr(`Map_entries(${g(0)})`, lines, indent);
+      case "Map_size":
+        return this.emitTempExpr(`_tl_box_double(Map_size(${g(0)}))`, lines, indent);
+      case "Map_clear":
+        lines.push(`${indent}Map_clear(${g(0)});`);
+        return "NULL";
+      case "Set_new":
+        return this.emitTempExpr("Set_new()", lines, indent);
+      case "Set_add":
+        return this.emitTempExpr(`Set_add(${g(0)}, ${g(1)})`, lines, indent);
+      case "Set_has":
+        return this.emitTempExpr(`_tl_box_bool(Set_has(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Set_delete":
+        return this.emitTempExpr(`_tl_box_bool(Set_delete(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Set_values":
+        return this.emitTempExpr(`Set_values(${g(0)})`, lines, indent);
+      case "Set_size":
+        return this.emitTempExpr(`_tl_box_double(Set_size(${g(0)}))`, lines, indent);
+      case "Set_clear":
+        lines.push(`${indent}Set_clear(${g(0)});`);
+        return "NULL";
+      case "JSON_parse":
+        return this.emitTempExpr(`JSON_parse(${s(0)})`, lines, indent);
+      case "JSON_stringify":
+        return this.emitTempExpr(`(void*)JSON_stringify(${g(0)})`, lines, indent);
+      // OS / FS / IO
+      case "OS_args":
+      case "args":
+        return this.emitTempExpr("OS_args()", lines, indent);
+      case "OS_argCount":
+      case "arg_count":
+        return this.emitTempExpr("_tl_box_double(OS_argCount())", lines, indent);
+      case "OS_env":
+        return this.emitTempExpr(`(void*)OS_env(${s(0)})`, lines, indent);
+      case "OS_exit":
+      case "exit":
+        lines.push(`${indent}OS_exit(${d(0)});`);
+        return "NULL";
+      case "OS_sleep":
+        lines.push(`${indent}OS_sleep(${d(0)});`);
+        return "NULL";
+      case "FS_readFile":
+      case "read_file":
+        return this.emitTempExpr(`(void*)FS_readFile(${s(0)})`, lines, indent);
+      case "FS_writeFile":
+      case "write_file":
+        lines.push(`${indent}FS_writeFile(${s(0)}, ${s(1)});`);
+        return "NULL";
+      case "FS_exists":
+        return this.emitTempExpr(`_tl_box_bool(FS_exists(${s(0)}))`, lines, indent);
+      case "FS_readDir":
+        return this.emitTempExpr(`FS_readDir(${s(0)})`, lines, indent);
+      case "FS_mkdir":
+        return this.emitTempExpr(`_tl_box_bool(FS_mkdir(${s(0)}))`, lines, indent);
+      case "FS_remove":
+        return this.emitTempExpr(`_tl_box_bool(FS_remove(${s(0)}))`, lines, indent);
+      case "IO_eprintln":
+      case "eprintln":
+        lines.push(`${indent}IO_eprintln(${s(0)});`);
+        return "NULL";
+      // Network & HTTP
+      case "Net_connect":
+        return this.emitTempExpr(`_tl_box_double(Net_connect(${s(0)}, ${d(1)}))`, lines, indent);
+      case "Net_listen":
+        return this.emitTempExpr(`_tl_box_double(Net_listen(${d(0)}))`, lines, indent);
+      case "Net_accept":
+        return this.emitTempExpr(`_tl_box_double(Net_accept(${d(0)}))`, lines, indent);
+      case "Net_send":
+        return this.emitTempExpr(`_tl_box_double(Net_send(${d(0)}, ${s(1)}))`, lines, indent);
+      case "Net_recv":
+        return this.emitTempExpr(`(void*)Net_recv(${d(0)}, ${d(1)})`, lines, indent);
+      case "Net_recvAll":
+        return this.emitTempExpr(`(void*)Net_recvAll(${d(0)}, ${d(1)})`, lines, indent);
+      case "Net_close":
+        lines.push(`${indent}Net_close(${d(0)});`);
+        return "NULL";
+      case "Net_localPort":
+        return this.emitTempExpr(`_tl_box_double(Net_localPort(${d(0)}))`, lines, indent);
+      case "Net_setTimeout":
+        return this.emitTempExpr(`_tl_box_bool(Net_setTimeout(${d(0)}, ${d(1)}))`, lines, indent);
+      case "Net_resolve":
+        return this.emitTempExpr(`(void*)Net_resolve(${s(0)})`, lines, indent);
+      case "Net_lastError":
+        return this.emitTempExpr("(void*)Net_lastError()", lines, indent);
+      case "Net_parseUrl":
+        return this.emitTempExpr(`Net_parseUrl(${s(0)})`, lines, indent);
+      case "HTTP_get":
+        return this.emitTempExpr(`HTTP_get(${s(0)})`, lines, indent);
+      case "HTTP_post":
+        return this.emitTempExpr(`HTTP_post(${s(0)}, ${s(1)})`, lines, indent);
+      case "HTTP_request":
+        return this.emitTempExpr(`HTTP_request(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
+      case "HTTP_readRequest":
+        return this.emitTempExpr(`HTTP_readRequest(${d(0)})`, lines, indent);
+      case "HTTP_writeResponse":
+        return this.emitTempExpr(`_tl_box_bool(HTTP_writeResponse(${d(0)}, ${d(1)}, ${s(2)}, ${s(3)}))`, lines, indent);
+      case "HTTP_urlEncode":
+        return this.emitTempExpr(`(void*)HTTP_urlEncode(${s(0)})`, lines, indent);
+      case "HTTP_urlDecode":
+        return this.emitTempExpr(`(void*)HTTP_urlDecode(${s(0)})`, lines, indent);
+      case "HTTP_response":
+        return this.emitTempExpr(`HTTP_response(${d(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+      case "HTTP_text":
+        return this.emitTempExpr(`HTTP_text(${d(0)}, ${s(1)})`, lines, indent);
+      case "HTTP_json":
+        return this.emitTempExpr(`HTTP_json(${d(0)}, ${s(1)})`, lines, indent);
+      case "HTTP_fetch":
+        return this.emitTempExpr(`HTTP_fetch(${s(0)})`, lines, indent);
+      case "HTTP_fetchWith":
+        return this.emitTempExpr(`HTTP_fetchWith(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
+      case "HTTP_serve":
+        lines.push(`${indent}HTTP_serve(${d(0)}, ${g(1)});`);
+        return "NULL";
+      case "HTTP_serveAsync":
+        return this.emitTempExpr(`HTTP_serveAsync(${d(0)}, ${g(1)})`, lines, indent);
+      case "HTTP_stopServer":
+        lines.push(`${indent}HTTP_stopServer(${g(0)});`);
+        return "NULL";
+      case "HTTP_serverPort":
+        return this.emitTempExpr(`_tl_box_double(HTTP_serverPort(${g(0)}))`, lines, indent);
+      // Async / Thread / Channel / Sync
+      case "Async_spawn":
+        return this.emitTempExpr(`Async_spawn(${g(0)})`, lines, indent);
+      case "Async_resolve":
+        return this.emitTempExpr(`Async_resolve(${g(0)})`, lines, indent);
+      case "Async_await":
+        return this.emitTempExpr(`Async_await(${g(0)})`, lines, indent);
+      case "Async_blockOn":
+        return this.emitTempExpr(`Async_blockOn(${g(0)})`, lines, indent);
+      case "Async_all":
+        return this.emitTempExpr(`Async_all(${g(0)})`, lines, indent);
+      case "Async_race":
+        return this.emitTempExpr(`Async_race(${g(0)})`, lines, indent);
+      case "Async_sleep":
+        return this.emitTempExpr(`Async_sleep(${d(0)})`, lines, indent);
+      case "Async_yieldNow":
+        return this.emitTempExpr("Async_yieldNow()", lines, indent);
+      case "Thread_spawn":
+        return this.emitTempExpr(`Thread_spawn(${g(0)})`, lines, indent);
+      case "Thread_join":
+        return this.emitTempExpr(`Thread_join(${g(0)})`, lines, indent);
+      case "Thread_cpuCount":
+        return this.emitTempExpr("_tl_box_double(Thread_cpuCount())", lines, indent);
+      case "Thread_currentId":
+        return this.emitTempExpr("_tl_box_double(Thread_currentId())", lines, indent);
+      case "Thread_yieldNow":
+        lines.push(`${indent}Thread_yieldNow();`);
+        return "NULL";
+      case "Channel_unbounded":
+        return this.emitTempExpr("Channel_unbounded()", lines, indent);
+      case "Channel_bounded":
+        return this.emitTempExpr(`Channel_bounded(${d(0)})`, lines, indent);
+      case "Channel_send":
+        return this.emitTempExpr(`_tl_box_bool(Channel_send(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Channel_recv":
+        return this.emitTempExpr(`Channel_recv(${g(0)})`, lines, indent);
+      case "Channel_tryRecv":
+        return this.emitTempExpr(`Channel_tryRecv(${g(0)})`, lines, indent);
+      case "Channel_close":
+        lines.push(`${indent}Channel_close(${g(0)});`);
+        return "NULL";
+      case "Channel_isClosed":
+        return this.emitTempExpr(`_tl_box_bool(Channel_isClosed(${g(0)}))`, lines, indent);
+      case "Channel_len":
+        return this.emitTempExpr(`_tl_box_double(Channel_len(${g(0)}))`, lines, indent);
+      case "Sync_newMutex":
+        return this.emitTempExpr(`Sync_newMutex(${g(0)})`, lines, indent);
+      case "Sync_withLock":
+        return this.emitTempExpr(`Sync_withLock(${g(0)}, ${g(1)})`, lines, indent);
+      case "Sync_get":
+        return this.emitTempExpr(`Sync_get(${g(0)})`, lines, indent);
+      case "Sync_set":
+        lines.push(`${indent}Sync_set(${g(0)}, ${g(1)});`);
+        return "NULL";
+      case "Sync_update":
+        return this.emitTempExpr(`Sync_update(${g(0)}, ${g(1)})`, lines, indent);
+      case "Sync_newAtomic":
+        return this.emitTempExpr(`Sync_newAtomic(${d(0)})`, lines, indent);
+      case "Sync_load":
+        return this.emitTempExpr(`_tl_box_double(Sync_load(${g(0)}))`, lines, indent);
+      case "Sync_store":
+        lines.push(`${indent}Sync_store(${g(0)}, ${d(1)});`);
+        return "NULL";
+      case "Sync_add":
+        return this.emitTempExpr(`_tl_box_double(Sync_add(${g(0)}, ${d(1)}))`, lines, indent);
+      case "Sync_compareAndSwap":
+        return this.emitTempExpr(`_tl_box_bool(Sync_compareAndSwap(${g(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
       default:
         return "NULL";
     }
@@ -29823,13 +32092,15 @@ function sanitizeIdent(name) {
   }
   return name;
 }
-var JSCodeGenerator = class {
+var JSCodeGenerator = class _JSCodeGenerator {
   constructor() {
     this.tempVarCounter = 0;
     this.indentLevel = 0;
     this.localScopeVars = [];
     this.includePrelude = true;
     this.moduleExportKeys = /* @__PURE__ */ new Map();
+    this.asyncUserFns = /* @__PURE__ */ new Set();
+    this.importedAwaitAliases = /* @__PURE__ */ new Set();
   }
   freshVar(prefix = "_t") {
     return `${prefix}$${++this.tempVarCounter}`;
@@ -29854,25 +32125,215 @@ var JSCodeGenerator = class {
       this.localScopeVars[this.localScopeVars.length - 1].add(name);
     }
   }
+  static {
+    this.AWAIT_STDLIB_METHODS = /* @__PURE__ */ new Set([
+      "Async.await",
+      "Async.blockOn",
+      "Thread.join",
+      "Channel.send",
+      "Channel.recv",
+      "HTTP.serve",
+      "HTTP.serveAsync",
+      "HTTP.stopServer"
+    ]);
+  }
+  collectImportedAwaitAliases(program) {
+    this.importedAwaitAliases.clear();
+    const walkStmts = (stmts) => {
+      for (const s of stmts) {
+        if (s.kind === "s_import" && s.modulePath.length === 1 && s.specifiers) {
+          const mod = s.modulePath[0];
+          for (const sp of s.specifiers) {
+            if (sp.isAll) {
+              for (const full of _JSCodeGenerator.AWAIT_STDLIB_METHODS) {
+                if (full.startsWith(`${mod}.`)) {
+                  this.importedAwaitAliases.add(full.slice(mod.length + 1));
+                }
+              }
+            } else if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(`${mod}.${sp.name}`)) {
+              this.importedAwaitAliases.add(sp.alias || sp.name);
+            }
+          }
+        } else if (s.kind === "s_module") {
+          walkStmts(s.body);
+        }
+      }
+    };
+    walkStmts(program.statements);
+  }
+  isDirectAwaitCallExpr(expr) {
+    if (expr.kind === "e_method_call") {
+      if (expr.object.kind === "e_var" && (!expr.object.modulePath || expr.object.modulePath.length === 0)) {
+        const key = `${expr.object.name}.${expr.method}`;
+        if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+      }
+      if (this.asyncUserFns.has(expr.method)) return true;
+      return false;
+    }
+    if (expr.kind === "e_call") {
+      const c = expr.callee;
+      if (c.kind === "e_var") {
+        if (c.modulePath && c.modulePath.length > 0) {
+          const key = `${c.modulePath[c.modulePath.length - 1]}.${c.name}`;
+          if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+        } else {
+          if (this.importedAwaitAliases.has(c.name) || this.asyncUserFns.has(c.name)) return true;
+        }
+      } else if (c.kind === "e_field_access" && c.object.kind === "e_var") {
+        const key = `${c.object.name}.${c.field}`;
+        if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+      }
+    }
+    return false;
+  }
+  nodeContainsAwait(node, crossFn = false) {
+    if (!node) return false;
+    const visitExpr = (e) => {
+      if (!e) return false;
+      switch (e.kind) {
+        case "e_literal":
+        case "e_var":
+        case "e_hole":
+        case "e_break":
+        case "e_continue":
+          return false;
+        case "e_unary":
+          return visitExpr(e.expr);
+        case "e_binary":
+          return visitExpr(e.left) || visitExpr(e.right);
+        case "e_assign":
+          return visitExpr(e.target) || visitExpr(e.value);
+        case "e_return":
+          return visitExpr(e.value);
+        case "e_call": {
+          if (this.isDirectAwaitCallExpr(e)) return true;
+          if (e.callee.kind === "e_lambda" && e.callee.body && this.nodeContainsAwait(e.callee.body, false)) return true;
+          return visitExpr(e.callee) || e.args.some((a) => visitExpr(a));
+        }
+        case "e_method_call": {
+          if (this.isDirectAwaitCallExpr(e)) return true;
+          return visitExpr(e.object) || e.args.some((a) => visitExpr(a));
+        }
+        case "e_field_access":
+          return visitExpr(e.object);
+        case "e_index":
+          return visitExpr(e.target) || visitExpr(e.index);
+        case "e_record":
+          return e.fields.some((f) => visitExpr(f.value));
+        case "e_record_update":
+          return visitExpr(e.base) || e.updates.some((u) => visitExpr(u.value));
+        case "e_tuple":
+          return e.elements.some((el) => visitExpr(el));
+        case "e_lambda":
+          return crossFn ? visitExpr(e.body) : false;
+        case "e_if":
+          return visitExpr(e.cond) || visitExpr(e.thenExpr) || visitExpr(e.elseExpr);
+        case "e_block":
+          return e.statements.some((s) => visitStmt(s)) || visitExpr(e.result);
+        case "e_match":
+          return visitExpr(e.scrutinee) || e.arms.some((arm) => visitExpr(arm.guard) || visitExpr(arm.body));
+        case "e_switch":
+          return visitExpr(e.discriminant) || e.cases.some((c) => (c.values || []).some((v) => visitExpr(v)) || visitExpr(c.value) || visitExpr(c.body)) || visitExpr(e.defaultCase);
+        case "e_range":
+          return visitExpr(e.start) || visitExpr(e.end);
+        case "e_list_comp":
+          return visitExpr(e.iterable) || visitExpr(e.condition) || visitExpr(e.element);
+        case "e_for":
+          return (e.init ? e.init.kind.startsWith("e_") ? visitExpr(e.init) : visitStmt(e.init) : false) || visitExpr(e.cond) || visitExpr(e.update) || visitExpr(e.body);
+        case "e_while":
+          return visitExpr(e.cond) || visitExpr(e.body);
+        case "e_do":
+          return visitExpr(desugarDo(e));
+        case "e_where":
+          return e.bindings.some((s) => visitStmt(s)) || visitExpr(e.expr);
+        default:
+          return false;
+      }
+    };
+    const visitStmt = (s) => {
+      switch (s.kind) {
+        case "s_let":
+          return visitExpr(s.init);
+        case "s_function":
+          if (!crossFn) return false;
+          return (s.whereBindings || []).some((w) => visitStmt(w)) || visitExpr(s.body);
+        case "s_expr":
+          return visitExpr(s.expr);
+        case "s_module":
+          return s.body.some((inner) => visitStmt(inner));
+        default:
+          return false;
+      }
+    };
+    if (node.kind.startsWith("s_")) return visitStmt(node);
+    return visitExpr(node);
+  }
+  analyzeAsyncFunctions(program) {
+    this.asyncUserFns.clear();
+    this.collectImportedAwaitAliases(program);
+    const fnDefs = [];
+    const collectDefs = (stmts) => {
+      for (const s of stmts) {
+        if (s.kind === "s_function") {
+          fnDefs.push({ name: s.name, body: s.body, whereBindings: s.whereBindings });
+        } else if (s.kind === "s_let" && s.init.kind === "e_lambda") {
+          fnDefs.push({ name: s.name, body: s.init.body });
+        } else if (s.kind === "s_module") {
+          collectDefs(s.body);
+        }
+      }
+    };
+    collectDefs(program.statements);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const fn of fnDefs) {
+        if (this.asyncUserFns.has(fn.name)) continue;
+        const hasAwait = (fn.whereBindings || []).some((w) => this.nodeContainsAwait(w, false)) || this.nodeContainsAwait(fn.body, false);
+        if (hasAwait) {
+          this.asyncUserFns.add(fn.name);
+          changed = true;
+        }
+      }
+    }
+  }
   generate(program, options = { target: "browser", includePrelude: true }) {
     this.tempVarCounter = 0;
     this.indentLevel = 0;
     this.localScopeVars = [];
     this.moduleExportKeys.clear();
+    this.analyzeAsyncFunctions(program);
     this.includePrelude = options.includePrelude !== false;
     const lines = [];
     if (this.includePrelude) {
       lines.push(this.generatePrelude(options.target || "browser"));
       lines.push("");
     }
+    const topLevelNeedsAsync = program.statements.some(
+      (stmt) => stmt.kind === "s_function" ? false : this.nodeContainsAwait(stmt, false)
+    );
     this.pushScope();
+    const stmtLines = [];
     for (const stmt of program.statements) {
+      if (topLevelNeedsAsync && stmt.kind !== "s_function") this.indentLevel++;
       const stmtStr = this.generateStatement(stmt);
+      if (topLevelNeedsAsync && stmt.kind !== "s_function") this.indentLevel--;
       if (stmtStr.trim()) {
-        lines.push(stmtStr);
+        stmtLines.push(stmtStr);
       }
     }
     this.popScope();
+    if (topLevelNeedsAsync) {
+      const fnDecls = [];
+      const asyncBody = [];
+      void fnDecls;
+      void asyncBody;
+      lines.push("return (async () => {");
+      lines.push(...stmtLines.map((l) => l.startsWith("  ") ? l : `  ${l}`));
+      lines.push("})();");
+    } else {
+      lines.push(...stmtLines);
+    }
     return lines.join("\n");
   }
   generatePrelude(target) {
@@ -30230,6 +32691,54 @@ var JSCodeGenerator = class {
       "};",
       "const Net$connect = $Net.connect, Net$listen = $Net.listen, Net$accept = $Net.accept, Net$send = $Net.send, Net$recv = $Net.recv, Net$recvAll = $Net.recvAll;",
       "const Net$close = $Net.close, Net$localPort = $Net.localPort, Net$setTimeout = $Net.setTimeout, Net$resolve = $Net.resolve, Net$lastError = $Net.lastError, Net$parseUrl = $Net.parseUrl;",
+      'const $getCustomRt = () => (typeof globalThis !== "undefined" && globalThis.__TYPELANG_RUNTIME__) ? globalThis.__TYPELANG_RUNTIME__ : null;',
+      'const $unwrapFuture = (f) => { if (f && typeof f === "object" && "_promise" in f) return f._promise; if (f && typeof f === "object" && f.$tag === "Future") { if (!f._settled && typeof f._thunk === "function") { try { f._value = f._thunk(); f._settled = true; } catch (e) { f._settled = true; return Promise.reject(e); } } if ("_value" in f) return Promise.resolve(f._value); if ("value" in f) return Promise.resolve(f.value); } return Promise.resolve(f); };',
+      'const $tlFuture = (p) => (p && typeof p === "object" && p.$tag === "Future" && "_promise" in p) ? p : ({ $tag: "Future", _promise: $unwrapFuture(p) });',
+      "const $httpVirtualServers = new Map();",
+      "let $httpNextSrvId = 1, $httpNextVirtualPort = 18080;",
+      'const $isLoopbackHost = (h) => { const s = String(h || "").toLowerCase(); return s === "127.0.0.1" || s === "localhost" || s === "::1" || s === "[::1]" || s === "0.0.0.0"; };',
+      "const $asyncFetchRaw = async (method, url, headers, body) => {",
+      "  const crt = $getCustomRt();",
+      '  if (crt && crt.http && typeof crt.http.fetchWith === "function") {',
+      "    return await $unwrapFuture(crt.http.fetchWith(method, url, headers, body));",
+      "  }",
+      "  const parsed = $netBridge.parseUrl(url);",
+      "  if ($isLoopbackHost(parsed.host)) {",
+      "    const vSrv = $httpVirtualServers.get(parsed.port);",
+      "    if (vSrv && vSrv.running) {",
+      "      const hdrMap = new Map();",
+      '      const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
+      "      for (const [k, v] of pairs) hdrMap.set(String(k).toLowerCase(), String(v));",
+      '      const reqObj = { method: String(method || "GET").toUpperCase(), path: parsed.path || "/", query: parsed.query || "", version: "HTTP/1.1", headers: hdrMap, body: String(body ?? ""), error: "" };',
+      "      try {",
+      "        const resp = await vSrv.handler(reqObj);",
+      "        const st = Number(resp && resp.status ? resp.status : 200) || 200;",
+      '        const rh = new Map([["content-type", String((resp && resp.contentType) || "text/plain; charset=utf-8")], ["server", "TypeLang-Virtual-HTTP/1.1"]]);',
+      '        return { status: st, ok: st >= 200 && st < 300, body: String((resp && resp.body) ?? ""), headers: rh, error: "" };',
+      "      } catch (err) {",
+      '        return { status: 500, ok: false, body: String((err && err.message) || err), headers: new Map([["content-type", "text/plain; charset=utf-8"]]), error: "" };',
+      "      }",
+      "    }",
+      "  }",
+      "  const hdrObj = {};",
+      '  const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
+      "  for (const [k, v] of pairs) hdrObj[String(k)] = String(v);",
+      '  if (typeof fetch === "function") {',
+      "    try {",
+      '      const m = String(method || "GET").toUpperCase();',
+      "      const opts = { method: m, headers: hdrObj };",
+      '      if (m !== "GET" && m !== "HEAD" && body !== undefined && body !== null && String(body).length > 0) opts.body = String(body);',
+      "      const res = await fetch(String(url), opts);",
+      "      const text = await res.text();",
+      "      const outHdrs = new Map();",
+      '      if (res.headers && typeof res.headers.forEach === "function") res.headers.forEach((v, k) => outHdrs.set(String(k).toLowerCase(), String(v)));',
+      '      return { status: res.status, ok: res.ok, body: text, headers: outHdrs, error: "" };',
+      "    } catch (e) {",
+      '      return { status: 0, ok: false, body: "", headers: new Map(), error: (e && e.message) || String(e) };',
+      "    }",
+      "  }",
+      "  return $netBridge.httpRequest(method, url, headers, body);",
+      "};",
       "const $HTTP = {",
       '  get: (url) => $netBridge.httpRequest("GET", url, [], ""),',
       '  post: (url, body) => $netBridge.httpRequest("POST", url, [], body),',
@@ -30237,9 +32746,156 @@ var JSCodeGenerator = class {
       "  readRequest: (sock) => $netBridge.httpReadRequest(sock),",
       "  writeResponse: (sock, status, body, contentType) => $netBridge.httpWriteResponse(sock, status, body, contentType),",
       "  urlEncode: (s) => $netBridge.urlEncode(s),",
-      "  urlDecode: (s) => $netBridge.urlDecode(s)",
+      "  urlDecode: (s) => $netBridge.urlDecode(s),",
+      '  response: (status, body, contentType) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: String(contentType ?? "") || "text/plain; charset=utf-8" }),',
+      '  text: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "text/plain; charset=utf-8" }),',
+      '  json: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "application/json; charset=utf-8" }),',
+      "  fetch: (url) => {",
+      "    const crt = $getCustomRt();",
+      '    if (crt && crt.http && typeof crt.http.fetch === "function") return $tlFuture(crt.http.fetch(String(url ?? "")));',
+      '    return $tlFuture($asyncFetchRaw("GET", String(url ?? ""), [], ""));',
+      "  },",
+      '  fetchWith: (method, url, headers, body) => $tlFuture($asyncFetchRaw(String(method ?? "GET"), String(url ?? ""), headers, String(body ?? ""))),',
+      "  serveAsync: async (port, handler) => {",
+      "    const crt = $getCustomRt();",
+      '    if (crt && crt.http && typeof crt.http.serveAsync === "function") return await crt.http.serveAsync(port, handler);',
+      "    const reqPort = Math.trunc(Number(port) || 0);",
+      "    const id = $httpNextSrvId++;",
+      '    const nodeHttp = (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") ? process.getBuiltinModule("http") : null;',
+      '    if (nodeHttp && typeof nodeHttp.createServer === "function") {',
+      "      return await new Promise((resolve) => {",
+      "        const srv = nodeHttp.createServer((req, res) => {",
+      "          const chunks = [];",
+      '          req.on("data", (c) => chunks.push(c));',
+      '          req.on("end", async () => {',
+      "            try {",
+      '              const rawUrl = String(req.url || "/");',
+      '              const qi = rawUrl.indexOf("?");',
+      "              const path = qi >= 0 ? rawUrl.slice(0, qi) : rawUrl;",
+      '              const query = qi >= 0 ? rawUrl.slice(qi + 1) : "";',
+      "              const hdrs = new Map();",
+      '              for (const [k, v] of Object.entries(req.headers || {})) hdrs.set(k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? ""));',
+      '              const tlReq = { method: String(req.method || "GET"), path: path || "/", query, version: "HTTP/" + (req.httpVersion || "1.1"), headers: hdrs, body: Buffer.concat(chunks).toString("utf8"), error: "" };',
+      "              const r = await handler(tlReq);",
+      "              const st = Math.trunc(Number(r && r.status ? r.status : 200) || 200);",
+      '              const ct = String((r && r.contentType) || "text/plain; charset=utf-8");',
+      '              const bodyStr = String((r && r.body) ?? "");',
+      '              res.writeHead(st, { "Content-Type": ct, "Connection": "close" });',
+      "              res.end(bodyStr);",
+      "            } catch (err) {",
+      '              res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });',
+      "              res.end(String((err && err.message) || err));",
+      "            }",
+      "          });",
+      "        });",
+      '        srv.listen(reqPort, "127.0.0.1", () => {',
+      "          const addr = srv.address();",
+      '          const boundPort = addr && typeof addr === "object" ? addr.port : reqPort;',
+      "          $httpVirtualServers.set(id, { id, port: boundPort, running: true, _nodeServer: srv });",
+      "          resolve({ id, port: boundPort });",
+      "        });",
+      "      });",
+      "    }",
+      "    let boundPort = reqPort;",
+      "    if (boundPort <= 0) { while ($httpVirtualServers.has($httpNextVirtualPort)) $httpNextVirtualPort++; boundPort = $httpNextVirtualPort++; }",
+      "    $httpVirtualServers.set(boundPort, { id, port: boundPort, running: true, handler });",
+      "    $httpVirtualServers.set(-id, { id, port: boundPort, running: true, handler });",
+      "    return { id, port: boundPort };",
+      "  },",
+      "  serve: async (port, handler) => {",
+      "    const h = await $HTTP.serveAsync(port, handler);",
+      "    const entry = $httpVirtualServers.get(h.id) || $httpVirtualServers.get(-h.id);",
+      "    if (entry && entry._nodeServer) {",
+      '      await new Promise((resolve) => entry._nodeServer.once("close", resolve));',
+      "    }",
+      "    return null;",
+      "  },",
+      "  stopServer: async (srv) => {",
+      "    const crt = $getCustomRt();",
+      '    if (crt && crt.http && typeof crt.http.stopServer === "function") { await crt.http.stopServer(srv); return null; }',
+      '    const id = typeof srv === "number" ? srv : Number(srv && srv.id ? srv.id : -1);',
+      "    const entry = $httpVirtualServers.get(id) || $httpVirtualServers.get(-id);",
+      "    if (entry) {",
+      "      entry.running = false;",
+      "      $httpVirtualServers.delete(id);",
+      "      $httpVirtualServers.delete(-id);",
+      "      $httpVirtualServers.delete(entry.port);",
+      "      if (entry._nodeServer) {",
+      '        if (typeof entry._nodeServer.closeAllConnections === "function") entry._nodeServer.closeAllConnections();',
+      "        await new Promise((resolve) => entry._nodeServer.close(() => resolve()));",
+      "      }",
+      "    }",
+      "    return null;",
+      "  },",
+      "  serverPort: (srv) => {",
+      "    const crt = $getCustomRt();",
+      '    if (crt && crt.http && typeof crt.http.serverPort === "function") return crt.http.serverPort(srv);',
+      '    return (srv && typeof srv.port === "number") ? srv.port : -1;',
+      "  }",
       "};",
       "const HTTP$get = $HTTP.get, HTTP$post = $HTTP.post, HTTP$request = $HTTP.request, HTTP$readRequest = $HTTP.readRequest, HTTP$writeResponse = $HTTP.writeResponse, HTTP$urlEncode = $HTTP.urlEncode, HTTP$urlDecode = $HTTP.urlDecode;",
+      "const HTTP$response = $HTTP.response, HTTP$text = $HTTP.text, HTTP$json = $HTTP.json, HTTP$fetch = $HTTP.fetch, HTTP$fetchWith = $HTTP.fetchWith, HTTP$serve = $HTTP.serve, HTTP$serveAsync = $HTTP.serveAsync, HTTP$stopServer = $HTTP.stopServer, HTTP$serverPort = $HTTP.serverPort;",
+      "",
+      "// Standard Library: Async, Thread, Channel, Sync Modules",
+      "const $Async = {",
+      "  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.spawn(fn)); return $tlFuture(Promise.resolve().then(() => fn())); },",
+      "  resolve: (v) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.resolve(v)); return $tlFuture(Promise.resolve(v)); },",
+      '  await: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.await === "function") return await crt.async.await(f); return await $unwrapFuture(f); },',
+      '  blockOn: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.blockOn === "function") return await crt.async.blockOn(f); return await $unwrapFuture(f); },',
+      '  all: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.all === "function") return $tlFuture(crt.async.all(arr)); return $tlFuture(Promise.all((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
+      '  race: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.race === "function") return $tlFuture(crt.async.race(arr)); return $tlFuture(Promise.race((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
+      "  sleep: (ms) => $tlFuture(new Promise((r) => setTimeout(() => r(null), Math.max(0, Number(ms) || 0)))),",
+      "  yieldNow: () => $tlFuture(Promise.resolve(null))",
+      "};",
+      "const Async$spawn = $Async.spawn, Async$resolve = $Async.resolve, Async$await = $Async.await, Async$blockOn = $Async.blockOn, Async$all = $Async.all, Async$race = $Async.race, Async$sleep = $Async.sleep, Async$yieldNow = $Async.yieldNow;",
+      "const $Thread = {",
+      '  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.thread) return crt.thread.spawn(fn); return { $tag: "ThreadHandle", _promise: Promise.resolve().then(async () => { try { return $Ok(await fn()); } catch (e) { return $Err((e && e.message) || String(e)); } }) }; },',
+      '  join: async (h) => { const crt = $getCustomRt(); if (crt && crt.thread) return await crt.thread.join(h); if (!h || !h._promise) return $Err("Invalid thread handle"); return await h._promise; },',
+      '  cpuCount: () => { const crt = $getCustomRt(); if (crt && crt.thread && typeof crt.thread.cpuCount === "function") return crt.thread.cpuCount(); try { const os = $node_req("os"); if (os && typeof os.cpus === "function") return Math.max(1, os.cpus().length); } catch {} return (typeof navigator !== "undefined" && navigator.hardwareConcurrency) ? Math.max(1, navigator.hardwareConcurrency) : 1; },',
+      '  currentId: () => { try { const wt = $node_req("worker_threads"); if (wt && typeof wt.threadId === "number") return wt.threadId; } catch {} return 0; },',
+      "  yieldNow: () => null",
+      "};",
+      "const Thread$spawn = $Thread.spawn, Thread$join = $Thread.join, Thread$cpuCount = $Thread.cpuCount, Thread$currentId = $Thread.currentId, Thread$yieldNow = $Thread.yieldNow;",
+      "const $Channel = {",
+      '  unbounded: () => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.unbounded(); return { $tag: "Channel", cap: 0, closed: false, q: [], rxW: [], txW: [] }; },',
+      '  bounded: (cap) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.bounded(cap); return { $tag: "Channel", cap: Math.max(1, Math.trunc(Number(cap) || 1)), closed: false, q: [], rxW: [], txW: [] }; },',
+      "  send: (ch, val) => {",
+      "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.send(ch, val);",
+      "    if (!ch || ch.closed) return false;",
+      "    if (ch.rxW.length > 0) { const r = ch.rxW.shift(); r($Some(val)); return true; }",
+      "    if (ch.cap > 0 && ch.q.length >= ch.cap) return new Promise((resolve) => ch.txW.push({ val, resolve }));",
+      "    ch.q.push(val); return true;",
+      "  },",
+      "  recv: (ch) => {",
+      "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.recv(ch);",
+      "    if (!ch) return $None;",
+      "    if (ch.q.length > 0) { const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v); }",
+      "    if (ch.closed) return $None;",
+      "    return new Promise((resolve) => ch.rxW.push(resolve));",
+      "  },",
+      "  tryRecv: (ch) => {",
+      "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.tryRecv(ch);",
+      "    if (!ch || ch.q.length === 0) return $None;",
+      "    const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v);",
+      "  },",
+      "  close: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) { crt.channel.close(ch); return null; } if (!ch) return null; ch.closed = true; while (ch.rxW.length > 0) ch.rxW.shift()($None); while (ch.txW.length > 0) ch.txW.shift().resolve(false); return null; },",
+      "  isClosed: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.isClosed(ch); return Boolean(!ch || ch.closed); },",
+      "  len: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.len(ch); return ch && Array.isArray(ch.q) ? ch.q.length : 0; }",
+      "};",
+      "const Channel$unbounded = $Channel.unbounded, Channel$bounded = $Channel.bounded, Channel$send = $Channel.send, Channel$recv = $Channel.recv, Channel$tryRecv = $Channel.tryRecv, Channel$close = $Channel.close, Channel$isClosed = $Channel.isClosed, Channel$len = $Channel.len;",
+      "const $Sync = {",
+      '  newMutex: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newMutex(init); return { $tag: "Mutex", value: init }; },',
+      '  withLock: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.withLock(m, fn); return typeof fn === "function" ? fn(m ? m.value : null) : null; },',
+      "  get: (m) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.get(m); return m ? m.value : null; },",
+      "  set: (m, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.set(m, v); return null; } if (m) m.value = v; return null; },",
+      '  update: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.update(m, fn); if (!m) return null; m.value = typeof fn === "function" ? fn(m.value) : m.value; return m.value; },',
+      '  newAtomic: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newAtomic(init); const v = Math.trunc(Number(init) || 0); const buf = typeof SharedArrayBuffer !== "undefined" ? new Int32Array(new SharedArrayBuffer(4)) : null; if (buf) Atomics.store(buf, 0, v); return { $tag: "Atomic", buf, value: v }; },',
+      "  load: (a) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.load(a); if (!a) return 0; return a.buf ? Atomics.load(a.buf, 0) : a.value; },",
+      "  store: (a, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.store(a, v); return null; } if (!a) return null; const n = Math.trunc(Number(v) || 0); if (a.buf) Atomics.store(a.buf, 0, n); a.value = n; return null; },",
+      "  add: (a, d) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.add(a, d); if (!a) return 0; const n = Math.trunc(Number(d) || 0); if (a.buf) return Atomics.add(a.buf, 0, n) + n; const next = a.value + (Number(d) || 0); a.value = next; return next; },",
+      "  compareAndSwap: (a, expected, desired) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.compareAndSwap(a, expected, desired); if (!a) return false; const exp = Math.trunc(Number(expected) || 0), des = Math.trunc(Number(desired) || 0); if (a.buf) return Atomics.compareExchange(a.buf, 0, exp, des) === exp; if (a.value === exp) { a.value = des; return true; } return false; }",
+      "};",
+      "const Sync$newMutex = $Sync.newMutex, Sync$withLock = $Sync.withLock, Sync$get = $Sync.get, Sync$set = $Sync.set, Sync$update = $Sync.update, Sync$newAtomic = $Sync.newAtomic, Sync$load = $Sync.load, Sync$store = $Sync.store, Sync$add = $Sync.add, Sync$compareAndSwap = $Sync.compareAndSwap;",
       "",
       "// Standard Library: State Module",
       'const $wrapState = (fn) => ({ $tag: "State", run: typeof fn === "function" ? fn : (s) => [null, s] });',
@@ -30868,13 +33524,15 @@ var JSCodeGenerator = class {
         this.addLocalVar(stmt.name);
         const paramNames = stmt.params.map((p) => sanitizeIdent(p.name));
         this.pushScope(stmt.params.map((p) => p.name));
+        const isAsyncFn = this.asyncUserFns.has(stmt.name) || (stmt.whereBindings || []).some((w) => this.nodeContainsAwait(w, false)) || this.nodeContainsAwait(stmt.body, false);
         let whereStr = "";
         if (stmt.whereBindings && stmt.whereBindings.length > 0) {
           whereStr = stmt.whereBindings.map((s) => this.generateStatement(s)).join("\n") + "\n";
         }
         const bodyStr = this.generateFunctionBody(stmt.body);
         this.popScope();
-        return `${this.indent()}function ${safeName}(${paramNames.join(", ")}) {
+        const fnKw = isAsyncFn ? "async function" : "function";
+        return `${this.indent()}${fnKw} ${safeName}(${paramNames.join(", ")}) {
 ${whereStr}${this.indent()}  try {
 ${bodyStr}
 ${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }
@@ -31155,7 +33813,8 @@ ${this.indent()}}`;
       case "e_call": {
         const callee = this.generateExpr(expr.callee);
         const args = expr.args.map((a) => this.generateExpr(a)).join(", ");
-        return `${callee}(${args})`;
+        const callExpr = `${callee}(${args})`;
+        return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
       }
       case "e_method_call": {
         const obj = this.generateExpr(expr.object);
@@ -31236,12 +33895,15 @@ ${this.indent()}}`;
           "stopPropagation"
         ];
         const isStdReceiver = expr.object.kind === "e_var" && ALL_STDLIB_MODULE_SET.has(expr.object.name) && !this.isLocalVar(expr.object.name);
+        let callExpr;
         if (nativeMethods.includes(expr.method) || expr.isModuleMethod || isStdReceiver || !this.includePrelude) {
           const propName = isStdReceiver ? expr.method : sanitizeIdent(expr.method);
-          return `${obj}.${propName}(${args.join(", ")})`;
+          callExpr = `${obj}.${propName}(${args.join(", ")})`;
+        } else {
+          const safeMethod = JSON.stringify(sanitizeIdent(expr.method));
+          callExpr = args.length > 0 ? `$callMethod(${obj}, ${safeMethod}, ${args.join(", ")})` : `$callMethod(${obj}, ${safeMethod})`;
         }
-        const safeMethod = JSON.stringify(sanitizeIdent(expr.method));
-        return args.length > 0 ? `$callMethod(${obj}, ${safeMethod}, ${args.join(", ")})` : `$callMethod(${obj}, ${safeMethod})`;
+        return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
       }
       case "e_field_access": {
         const obj = this.generateExpr(expr.object);
@@ -31281,16 +33943,18 @@ ${this.indent()}}`;
       case "e_lambda": {
         const paramNames = expr.params.map((p) => sanitizeIdent(p.name));
         this.pushScope(expr.params.map((p) => p.name));
+        const isAsyncLam = this.nodeContainsAwait(expr.body, false);
+        const asyncKw = isAsyncLam ? "async " : "";
         let res;
         if (expr.body.kind === "e_block") {
           const body = this.generateFunctionBody(expr.body);
-          res = `((${paramNames.join(", ")}) => {
+          res = `(${asyncKw}(${paramNames.join(", ")}) => {
 ${this.indent()}  try {
 ${body}
 ${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }
 ${this.indent()}})`;
         } else {
-          res = `((${paramNames.join(", ")}) => ${this.generateExpr(expr.body)})`;
+          res = `(${asyncKw}(${paramNames.join(", ")}) => ${this.generateExpr(expr.body)})`;
         }
         this.popScope();
         return res;
@@ -31305,6 +33969,7 @@ ${this.indent()}})`;
         return `(${cond} ? ${thenE} : null)`;
       }
       case "e_block": {
+        const needsAwait = this.nodeContainsAwait(expr, false);
         this.indentLevel++;
         this.pushScope();
         const stmts = expr.statements.map((s) => this.generateStatement(s));
@@ -31312,7 +33977,9 @@ ${this.indent()}})`;
         this.popScope();
         this.indentLevel--;
         const content = [...stmts, res].filter(Boolean).join("\n");
-        return `(() => {
+        return needsAwait ? `(await (async () => {
+${content}
+${this.indent()}})())` : `(() => {
 ${content}
 ${this.indent()}})()`;
       }
@@ -31320,8 +33987,12 @@ ${this.indent()}})()`;
         return this.generateMatchExpr(expr.scrutinee, expr.arms);
       }
       case "e_switch": {
+        const needsAwait = this.nodeContainsAwait(expr, false);
         const discr = this.generateExpr(expr.discriminant);
-        let out = `(() => {
+        let out = needsAwait ? `(await (async () => {
+  const $discr = ${discr};
+  let $matched = false, $fallthrough = false;
+` : `(() => {
   const $discr = ${discr};
   let $matched = false, $fallthrough = false;
 `;
@@ -31347,7 +34018,7 @@ ${this.indent()}})()`;
   }
 `;
         }
-        out += `})()`;
+        out += needsAwait ? `})())` : `})()`;
         return out;
       }
       case "e_range": {
@@ -31366,12 +34037,18 @@ ${this.indent()}})()`;
         return res;
       }
       case "e_for": {
-        return `(() => {
+        const needsAwait = this.nodeContainsAwait(expr, false);
+        return needsAwait ? `(await (async () => {
+${this.generateForStatement(expr)}
+})())` : `(() => {
 ${this.generateForStatement(expr)}
 })()`;
       }
       case "e_while": {
-        return `(() => {
+        const needsAwait = this.nodeContainsAwait(expr, false);
+        return needsAwait ? `(await (async () => {
+${this.generateWhileStatement(expr)}
+})())` : `(() => {
 ${this.generateWhileStatement(expr)}
 })()`;
       }
@@ -31388,13 +34065,17 @@ ${this.generateWhileStatement(expr)}
         return this.generateExpr(desugared);
       }
       case "e_where": {
+        const needsAwait = this.nodeContainsAwait(expr, false);
         this.pushScope();
         this.indentLevel++;
         const stmts = expr.bindings.map((s) => this.generateStatement(s)).join("\n");
         const res = `${this.indent()}return ${this.generateExpr(expr.expr)};`;
         this.indentLevel--;
         this.popScope();
-        return `(() => {
+        return needsAwait ? `(await (async () => {
+${stmts}
+${res}
+${this.indent()}})())` : `(() => {
 ${stmts}
 ${res}
 ${this.indent()}})()`;
@@ -31458,6 +34139,7 @@ ${this.indent()}}`;
     return `${this.indent()}try { while (${condStr}) { try ${bodyCode} catch(e) { if (e instanceof __ContinueSignal) continue; else throw e; } } } catch(e) { if (!(e instanceof __BreakSignal)) throw e; }`;
   }
   generateMatchExpr(scrutinee, arms) {
+    const needsAwait = this.nodeContainsAwait(scrutinee, false) || arms.some((a) => this.nodeContainsAwait(a.guard, false) || this.nodeContainsAwait(a.body, false));
     const scrutineeStr = this.generateExpr(scrutinee);
     const valVar = this.freshVar("_m");
     this.indentLevel++;
@@ -31488,10 +34170,12 @@ ${this.indent()}  }
       );
     }
     this.indentLevel--;
-    return `(((${valVar}) => {
+    const fnHdr = needsAwait ? `async (${valVar}) =>` : `(${valVar}) =>`;
+    const body = `((${fnHdr} {
 ` + armBlocks.join("\n") + `
 ${this.indent()}  throw new Error("Unhandled pattern match in TypeLang");
 ${this.indent()}})(${scrutineeStr}))`;
+    return needsAwait ? `(await ${body})` : body;
   }
   compilePatternMatch(pat, currentAccessor, conditions, bindings, boundVarNames) {
     switch (pat.kind) {
@@ -31584,9 +34268,16 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
   const hostFiles = new Map(Object.entries(options.files || {}).map(([k, v]) => [String(k), String(v)]));
 
   let memoryRef = null;
+  let instanceRef = null;
+  const customRuntime = options.runtime && typeof options.runtime === 'object' ? options.runtime : null;
   ${inlineNetBridge}
   let netBufBytes = new Uint8Array(0);
   let netLastError = '';
+  const wasmHttpServers = new Map();
+  const wasmPortToServerId = new Map();
+  let nextVirtualPort = 49152;
+  let stagedHttpResponse = null;
+
   const stageNetText = (text) => {
     netBufBytes = encoder.encode(String(text ?? ''));
     return netBufBytes.length;
@@ -31596,7 +34287,49 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
     netLastError = netBridge.lastError();
     return r;
   };
+  const dispatchLocalWasmHttp = (method, url, pairs, body) => {
+    let parsed = null;
+    try { parsed = new URL(url); } catch {}
+    if (!parsed) return null;
+    const host = parsed.hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') return null;
+    const portNum = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80);
+    const serverId = wasmPortToServerId.get(portNum);
+    if (!serverId || !instanceRef || typeof instanceRef.exports._tl_wasm_handle_http !== 'function' || typeof instanceRef.exports.malloc !== 'function') {
+      return null;
+    }
+    const reqJson = JSON.stringify({
+      method: method || 'GET',
+      path: parsed.pathname || '/',
+      query: parsed.search ? parsed.search.slice(1) : '',
+      version: 'HTTP/1.1',
+      headers: pairs || [],
+      body: body || '',
+      error: '',
+    });
+    const reqBytes = encoder.encode(reqJson);
+    const ptr = instanceRef.exports.malloc(reqBytes.length + 1);
+    const view = new Uint8Array(memoryRef.buffer, ptr >>> 0, reqBytes.length + 1);
+    view.set(reqBytes, 0);
+    view[reqBytes.length] = 0;
+    stagedHttpResponse = null;
+    const status = instanceRef.exports._tl_wasm_handle_http(serverId | 0, ptr | 0, reqBytes.length | 0) | 0;
+    const resp = stagedHttpResponse || { status, body: '', contentType: 'text/plain; charset=utf-8' };
+    netLastError = '';
+    return {
+      status: resp.status,
+      ok: resp.status >= 200 && resp.status < 300,
+      body: resp.body,
+      headers: [['content-type', resp.contentType]],
+      error: '',
+    };
+  };
   const netHttpRequest = (method, url, pairs, body) => {
+    if (customRuntime && typeof customRuntime.httpFetchSync === 'function') {
+      return customRuntime.httpFetchSync(method, url, pairs, body);
+    }
+    const localResp = dispatchLocalWasmHttp(method, url, pairs, body);
+    if (localResp) return localResp;
     const r = netBridge.httpRequestRaw(method, url, pairs, body);
     netLastError = netBridge.lastError();
     return r;
@@ -31647,7 +34380,23 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
         hostFiles.set(path, content);
       },
       _tl_host_sleep(ms) {
+        if (customRuntime && typeof customRuntime.sleepSync === 'function') {
+          customRuntime.sleepSync(ms);
+          return;
+        }
         netBridge.sleep(ms);
+      },
+      _tl_host_thread_cpu_count() {
+        if (customRuntime && typeof customRuntime.cpuCount === 'function') {
+          return customRuntime.cpuCount() | 0;
+        }
+        if (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) {
+          return navigator.hardwareConcurrency | 0;
+        }
+        if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+          try { return Math.max(1, process.getBuiltinModule('os').cpus().length | 0); } catch {}
+        }
+        return 1;
       },
       _tl_host_net_connect(hostPtr, hostLen, port) {
         const r = netCall('connect', [readCString(memoryRef, hostPtr, hostLen), port | 0]);
@@ -31720,6 +34469,29 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
         const r = netCall('send', [sock | 0, raw]);
         return r.ok && r.bytes > 0 ? 1 : 0;
       },
+      _tl_host_http_serve_register(serverId, requestedPort) {
+        let port = requestedPort | 0;
+        if (port <= 0) {
+          port = nextVirtualPort++;
+        }
+        wasmHttpServers.set(serverId | 0, { port });
+        wasmPortToServerId.set(port, serverId | 0);
+        return port;
+      },
+      _tl_host_http_serve_unregister(serverId) {
+        const entry = wasmHttpServers.get(serverId | 0);
+        if (entry) {
+          wasmPortToServerId.delete(entry.port);
+          wasmHttpServers.delete(serverId | 0);
+        }
+      },
+      _tl_host_http_stage_response(status, bodyPtr, bodyLen, ctPtr, ctLen) {
+        stagedHttpResponse = {
+          status: status | 0,
+          body: readCString(memoryRef, bodyPtr, bodyLen),
+          contentType: readCString(memoryRef, ctPtr, ctLen) || 'text/plain; charset=utf-8',
+        };
+      },
       memcpy(dst, src, n) {
         const mem = new Uint8Array(memoryRef.buffer);
         mem.copyWithin(dst >>> 0, src >>> 0, (src >>> 0) + (n >>> 0));
@@ -31751,6 +34523,7 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
   }
 
   const { instance } = await WebAssembly.instantiate(bytes, imports);
+  instanceRef = instance;
   memoryRef = instance.exports.memory;
   return { instance, files: hostFiles };
 }
@@ -32182,6 +34955,7 @@ ${icons.error} Compilation aborted due to type errors.`));
               runtimePath,
               ...extraCFiles,
               "-lm",
+              ...process.platform !== "win32" && !linkLibs.includes("pthread") ? ["-lpthread"] : [],
               ...linkLibs.map((l) => `-l${l}`),
               "-o",
               outBin
@@ -32230,6 +35004,7 @@ ${icons.error} Compilation aborted due to type errors.`));
             runtimePath,
             ...extraCFiles,
             "-lm",
+            ...process.platform !== "win32" && !linkLibs.includes("pthread") ? ["-lpthread"] : [],
             ...linkLibs.map((l) => `-l${l}`),
             "-o",
             outBin
@@ -59667,6 +62442,46 @@ Stack: ${err.stack}` : "";
       executionTimeMs: Math.round((endTime - startTime) * 100) / 100,
       error
     };
+  }
+  static async executeAsync(jsCode, mountTargetElement, options) {
+    const g = typeof globalThis !== "undefined" ? globalThis : null;
+    const prevRt = g ? g.__TYPELANG_RUNTIME__ : void 0;
+    if (g && options?.runtime !== void 0) {
+      g.__TYPELANG_RUNTIME__ = options.runtime;
+    }
+    const startTime = performance.now();
+    let syncRes;
+    try {
+      syncRes = _JSSandbox.execute(jsCode, mountTargetElement);
+      if (syncRes.result && typeof syncRes.result.then === "function") {
+        try {
+          const resolved = await syncRes.result;
+          return {
+            ...syncRes,
+            result: resolved,
+            executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100
+          };
+        } catch (err) {
+          const msg = err?.message || String(err);
+          const stack = err?.stack ? `
+Stack: ${err.stack}` : "";
+          syncRes.stdout.push(`Runtime Exception: ${msg}${stack}
+`);
+          return {
+            ...syncRes,
+            result: null,
+            error: msg,
+            executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100
+          };
+        }
+      }
+      return syncRes;
+    } finally {
+      if (g && options?.runtime !== void 0) {
+        if (prevRt === void 0) delete g.__TYPELANG_RUNTIME__;
+        else g.__TYPELANG_RUNTIME__ = prevRt;
+      }
+    }
   }
 };
 

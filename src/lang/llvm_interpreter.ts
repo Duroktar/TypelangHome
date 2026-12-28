@@ -7,12 +7,19 @@
  */
 
 import { sharedNetBridge, parseUrlPure, urlEncodePure, urlDecodePure } from './net_bridge';
+import {
+  CoopHostRuntime,
+  TLHostRuntime,
+  getRegisteredHostRuntime,
+  extractHeaderPairs,
+} from './runtime_adapter';
 
 export interface LLVMExecuteOptions {
   args?: string[];
   files?: Record<string, string>;
   onReadFile?: (path: string) => string | undefined;
   onWriteFile?: (path: string, content: string) => void;
+  runtime?: TLHostRuntime;
 }
 
 export interface LLVMExecutionResult {
@@ -57,8 +64,59 @@ export class LLVMInterpreter {
   private virtualFiles: Map<string, string> = new Map();
   private onReadFile?: (path: string) => string | undefined;
   private onWriteFile?: (path: string, content: string) => void;
+  private hostRuntime!: TLHostRuntime;
 
   constructor() {}
+
+  private buildLLVMRecord(fields: Record<string, any>): any {
+    const recPtr = this.nextHeapPtr++;
+    const slotKeys = Object.keys(fields);
+    const rec = {
+      _ptr: recPtr,
+      _isRecord: true,
+      _rec: fields,
+      _slots: slotKeys.map(k => fields[k]),
+      _slotKeys: slotKeys,
+    };
+    this.heap.set(recPtr, rec);
+    return rec;
+  }
+
+  private buildLLVMHttpResponse(r: { status: number; ok: boolean; body: string; headers: Map<string, string>; error: string }): any {
+    const mapPtr = this.nextHeapPtr++;
+    const hMap = new Map<string, any>();
+    if (r.headers instanceof Map) {
+      for (const [k, v] of r.headers.entries()) hMap.set(String(k).toLowerCase(), String(v));
+    }
+    const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
+    this.heap.set(mapPtr, mapObj);
+    return this.buildLLVMRecord({
+      status: this.boxNumber(Number(r.status) || 0),
+      ok: this.boxBool(Boolean(r.ok)),
+      body: String(r.body ?? ''),
+      headers: mapObj,
+      error: String(r.error ?? ''),
+    });
+  }
+
+  private buildLLVMHttpRequest(req: { method: string; path: string; query: string; version: string; headers: Map<string, string>; body: string; error: string }): any {
+    const mapPtr = this.nextHeapPtr++;
+    const hMap = new Map<string, any>();
+    if (req.headers instanceof Map) {
+      for (const [k, v] of req.headers.entries()) hMap.set(String(k).toLowerCase(), String(v));
+    }
+    const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
+    this.heap.set(mapPtr, mapObj);
+    return this.buildLLVMRecord({
+      method: String(req.method ?? 'GET'),
+      path: String(req.path ?? '/'),
+      query: String(req.query ?? ''),
+      version: String(req.version ?? 'HTTP/1.1'),
+      headers: mapObj,
+      body: String(req.body ?? ''),
+      error: String(req.error ?? ''),
+    });
+  }
 
   public execute(llvmCode: string, options: LLVMExecuteOptions = {}): LLVMExecutionResult {
     const startTime = performance.now();
@@ -74,6 +132,10 @@ export class LLVMInterpreter {
     this.virtualFiles = new Map(Object.entries(options.files || {}));
     this.onReadFile = options.onReadFile;
     this.onWriteFile = options.onWriteFile;
+    this.hostRuntime =
+      options.runtime ||
+      getRegisteredHostRuntime() ||
+      new CoopHostRuntime((fn, fnArgs) => this.invokeClosure(fn, fnArgs), 'llvm-ssa-coop');
 
     try {
       this.parseModule(llvmCode);
@@ -2836,48 +2898,34 @@ export class LLVMInterpreter {
           }
           body = this.unwrapString(args[3]);
         }
+        if (this.hostRuntime instanceof CoopHostRuntime) {
+          const r = this.hostRuntime.performHttpSync(method, url, headerPairs, body);
+          return { handled: true, value: this.buildLLVMHttpResponse(r) };
+        }
         const res = sharedNetBridge.httpRequest(method, url, headerPairs, body);
-        const mapPtr = this.nextHeapPtr++;
-        const hMap = new Map<string, any>();
+        const hMap = new Map<string, string>();
         for (const [k, v] of res.headers) hMap.set(k.toLowerCase(), v);
-        const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
-        this.heap.set(mapPtr, mapObj);
-
-        const recPtr = this.nextHeapPtr++;
-        const fields: Record<string, any> = {
-          status: this.boxNumber(res.status),
-          ok: this.boxBool(res.ok),
-          body: res.body,
-          headers: mapObj,
-          error: res.error,
+        return {
+          handled: true,
+          value: this.buildLLVMHttpResponse({ status: res.status, ok: res.ok, body: res.body, headers: hMap, error: res.error }),
         };
-        const slotKeys = Object.keys(fields);
-        const rec = { _ptr: recPtr, _isRecord: true, _rec: fields, _slots: slotKeys.map(k => fields[k]), _slotKeys: slotKeys };
-        this.heap.set(recPtr, rec);
-        return { handled: true, value: rec };
       }
       case 'HTTP_readRequest': {
         const req = sharedNetBridge.httpReadRequest(this.unboxNumber(args[0]));
-        const mapPtr = this.nextHeapPtr++;
-        const hMap = new Map<string, any>();
+        const hMap = new Map<string, string>();
         for (const [k, v] of req.headers) hMap.set(k.toLowerCase(), v);
-        const mapObj = { _ptr: mapPtr, _isMap: true, _map: hMap };
-        this.heap.set(mapPtr, mapObj);
-
-        const recPtr = this.nextHeapPtr++;
-        const fields: Record<string, any> = {
-          method: req.method,
-          path: req.path,
-          query: req.query,
-          version: req.version,
-          headers: mapObj,
-          body: req.body,
-          error: req.error,
+        return {
+          handled: true,
+          value: this.buildLLVMHttpRequest({
+            method: req.method,
+            path: req.path,
+            query: req.query,
+            version: req.version,
+            headers: hMap,
+            body: req.body,
+            error: req.error,
+          }),
         };
-        const slotKeys = Object.keys(fields);
-        const rec = { _ptr: recPtr, _isRecord: true, _rec: fields, _slots: slotKeys.map(k => fields[k]), _slotKeys: slotKeys };
-        this.heap.set(recPtr, rec);
-        return { handled: true, value: rec };
       }
       case 'HTTP_writeResponse':
         return {
@@ -2893,6 +2941,258 @@ export class LLVMInterpreter {
         return { handled: true, value: urlEncodePure(this.unwrapString(args[0])) };
       case 'HTTP_urlDecode':
         return { handled: true, value: urlDecodePure(this.unwrapString(args[0])) };
+      case 'HTTP_response':
+        return {
+          handled: true,
+          value: this.buildLLVMRecord({
+            status: this.boxNumber(Math.trunc(this.unboxNumber(args[0]) || 200)),
+            body: this.unwrapString(args[1]),
+            contentType: this.unwrapString(args[2]) || 'text/plain; charset=utf-8',
+          }),
+        };
+      case 'HTTP_text':
+        return {
+          handled: true,
+          value: this.buildLLVMRecord({
+            status: this.boxNumber(Math.trunc(this.unboxNumber(args[0]) || 200)),
+            body: this.unwrapString(args[1]),
+            contentType: 'text/plain; charset=utf-8',
+          }),
+        };
+      case 'HTTP_json':
+        return {
+          handled: true,
+          value: this.buildLLVMRecord({
+            status: this.boxNumber(Math.trunc(this.unboxNumber(args[0]) || 200)),
+            body: this.unwrapString(args[1]),
+            contentType: 'application/json; charset=utf-8',
+          }),
+        };
+      case 'HTTP_fetch': {
+        const url = this.unwrapString(args[0]);
+        const fut = this.hostRuntime.http.fetch(url);
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'HTTP_fetchWith': {
+        const method = this.unwrapString(args[0]);
+        const url = this.unwrapString(args[1]);
+        const hdrObj = args[2];
+        const pairs: Array<[string, string]> = [];
+        if (hdrObj && typeof hdrObj === 'object' && hdrObj._isMap && hdrObj._map instanceof Map) {
+          for (const [k, v] of hdrObj._map.entries()) pairs.push([String(k), this.unwrapString(v)]);
+        } else if (hdrObj && typeof hdrObj === 'object' && hdrObj._isRecord && hdrObj._rec) {
+          for (const [k, v] of Object.entries(hdrObj._rec)) pairs.push([k, this.unwrapString(v)]);
+        } else {
+          pairs.push(...extractHeaderPairs(hdrObj));
+        }
+        const body = this.unwrapString(args[3]);
+        const hdrMap = new Map<string, string>(pairs);
+        const fut = this.hostRuntime.http.fetchWith(method, url, hdrMap, body);
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'HTTP_serve':
+      case 'HTTP_serveAsync': {
+        const port = Math.trunc(this.unboxNumber(args[0]) || 0);
+        const handlerClosure = args[1];
+        const wrappedHandler = (tlReq: any) => {
+          const llvmReq = this.buildLLVMHttpRequest(tlReq);
+          const resp = this.invokeClosure(handlerClosure, [llvmReq]);
+          const r = resp && resp._rec ? resp._rec : resp || {};
+          return {
+            status: Math.trunc(this.unboxNumber(r.status) || 200),
+            body: this.unwrapString(r.body),
+            contentType: this.unwrapString(r.contentType) || 'text/plain; charset=utf-8',
+          };
+        };
+        const srv =
+          name === 'HTTP_serve'
+            ? this.hostRuntime.http.serve(port, wrappedHandler)
+            : this.hostRuntime.http.serveAsync(port, wrappedHandler);
+        const srvId = typeof srv?.id === 'number' ? srv.id : 0;
+        const srvPort = typeof srv?.port === 'number' ? srv.port : port;
+        return {
+          handled: true,
+          value: this.buildLLVMRecord({
+            id: this.boxNumber(srvId),
+            port: this.boxNumber(srvPort),
+          }),
+        };
+      }
+      case 'HTTP_stopServer': {
+        const s = args[0];
+        const id = s && s._rec ? Math.trunc(this.unboxNumber(s._rec.id)) : Math.trunc(this.unboxNumber(s));
+        this.hostRuntime.http.stopServer({ id });
+        return { handled: true, value: 0 };
+      }
+      case 'HTTP_serverPort': {
+        const s = args[0];
+        if (s && s._rec && s._rec.port !== undefined) {
+          return { handled: true, value: this.unboxNumber(s._rec.port) };
+        }
+        return { handled: true, value: this.hostRuntime.http.serverPort(s) };
+      }
+      case 'Async_spawn': {
+        const fn = args[0];
+        const fut = this.hostRuntime.async.spawn(() => this.invokeClosure(fn, []));
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'Async_resolve': {
+        const fut = this.hostRuntime.async.resolve(args[0]);
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'Async_await':
+      case 'Async_blockOn': {
+        const raw = args[0];
+        const inner = raw && raw._isFuture ? raw.inner : raw;
+        const val = this.hostRuntime.async.await(inner);
+        if (
+          val &&
+          typeof val === 'object' &&
+          'status' in val &&
+          'ok' in val &&
+          'body' in val &&
+          !val._isRecord
+        ) {
+          return { handled: true, value: this.buildLLVMHttpResponse(val) };
+        }
+        return { handled: true, value: val };
+      }
+      case 'Async_all': {
+        const elems = this.extractArrayElements(args[0]).map(f => (f && f._isFuture ? f.inner : f));
+        const fut = this.hostRuntime.async.all(elems);
+        return {
+          handled: true,
+          value: {
+            _isFuture: true,
+            _mapArray: (arr: any[]) =>
+              this.makeArrayObject(
+                arr.map(item =>
+                  item && typeof item === 'object' && 'status' in item && 'ok' in item && 'body' in item && !item._isRecord
+                    ? this.buildLLVMHttpResponse(item)
+                    : this.boxIfPrimitive(item)
+                )
+              ),
+            inner: {
+              $tag: 'Future',
+              _settled: false,
+              _thunk: () => {
+                const arr = this.hostRuntime.async.await(fut);
+                const mapped = Array.isArray(arr)
+                  ? arr.map(item =>
+                      item && typeof item === 'object' && 'status' in item && 'ok' in item && 'body' in item && !item._isRecord
+                        ? this.buildLLVMHttpResponse(item)
+                        : this.boxIfPrimitive(item)
+                    )
+                  : [];
+                return this.makeArrayObject(mapped);
+              },
+            },
+          },
+        };
+      }
+      case 'Async_race': {
+        const elems = this.extractArrayElements(args[0]).map(f => (f && f._isFuture ? f.inner : f));
+        const fut = this.hostRuntime.async.race(elems);
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'Async_sleep': {
+        const ms = this.unboxNumber(args[0]);
+        const fut = this.hostRuntime.async.sleep(ms);
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'Async_yieldNow': {
+        const fut = this.hostRuntime.async.yieldNow();
+        return { handled: true, value: { _isFuture: true, inner: fut } };
+      }
+      case 'Thread_spawn': {
+        const fn = args[0];
+        const handle = this.hostRuntime.thread.spawn(() => this.invokeClosure(fn, []));
+        return { handled: true, value: { _isThread: true, handle } };
+      }
+      case 'Thread_join': {
+        const h = args[0];
+        const res = this.hostRuntime.thread.join(h && h._isThread ? h.handle : h);
+        return {
+          handled: true,
+          value:
+            res && res.$tag === 'Ok'
+              ? this.makeCtorVal('Ok', res.val)
+              : this.makeCtorVal('Err', String(res?.err ?? 'Thread join failed')),
+        };
+      }
+      case 'Thread_cpuCount':
+        return { handled: true, value: this.hostRuntime.thread.cpuCount() };
+      case 'Thread_currentId':
+        return { handled: true, value: this.hostRuntime.thread.currentId() };
+      case 'Thread_yieldNow':
+        this.hostRuntime.thread.yieldNow();
+        return { handled: true, value: 0 };
+      case 'Channel_unbounded':
+        return { handled: true, value: this.hostRuntime.channel.unbounded() };
+      case 'Channel_bounded':
+        return { handled: true, value: this.hostRuntime.channel.bounded(this.unboxNumber(args[0])) };
+      case 'Channel_send':
+        return { handled: true, value: Boolean(this.hostRuntime.channel.send(args[0], args[1])) };
+      case 'Channel_recv': {
+        const opt = this.hostRuntime.channel.recv(args[0]);
+        return {
+          handled: true,
+          value: opt && opt.$tag === 'Some' ? this.makeCtorVal('Some', opt.val) : this.makeCtorVal('None'),
+        };
+      }
+      case 'Channel_tryRecv': {
+        const opt = this.hostRuntime.channel.tryRecv(args[0]);
+        return {
+          handled: true,
+          value: opt && opt.$tag === 'Some' ? this.makeCtorVal('Some', opt.val) : this.makeCtorVal('None'),
+        };
+      }
+      case 'Channel_close':
+        this.hostRuntime.channel.close(args[0]);
+        return { handled: true, value: 0 };
+      case 'Channel_isClosed':
+        return { handled: true, value: this.hostRuntime.channel.isClosed(args[0]) };
+      case 'Channel_len':
+        return { handled: true, value: this.hostRuntime.channel.len(args[0]) };
+      case 'Sync_newMutex':
+        return { handled: true, value: this.hostRuntime.sync.newMutex(args[0]) };
+      case 'Sync_withLock': {
+        const fn = args[1];
+        return {
+          handled: true,
+          value: this.hostRuntime.sync.withLock(args[0], val => this.invokeClosure(fn, [val])),
+        };
+      }
+      case 'Sync_get':
+        return { handled: true, value: this.hostRuntime.sync.get(args[0]) };
+      case 'Sync_set':
+        this.hostRuntime.sync.set(args[0], args[1]);
+        return { handled: true, value: 0 };
+      case 'Sync_update': {
+        const fn = args[1];
+        return {
+          handled: true,
+          value: this.hostRuntime.sync.update(args[0], val => this.invokeClosure(fn, [val])),
+        };
+      }
+      case 'Sync_newAtomic':
+        return { handled: true, value: this.hostRuntime.sync.newAtomic(this.unboxNumber(args[0])) };
+      case 'Sync_load':
+        return { handled: true, value: this.hostRuntime.sync.load(args[0]) };
+      case 'Sync_store':
+        this.hostRuntime.sync.store(args[0], this.unboxNumber(args[1]));
+        return { handled: true, value: 0 };
+      case 'Sync_add':
+        return { handled: true, value: this.hostRuntime.sync.add(args[0], this.unboxNumber(args[1])) };
+      case 'Sync_compareAndSwap':
+        return {
+          handled: true,
+          value: this.hostRuntime.sync.compareAndSwap(
+            args[0],
+            this.unboxNumber(args[1]),
+            this.unboxNumber(args[2])
+          ),
+        };
       case 'FS_writeFile':
       case 'write_file': {
         const path = this.unwrapString(args[0]);

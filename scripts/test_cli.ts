@@ -5,7 +5,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { execFileSync, spawn } from 'child_process';
+import { execFileSync, spawn, spawnSync } from 'child_process';
 import { runCli, cliRegistry } from '../src/cli/index';
 import { Command, CommandContext } from '../src/cli/types';
 import { parseManifestText, parseLockfile, stringifyLockfile } from '../src/lang/manifest';
@@ -1638,6 +1638,136 @@ println(to_string(current()));
         const expected = ['34', '8', '34', '42', '42'];
         if (JSON.stringify(runOut) !== JSON.stringify(expected)) {
           throw new Error(`Unexpected multi-file native C11 output.\nExpected: ${JSON.stringify(expected)}\nGot:      ${JSON.stringify(runOut)}`);
+        }
+      },
+    },
+    {
+      name: 'Native C11 binary executes OS pthreads, Channel, Sync, concurrent HTTP.serveAsync & Async.all(HTTP.fetch)',
+      fn: async () => {
+        const gccCheck = spawnSync('gcc', ['--version'], { encoding: 'utf-8' });
+        if (gccCheck.status !== 0) {
+          return;
+        }
+        const appPath = path.join(tmpDir, 'concurrent_http_demo.tl');
+        const binPath = path.join(tmpDir, 'concurrent_http_demo');
+        fs.writeFileSync(
+          appPath,
+          `
+import HTTP
+import Async
+import Thread
+import Channel
+import Sync
+import String
+import Array
+
+let hits = Sync.newAtomic(0)
+let logCh = Channel.unbounded()
+let baseBox = Sync.newMutex("")
+
+let srv = HTTP.serveAsync(0, (req: HttpRequest) => {
+  let n = Sync.add(hits, 1)
+  let _ok = Channel.send(logCh, req.path)
+  if (req.path == "/quote") {
+    HTTP.json(200, "{\\"quote\\":\\"native-pthread\\"}")
+  } else if (req.path == "/aggregate") {
+    let baseUrl = Sync.get(baseBox)
+    let up = Async.await(HTTP.fetch(String.concat(baseUrl, "/quote")))
+    HTTP.json(200, String.concat("{\\"n\\":", String.concat(to_string(n), String.concat(",\\"up\\":", String.concat(up.body, "}")))))
+  } else {
+    HTTP.text(200, String.concat("ok:", to_string(n)))
+  }
+})
+
+let port = HTTP.serverPort(srv)
+let baseUrl = String.concat("http://127.0.0.1:", to_string(port))
+Sync.set(baseBox, baseUrl)
+
+let responses = Async.await(Async.all([
+  HTTP.fetch(String.concat(baseUrl, "/ping")),
+  HTTP.fetch(String.concat(baseUrl, "/aggregate"))
+]))
+
+let worker = Thread.spawn(() => {
+  let _sent = Channel.send(logCh, "/worker-done")
+  19 + 23
+})
+let wRes = Thread.join(worker)
+let workerVal = match (wRes) {
+  Ok(v) => v
+  Err(_) => -1
+}
+
+Channel.close(logCh)
+println(String.concat("portOk=", to_string(port > 0)))
+println(String.concat("respCount=", to_string(Array.len(responses))))
+println(String.concat("upOk=", to_string(String.contains(responses[1].body, "native-pthread"))))
+println(String.concat("hits=", to_string(Sync.load(hits))))
+println(String.concat("worker=", to_string(workerVal)))
+println(String.concat("chLen=", to_string(Channel.len(logCh))))
+HTTP.stopServer(srv)
+          `.trimStart(),
+          'utf-8'
+        );
+
+        const buildRes = await captureOutput(() =>
+          runCli(['build', appPath, '--target', 'native', '--backend', 'c', '-o', binPath])
+        );
+        if (buildRes.code !== 0 || !fs.existsSync(binPath)) {
+          throw new Error(`Concurrent native build failed (exit ${buildRes.code}): ${buildRes.stderr}\n${buildRes.stdout}`);
+        }
+
+        const runOut = execFileSync(binPath, [], { encoding: 'utf-8', timeout: 15000 })
+          .trim()
+          .split(/\r?\n/);
+        const expected = ['portOk=true', 'respCount=2', 'upOk=true', 'hits=3', 'worker=42', 'chLen=4'];
+        if (JSON.stringify(runOut) !== JSON.stringify(expected)) {
+          throw new Error(
+            `Unexpected concurrent native HTTP/pthread output.\nExpected: ${JSON.stringify(expected)}\nGot:      ${JSON.stringify(runOut)}`
+          );
+        }
+      },
+    },
+    {
+      name: 'C-ABI pluggable runtime (tl_runtime_register) overrides Thread.cpuCount in native binary',
+      fn: async () => {
+        const gccCheck = spawnSync('gcc', ['--version'], { encoding: 'utf-8' });
+        if (gccCheck.status !== 0) {
+          return;
+        }
+        const harnessC = path.join(tmpDir, 'custom_vtable_test.c');
+        const binPath = path.join(tmpDir, 'custom_vtable_bin');
+        fs.writeFileSync(
+          harnessC,
+          `
+#include <stdio.h>
+#include <assert.h>
+#include "tl_llvm_runtime.h"
+
+static double custom_cpu_count(void) { return 77.0; }
+
+int main(void) {
+  TLRuntimeVTable custom = *tl_runtime_default_pthreads();
+  custom.name = "test-custom-vtable";
+  custom.thread_cpu_count = custom_cpu_count;
+  tl_runtime_register(&custom);
+  printf("cpus=%.0f\\n", Thread_cpuCount());
+  printf("vtable=%s\\n", tl_runtime_get()->name);
+  return 0;
+}
+          `.trimStart(),
+          'utf-8'
+        );
+        const runtimeC = path.resolve(process.cwd(), 'runtime/tl_llvm_runtime.c');
+        const runtimeHDir = path.resolve(process.cwd(), 'runtime');
+        execFileSync(
+          'gcc',
+          ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', `-I${runtimeHDir}`, harnessC, runtimeC, '-lm', '-lpthread', '-o', binPath],
+          { encoding: 'utf-8' }
+        );
+        const out = execFileSync(binPath, [], { encoding: 'utf-8', timeout: 5000 }).trim().split(/\r?\n/);
+        if (out[0] !== 'cpus=77' || out[1] !== 'vtable=test-custom-vtable') {
+          throw new Error(`Custom vtable test failed: ${JSON.stringify(out)}`);
         }
       },
     },

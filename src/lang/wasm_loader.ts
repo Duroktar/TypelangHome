@@ -37,9 +37,16 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
   const hostFiles = new Map(Object.entries(options.files || {}).map(([k, v]) => [String(k), String(v)]));
 
   let memoryRef = null;
+  let instanceRef = null;
+  const customRuntime = options.runtime && typeof options.runtime === 'object' ? options.runtime : null;
   ${inlineNetBridge}
   let netBufBytes = new Uint8Array(0);
   let netLastError = '';
+  const wasmHttpServers = new Map();
+  const wasmPortToServerId = new Map();
+  let nextVirtualPort = 49152;
+  let stagedHttpResponse = null;
+
   const stageNetText = (text) => {
     netBufBytes = encoder.encode(String(text ?? ''));
     return netBufBytes.length;
@@ -49,7 +56,49 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
     netLastError = netBridge.lastError();
     return r;
   };
+  const dispatchLocalWasmHttp = (method, url, pairs, body) => {
+    let parsed = null;
+    try { parsed = new URL(url); } catch {}
+    if (!parsed) return null;
+    const host = parsed.hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') return null;
+    const portNum = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80);
+    const serverId = wasmPortToServerId.get(portNum);
+    if (!serverId || !instanceRef || typeof instanceRef.exports._tl_wasm_handle_http !== 'function' || typeof instanceRef.exports.malloc !== 'function') {
+      return null;
+    }
+    const reqJson = JSON.stringify({
+      method: method || 'GET',
+      path: parsed.pathname || '/',
+      query: parsed.search ? parsed.search.slice(1) : '',
+      version: 'HTTP/1.1',
+      headers: pairs || [],
+      body: body || '',
+      error: '',
+    });
+    const reqBytes = encoder.encode(reqJson);
+    const ptr = instanceRef.exports.malloc(reqBytes.length + 1);
+    const view = new Uint8Array(memoryRef.buffer, ptr >>> 0, reqBytes.length + 1);
+    view.set(reqBytes, 0);
+    view[reqBytes.length] = 0;
+    stagedHttpResponse = null;
+    const status = instanceRef.exports._tl_wasm_handle_http(serverId | 0, ptr | 0, reqBytes.length | 0) | 0;
+    const resp = stagedHttpResponse || { status, body: '', contentType: 'text/plain; charset=utf-8' };
+    netLastError = '';
+    return {
+      status: resp.status,
+      ok: resp.status >= 200 && resp.status < 300,
+      body: resp.body,
+      headers: [['content-type', resp.contentType]],
+      error: '',
+    };
+  };
   const netHttpRequest = (method, url, pairs, body) => {
+    if (customRuntime && typeof customRuntime.httpFetchSync === 'function') {
+      return customRuntime.httpFetchSync(method, url, pairs, body);
+    }
+    const localResp = dispatchLocalWasmHttp(method, url, pairs, body);
+    if (localResp) return localResp;
     const r = netBridge.httpRequestRaw(method, url, pairs, body);
     netLastError = netBridge.lastError();
     return r;
@@ -100,7 +149,23 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
         hostFiles.set(path, content);
       },
       _tl_host_sleep(ms) {
+        if (customRuntime && typeof customRuntime.sleepSync === 'function') {
+          customRuntime.sleepSync(ms);
+          return;
+        }
         netBridge.sleep(ms);
+      },
+      _tl_host_thread_cpu_count() {
+        if (customRuntime && typeof customRuntime.cpuCount === 'function') {
+          return customRuntime.cpuCount() | 0;
+        }
+        if (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) {
+          return navigator.hardwareConcurrency | 0;
+        }
+        if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+          try { return Math.max(1, process.getBuiltinModule('os').cpus().length | 0); } catch {}
+        }
+        return 1;
       },
       _tl_host_net_connect(hostPtr, hostLen, port) {
         const r = netCall('connect', [readCString(memoryRef, hostPtr, hostLen), port | 0]);
@@ -173,6 +238,29 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
         const r = netCall('send', [sock | 0, raw]);
         return r.ok && r.bytes > 0 ? 1 : 0;
       },
+      _tl_host_http_serve_register(serverId, requestedPort) {
+        let port = requestedPort | 0;
+        if (port <= 0) {
+          port = nextVirtualPort++;
+        }
+        wasmHttpServers.set(serverId | 0, { port });
+        wasmPortToServerId.set(port, serverId | 0);
+        return port;
+      },
+      _tl_host_http_serve_unregister(serverId) {
+        const entry = wasmHttpServers.get(serverId | 0);
+        if (entry) {
+          wasmPortToServerId.delete(entry.port);
+          wasmHttpServers.delete(serverId | 0);
+        }
+      },
+      _tl_host_http_stage_response(status, bodyPtr, bodyLen, ctPtr, ctLen) {
+        stagedHttpResponse = {
+          status: status | 0,
+          body: readCString(memoryRef, bodyPtr, bodyLen),
+          contentType: readCString(memoryRef, ctPtr, ctLen) || 'text/plain; charset=utf-8',
+        };
+      },
       memcpy(dst, src, n) {
         const mem = new Uint8Array(memoryRef.buffer);
         mem.copyWithin(dst >>> 0, src >>> 0, (src >>> 0) + (n >>> 0));
@@ -204,6 +292,7 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
   }
 
   const { instance } = await WebAssembly.instantiate(bytes, imports);
+  instanceRef = instance;
   memoryRef = instance.exports.memory;
   return { instance, files: hostFiles };
 }

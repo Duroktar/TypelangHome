@@ -37,7 +37,7 @@ export const StdLibExplorer: React.FC<StdLibExplorerProps> = ({
 }) => {
   const [selectedModuleId, setSelectedModuleId] = useState<string>(initialModuleId);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedCategory, setSelectedCategory] = useState<'All' | 'Monad' | 'Algebraic' | 'Core' | 'Runtime'>('All');
+  const [selectedCategory, setSelectedCategory] = useState<'All' | 'Monad' | 'Algebraic' | 'Core' | 'Runtime' | 'Concurrency'>('All');
   const [viewMode, setViewMode] = useState<'typelang' | 'js' | 'functions' | 'do_notation' | 'search_matches'>('typelang');
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
 
@@ -163,7 +163,7 @@ export const StdLibExplorer: React.FC<StdLibExplorerProps> = ({
           </div>
 
           <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
-            {(['All', 'Monad', 'Algebraic', 'Core', 'Runtime'] as const).map(cat => (
+            {(['All', 'Monad', 'Algebraic', 'Core', 'Runtime', 'Concurrency'] as const).map(cat => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
@@ -232,6 +232,8 @@ export const StdLibExplorer: React.FC<StdLibExplorerProps> = ({
                           ? 'text-amber-400'
                           : mod.category === 'Core'
                           ? 'text-sky-400'
+                          : mod.category === 'Concurrency'
+                          ? 'text-cyan-400'
                           : 'text-emerald-400'
                       }`}
                     >
@@ -281,6 +283,8 @@ export const StdLibExplorer: React.FC<StdLibExplorerProps> = ({
                       ? 'text-purple-400'
                       : selectedModule.category === 'Core'
                       ? 'text-sky-400'
+                      : selectedModule.category === 'Concurrency'
+                      ? 'text-cyan-400'
                       : 'text-emerald-400'
                   }`}
                 >
