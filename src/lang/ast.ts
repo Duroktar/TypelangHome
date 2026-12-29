@@ -599,6 +599,7 @@ export interface SFunction {
   typeParams: TypeParam[];
   params: { name: string; type: TypeAST; loc?: SourceLoc }[];
   returnType: TypeAST;
+  returnTypeInferred?: boolean;
   body: Expr;
   whereBindings?: Statement[];
   isExported?: boolean;

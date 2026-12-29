@@ -2,6 +2,7 @@ import { Lexer } from './lexer';
 import { Parser } from './parser';
 import { CoreLowerer } from './core_lower';
 import { CoreLLVMCodeGen } from './core_codegen_llvm';
+import { LLVMInterpreter } from './llvm_interpreter';
 
 export interface LLVMTestCase {
   name: string;
@@ -439,6 +440,57 @@ export const llvmTestCases: LLVMTestCase[] = [
     }
   },
   {
+    name: '10.2b First-class extern module function references & string/bool return inference',
+    stage: 10,
+    code: `
+      extern module NativeLib {
+        fn mul(a: i32, b: i32): i32 as "nl_mul";
+        fn greet(name: string): string as "nl_greet";
+        fn is_even(n: i32): boolean as "nl_is_even";
+        fn ping(): void as "nl_ping";
+      }
+
+      let f = NativeLib.mul;
+      let p = NativeLib.ping;
+      let msg = NativeLib.greet("World");
+      let ev = NativeLib.is_even(4);
+      println(f(6, 7));
+      p();
+      println(String.len(msg));
+      println(ev);
+    `,
+    expectedOpcodes: [
+      'define internal ptr @.extern_thunk.NativeLib_mul(',
+      'define internal ptr @.extern_thunk.NativeLib_ping(',
+      'call ptr @_tl_make_fn_ref(ptr @.extern_thunk.NativeLib_mul)',
+      'call ptr @_tl_make_fn_ref(ptr @.extern_thunk.NativeLib_ping)',
+      'call double @len(ptr ',
+      'declare ptr @nl_greet(ptr)',
+      'declare i1 @nl_is_even(i32)',
+      'declare void @nl_ping()'
+    ]
+  },
+  {
+    name: '10.2c IO stdin calls emit typed ptr returns',
+    stage: 10,
+    code: `
+      import IO
+
+      let name = IO.prompt("Name: ");
+      let line = IO.readLine();
+      let rest = IO.readAll();
+      println(String.len(name) + String.len(line) + String.len(rest));
+    `,
+    expectedOpcodes: [
+      'declare ptr @IO_readLine()',
+      'declare ptr @IO_prompt(ptr)',
+      'declare ptr @IO_readAll()',
+      'call ptr @IO_prompt(ptr ',
+      'call ptr @IO_readLine()',
+      'call ptr @IO_readAll()'
+    ]
+  },
+  {
     name: '10.3 Frame arena lifecycle calls emit void LLVM calls',
     stage: 10,
     code: `
@@ -584,6 +636,131 @@ export const llvmTestCases: LLVMTestCase[] = [
       'call ptr @Async_await(',
       'call void @HTTP_stopServer('
     ]
+  },
+  {
+    name: '10.3 Curried nested lambdas and chained calls preserve parameter groups',
+    stage: 10,
+    code: `
+      function makeAdder(a: number): (number) => (number) => number {
+        return (b: number) => (c: number) => a + b + c;
+      }
+      let f = makeAdder(100)(20);
+      println(f(3));
+      let curry3 = (a: number) => (b: number) => (c: number) => a * 100 + b * 10 + c;
+      println(curry3(4)(5)(6));
+      let mix = (a: number, b: number) => (c: number) => (d: number, e: number) => a + b * 10 + c * 100 + d * 1000 + e * 10000;
+      println(mix(1, 2)(3)(4, 5));
+    `,
+    validate: (llvmIR: string) => {
+      const res = new LLVMInterpreter().execute(llvmIR);
+      const out = (res.stdout || []).join('\n').trim();
+      const expected = ['123', '456', '54321'].join('\n');
+      if (out !== expected) {
+        throw new Error(`Expected LLVM VM output "${expected}", got "${out}"`);
+      }
+    }
+  },
+  {
+    name: '10.4 First-class IO and stdlib references emit boxed thunks',
+    stage: 10,
+    code: `
+      import IO;
+      import String;
+      import Math;
+      import Array;
+      let rl = IO.readLine;
+      let pr = IO.prompt;
+      let ra = IO.readAll;
+      println("A=" + rl());
+      println("B=" + pr("p>"));
+      println("C=" + ra());
+      let tr = String.trim;
+      let ab = Math.abs;
+      println(tr("  hi  "));
+      println(ab(-7));
+      println(Array.join(Array.map([" a ", " b "], tr), "|"));
+    `,
+    validate: (llvmIR: string) => {
+      const res = new LLVMInterpreter().execute(llvmIR, { stdin: 'hello\nworld\nrest\nline2' });
+      const out = (res.stdout || []).join('\n').trim();
+      const expected = ['A=hello', 'p>B=world', 'C=rest\nline2', 'hi', '7', 'a|b'].join('\n');
+      if (out !== expected) {
+        throw new Error(`Expected LLVM VM output ${JSON.stringify(expected)}, got ${JSON.stringify(out)}`);
+      }
+    }
+  },
+  {
+    name: '10.5 Inferred function return types preserve strings, records, ADTs, and recursion',
+    stage: 10,
+    code: `
+      import Option;
+      import Result;
+      function makeCounter(start: number) {
+        let mut n = start;
+        return {
+          inc: () => { n = n + 1; return n; },
+          get: () => n
+        };
+      }
+      function classify(n: number) {
+        if (n > 0) {
+          return "pos";
+        } else {
+          return "nonpos";
+        }
+      }
+      function safeDiv(a: number, b: number) {
+        if (b == 0) { return Err("div0"); }
+        return Ok(a / b);
+      }
+      function fact(n: number) {
+        if (n <= 1) { return 1; }
+        return n * fact(n - 1);
+      }
+      let c = makeCounter(10);
+      println(c.inc());
+      println(c.get());
+      println(classify(5));
+      println(classify(-1));
+      println(Result.getOrElse(safeDiv(10, 2), -1));
+      println(Result.isErr(safeDiv(10, 0)));
+      println(fact(5));
+    `,
+    validate: (llvmIR: string) => {
+      const res = new LLVMInterpreter().execute(llvmIR);
+      const out = (res.stdout || []).join('\n').trim();
+      const expected = ['11', '11', 'pos', 'nonpos', '5', 'true', '120'].join('\n');
+      if (out !== expected) {
+        throw new Error(`Expected LLVM VM output ${JSON.stringify(expected)}, got ${JSON.stringify(out)}`);
+      }
+    }
+  },
+  {
+    name: '10.6 First-class Option/Result constructors and fold/convert work in LLVM IR',
+    stage: 10,
+    code: `
+      import Option;
+      import Result;
+      import Array;
+      let xs = Array.map([1, 2, 3], Some);
+      let rs = Array.map([10, 20], Ok);
+      let es = Array.map(["x", "y"], Err);
+      println(Option.getOrElse(xs[1], 0));
+      println(Result.getOrElse(rs[0], 0));
+      println(Result.isErr(es[1]));
+      println(Option.fold(Some(10), 0, (x: number) => x * 3));
+      println(Result.getOrElse(Option.toResult(Some(9), "no"), 0));
+      println(Result.fold(Err("e"), (e: string) => -99, (x: number) => x * 2));
+      println(Option.getOrElse(Result.toOption(Ok(21)), 0));
+    `,
+    validate: (llvmIR: string) => {
+      const res = new LLVMInterpreter().execute(llvmIR);
+      const out = (res.stdout || []).join('\n').trim();
+      const expected = ['2', '10', 'true', '30', '9', '-99', '21'].join('\n');
+      if (out !== expected) {
+        throw new Error(`Expected LLVM VM output ${JSON.stringify(expected)}, got ${JSON.stringify(out)}`);
+      }
+    }
   }
 ];
 

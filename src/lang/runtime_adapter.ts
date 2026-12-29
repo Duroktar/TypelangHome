@@ -491,3 +491,108 @@ export class CoopHostRuntime implements TLHostRuntime {
     },
   };
 }
+
+function getRuntimeNodeFs(): any {
+  try {
+    return typeof process !== 'undefined' && typeof (process as any).getBuiltinModule === 'function'
+      ? (process as any).getBuiltinModule('fs')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readStdinLineSync(): string {
+  const g = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
+  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+    return String(g.__tlStdinQueue.shift());
+  }
+  if (typeof g.__tlStdin === 'string') {
+    const idx = g.__tlStdin.indexOf('\n');
+    if (idx < 0) {
+      const s = g.__tlStdin.replace(/\r$/, '');
+      g.__tlStdin = '';
+      return s;
+    }
+    const s = g.__tlStdin.slice(0, idx).replace(/\r$/, '');
+    g.__tlStdin = g.__tlStdin.slice(idx + 1);
+    return s;
+  }
+  const fs = getRuntimeNodeFs();
+  if (!fs || typeof fs.readSync !== 'function') return '';
+  const buf = new Uint8Array(1);
+  const bytes: number[] = [];
+  while (true) {
+    let n = 0;
+    try {
+      n = fs.readSync(0, buf, 0, 1, null);
+    } catch (e: any) {
+      if (e && e.code === 'EINTR') continue;
+      break;
+    }
+    if (n <= 0) break;
+    if (buf[0] === 10) break;
+    bytes.push(buf[0]);
+  }
+  if (bytes.length > 0 && bytes[bytes.length - 1] === 13) {
+    bytes.pop();
+  }
+  return bytes.length === 0 ? '' : new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+}
+
+export function promptStdinSync(msg: string, onWrite?: (text: string) => void): string {
+  const g = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
+  const text = String(msg ?? '');
+  if (typeof g.__tlPrompt === 'function') {
+    const res = g.__tlPrompt(text);
+    if (typeof res === 'string') return res;
+  }
+  if (text.length > 0) {
+    if (onWrite) {
+      onWrite(text);
+    } else if (typeof process !== 'undefined' && process.stdout && typeof process.stdout.write === 'function') {
+      process.stdout.write(text);
+    }
+  }
+  return readStdinLineSync();
+}
+
+export function readStdinAllSync(): string {
+  const g = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
+  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+    const s = g.__tlStdinQueue.map(String).join('\n');
+    g.__tlStdinQueue.length = 0;
+    return s;
+  }
+  if (typeof g.__tlStdin === 'string') {
+    const s = g.__tlStdin;
+    g.__tlStdin = '';
+    return s;
+  }
+  const fs = getRuntimeNodeFs();
+  if (!fs || typeof fs.readSync !== 'function') return '';
+  const chunk = new Uint8Array(4096);
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    let n = 0;
+    try {
+      n = fs.readSync(0, chunk, 0, chunk.length, null);
+    } catch (e: any) {
+      if (e && e.code === 'EINTR') continue;
+      break;
+    }
+    if (n <= 0) break;
+    parts.push(chunk.slice(0, n));
+    total += n;
+  }
+  if (total === 0) return '';
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return new TextDecoder('utf-8').decode(out);
+}
+

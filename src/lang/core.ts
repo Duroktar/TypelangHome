@@ -18,8 +18,8 @@ export type CoreType =
 export type CoreExpr =
   | { kind: 'e_var'; name: string; resolvedType?: CoreType }
   | { kind: 'e_lit'; value: number | string | boolean | null }
-  | { kind: 'e_lam'; param: string; paramType?: CoreType; returnType?: CoreType; body: CoreExpr }
-  | { kind: 'e_app'; fn: CoreExpr; arg: CoreExpr }
+  | { kind: 'e_lam'; param: string; paramType?: CoreType; returnType?: CoreType; isGroupEnd?: boolean; body: CoreExpr }
+  | { kind: 'e_app'; fn: CoreExpr; arg: CoreExpr; isCallEnd?: boolean }
   | { kind: 'e_let'; name: string; val: CoreExpr; varType?: CoreType; isMut?: boolean; isGlobal?: boolean; body: CoreExpr }
   | { kind: 'e_con'; name: string; args: CoreExpr[] }
   | { kind: 'e_case'; scrutinee: CoreExpr; arms: CoreCaseArm[] }

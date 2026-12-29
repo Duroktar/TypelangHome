@@ -2,6 +2,23 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.7.0] - 2026-12-27
+
+Added standard input capture (`IO.readLine`, `IO.prompt`, `IO.readAll`) across all execution targets and fixed native `extern module` / `extern function` C interop on both the LLVM and C11 backends.
+
+- Added `IO.readLine(): string`, `IO.prompt(msg: string): string`, and `IO.readAll(): string` across the type checker, evaluator, JS/Node codegen, LLVM IR and SSA interpreter, native C11/LLVM runtimes, freestanding WASM runtime + companion `.mjs` host loader, and stdlib docs.
+- Fixed `extern module` and `extern function` native interop on both LLVM and C11 backends: added exact return-type inference for extern calls in `CoreLLVMCodeGen`, emitted boxed closure trampolines/wrappers for first-class extern function references and higher-order callbacks (e.g. `let f = NativeLib.mul;`, `Array.map(xs, NativeLib.dbl)`), and verified `as "symbol"` aliasing, zero-arg calls, and `string`/`bool`/`void`/numeric marshaling.
+- Added non-blocking `EAGAIN` handling on stdin reads and end-to-end CLI tests covering piped stdin parity (Node, C11, LLVM) and linked native `.c` extern modules (LLVM and C11).
+
+## [0.6.0] - 2026-12-27
+
+Enforced explicit standard library imports, added the target-pluggable concurrency and async HTTP runtime across all backends, hoisted non-local imports in the type checker, and added the Express-alike REST API IDE workspace example.
+
+- Enforced explicit imports for system, I/O, networking, JSON, DOM, Node, and concurrency stdlib modules (`HTTP`, `Net`, `OS`, `FS`, `IO`, `DOM`, `Node`, `JSON`, `Async`, `Thread`, `Channel`, `Sync`, etc.) while keeping container modules (`Array`, `String`, `Map`, `Set`) and `Option`/`Result` constructors global.
+- Added the target-pluggable concurrency and async HTTP runtime (`Async`, `Thread`, `Channel`, `Sync`, `HTTP.serveAsync`, `HTTP.serverPort`, `HTTP.stopServer`, `HTTP.fetch`, `HTTP.fetchWith`) with C11 `TLRuntimeVTable` + pthreads, freestanding WASM + `.mjs` host loader, and parity across Evaluator, JS/Node, and LLVM IR.
+- Fixed the type checker to hoist non-local `s_import` statements before type alias, GADT, and function signature passes so imported stdlib and module types resolve cleanly in declarations.
+- Added the `express-rest-api` IDE starter workspace featuring a reusable Express-alike framework (`packages/express/`) and the 16-scenario PulseBoard REST API server demo.
+
 ## [0.5.0] - 2026-12-24
 
 Added the opaque-pointer LLVM/Clang native & WebAssembly toolchain, prebuilt native self-hosted compiler artifacts, target benchmarks, and live TypeScript/Native compiler switching in the LSP and VS Code extension.

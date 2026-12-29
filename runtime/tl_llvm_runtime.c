@@ -2946,6 +2946,63 @@ void IO_eprintln(const char* msg) {
   fflush(stderr);
 }
 
+char* IO_readLine(void) {
+  size_t cap = 128;
+  size_t len = 0;
+  char* buf = (char*)malloc(cap);
+  if (!buf) return tl_strdup_scoped("");
+  int ch;
+  while ((ch = fgetc(stdin)) != EOF) {
+    if (ch == '\n') break;
+    if (len + 1 >= cap) {
+      size_t ncap = cap * 2;
+      char* nbuf = (char*)realloc(buf, ncap);
+      if (!nbuf) break;
+      buf = nbuf;
+      cap = ncap;
+    }
+    buf[len++] = (char)ch;
+  }
+  if (len > 0 && buf[len - 1] == '\r') {
+    len--;
+  }
+  buf[len] = '\0';
+  char* out = tl_strdup_scoped(buf);
+  free(buf);
+  return out;
+}
+
+char* IO_prompt(const char* msg) {
+  if (msg && msg[0] != '\0') {
+    fputs(msg, stdout);
+    fflush(stdout);
+  }
+  return IO_readLine();
+}
+
+char* IO_readAll(void) {
+  size_t cap = 4096;
+  size_t len = 0;
+  char* buf = (char*)malloc(cap);
+  if (!buf) return tl_strdup_scoped("");
+  while (1) {
+    if (len + 4096 + 1 > cap) {
+      size_t ncap = cap * 2;
+      char* nbuf = (char*)realloc(buf, ncap);
+      if (!nbuf) break;
+      buf = nbuf;
+      cap = ncap;
+    }
+    size_t n = fread(buf + len, 1, 4096, stdin);
+    if (n == 0) break;
+    len += n;
+  }
+  buf[len] = '\0';
+  char* out = tl_strdup_scoped(buf);
+  free(buf);
+  return out;
+}
+
 void _tl_panic(const char* msg, int32_t code) {
   fprintf(stderr, "panic: %s\n", msg ? msg : "runtime error");
   fflush(stderr);
@@ -3185,14 +3242,15 @@ char* String_replaceAll(const char* s, const char* search, const char* replaceme
   size_t rlen = strlen(replacement);
   if (qlen == 0u) {
     size_t slen = strlen(s);
-    size_t cap = slen + (slen + 1u) * rlen + 1u;
+    if (slen == 0u) return tl_strdup_scoped("");
+    if (slen == 1u || rlen == 0u) return tl_strdup_scoped(s);
+    size_t cap = slen + (slen - 1u) * rlen + 1u;
     char* out = (char*)tl_alloc_zero(cap, NULL);
     size_t pos = 0u;
     for (size_t i = 0; i < slen; i++) {
-      if (rlen > 0u) { memcpy(out + pos, replacement, rlen); pos += rlen; }
+      if (i > 0u) { memcpy(out + pos, replacement, rlen); pos += rlen; }
       out[pos++] = s[i];
     }
-    if (rlen > 0u) { memcpy(out + pos, replacement, rlen); pos += rlen; }
     out[pos] = '\0';
     return out;
   }

@@ -12,6 +12,9 @@ import {
   TLHostRuntime,
   getRegisteredHostRuntime,
   extractHeaderPairs,
+  readStdinLineSync,
+  promptStdinSync,
+  readStdinAllSync,
 } from './runtime_adapter';
 
 export interface LLVMExecuteOptions {
@@ -19,6 +22,8 @@ export interface LLVMExecuteOptions {
   files?: Record<string, string>;
   onReadFile?: (path: string) => string | undefined;
   onWriteFile?: (path: string, content: string) => void;
+  stdin?: string;
+  onReadLine?: () => string | undefined;
   runtime?: TLHostRuntime;
 }
 
@@ -64,6 +69,8 @@ export class LLVMInterpreter {
   private virtualFiles: Map<string, string> = new Map();
   private onReadFile?: (path: string) => string | undefined;
   private onWriteFile?: (path: string, content: string) => void;
+  private virtualStdin: string | null = null;
+  private onReadLine?: () => string | undefined;
   private hostRuntime!: TLHostRuntime;
 
   constructor() {}
@@ -132,6 +139,8 @@ export class LLVMInterpreter {
     this.virtualFiles = new Map(Object.entries(options.files || {}));
     this.onReadFile = options.onReadFile;
     this.onWriteFile = options.onWriteFile;
+    this.virtualStdin = typeof options.stdin === 'string' ? options.stdin : null;
+    this.onReadLine = options.onReadLine;
     this.hostRuntime =
       options.runtime ||
       getRegisteredHostRuntime() ||
@@ -2800,6 +2809,54 @@ export class LLVMInterpreter {
         const msg = this.unwrapString(args[0]);
         this.stderr.push(msg);
         return { handled: true, value: 0 };
+      }
+      case 'IO_readLine': {
+        if (this.onReadLine) {
+          const line = this.onReadLine();
+          if (line !== undefined) return { handled: true, value: line };
+        }
+        if (this.virtualStdin !== null) {
+          const idx = this.virtualStdin.indexOf('\n');
+          if (idx < 0) {
+            const s = this.virtualStdin.replace(/\r$/, '');
+            this.virtualStdin = '';
+            return { handled: true, value: s };
+          }
+          const s = this.virtualStdin.slice(0, idx).replace(/\r$/, '');
+          this.virtualStdin = this.virtualStdin.slice(idx + 1);
+          return { handled: true, value: s };
+        }
+        return { handled: true, value: readStdinLineSync() };
+      }
+      case 'IO_prompt': {
+        const msg = this.unwrapString(args[0]);
+        if (msg.length > 0) {
+          this.currentStdoutBuffer += msg;
+        }
+        if (this.onReadLine) {
+          const line = this.onReadLine();
+          if (line !== undefined) return { handled: true, value: line };
+        }
+        if (this.virtualStdin !== null) {
+          const idx = this.virtualStdin.indexOf('\n');
+          if (idx < 0) {
+            const s = this.virtualStdin.replace(/\r$/, '');
+            this.virtualStdin = '';
+            return { handled: true, value: s };
+          }
+          const s = this.virtualStdin.slice(0, idx).replace(/\r$/, '');
+          this.virtualStdin = this.virtualStdin.slice(idx + 1);
+          return { handled: true, value: s };
+        }
+        return { handled: true, value: promptStdinSync(msg, () => {}) };
+      }
+      case 'IO_readAll': {
+        if (this.virtualStdin !== null) {
+          const s = this.virtualStdin;
+          this.virtualStdin = '';
+          return { handled: true, value: s };
+        }
+        return { handled: true, value: readStdinAllSync() };
       }
       case 'OS_args':
       case 'args':

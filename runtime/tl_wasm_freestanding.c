@@ -13,6 +13,9 @@
  *   _tl_host_print_bool(int32_t b)
  *   _tl_host_println_bool(int32_t b)
  *   _tl_host_eprintln(const char* s, int32_t len)
+ *   _tl_host_read_line_len(void) -> int32_t
+ *   _tl_host_read_all_len(void) -> int32_t
+ *   _tl_host_stdin_copy(char* dst, int32_t cap) -> int32_t
  *   _tl_host_panic(const char* s, int32_t len, int32_t code)
  *   _tl_host_exit(int32_t code)
  *   _tl_host_time_now(void) -> double
@@ -49,6 +52,9 @@ TL_IMPORT("_tl_host_println_num") extern void _tl_host_println_num(double n);
 TL_IMPORT("_tl_host_print_bool") extern void _tl_host_print_bool(int32_t b);
 TL_IMPORT("_tl_host_println_bool") extern void _tl_host_println_bool(int32_t b);
 TL_IMPORT("_tl_host_eprintln") extern void _tl_host_eprintln(const char* s, int32_t len);
+TL_IMPORT("_tl_host_read_line_len") extern int32_t _tl_host_read_line_len(void);
+TL_IMPORT("_tl_host_read_all_len") extern int32_t _tl_host_read_all_len(void);
+TL_IMPORT("_tl_host_stdin_copy") extern int32_t _tl_host_stdin_copy(char* dst, int32_t cap);
 TL_IMPORT("_tl_host_panic") extern void _tl_host_panic(const char* s, int32_t len, int32_t code);
 TL_IMPORT("_tl_host_exit") extern void _tl_host_exit(int32_t code);
 TL_IMPORT("_tl_host_time_now") extern double _tl_host_time_now(void);
@@ -1248,6 +1254,35 @@ void _tl_println_bool(bool b) { _tl_host_println_bool(b ? 1 : 0); }
 void IO_eprintln(const char* msg) {
   const char* s = msg ? msg : "";
   _tl_host_eprintln(s, (int32_t)strlen(s));
+}
+
+char* IO_readLine(void) {
+  int32_t n = _tl_host_read_line_len();
+  if (n <= 0) return tl_strdup("");
+  char* buf = (char*)malloc((size_t)n + 1u);
+  int32_t rd = _tl_host_stdin_copy(buf, n);
+  if (rd < 0) rd = 0;
+  if (rd > n) rd = n;
+  buf[rd] = '\0';
+  return buf;
+}
+
+char* IO_prompt(const char* msg) {
+  if (msg && msg[0] != '\0') {
+    _tl_host_print_str(msg, (int32_t)strlen(msg));
+  }
+  return IO_readLine();
+}
+
+char* IO_readAll(void) {
+  int32_t n = _tl_host_read_all_len();
+  if (n <= 0) return tl_strdup("");
+  char* buf = (char*)malloc((size_t)n + 1u);
+  int32_t rd = _tl_host_stdin_copy(buf, n);
+  if (rd < 0) rd = 0;
+  if (rd > n) rd = n;
+  buf[rd] = '\0';
+  return buf;
 }
 
 void _tl_panic(const char* msg, int32_t code) {

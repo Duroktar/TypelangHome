@@ -1,0 +1,5 @@
+[package]
+name = "typelang-native"
+version = "0.1.0"
+description = "Standalone modular implementation of the TypeLang compiler written in TypeLang and compiled to native machine code via LLVM IR and Clang."
+entry = "src/main.tl"

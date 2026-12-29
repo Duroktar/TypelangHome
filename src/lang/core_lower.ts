@@ -511,7 +511,9 @@ export class CoreLowerer {
       name: p.name,
       type: this.lowerTypeAST(p.type),
     }));
-    const returnType = this.lowerTypeAST(fn.returnType);
+    const returnType = fn.returnTypeInferred
+      ? { kind: 't_var' as const, name: 'any' }
+      : this.lowerTypeAST(fn.returnType);
     const localScope = new Set<string>(params.map(p => p.name));
 
     let body = fn.body ? this.lowerExpr(fn.body, localScope, resEnv) : { kind: 'e_lit' as const, value: 0 };
@@ -586,6 +588,7 @@ export class CoreLowerer {
         param: '_unit',
         paramType: { kind: 't_primitive', name: 'void' },
         returnType: retType,
+        isGroupEnd: true,
         body,
       };
     }
@@ -598,6 +601,7 @@ export class CoreLowerer {
         param: p.name,
         paramType: this.lowerTypeAST(p.type),
         returnType: i === params.length - 1 ? retType : undefined,
+        ...(i === params.length - 1 ? { isGroupEnd: true } : {}),
         body: current,
       };
     }
@@ -810,10 +814,12 @@ export class CoreLowerer {
             }
             const qualifiedFn: CoreExpr = { kind: 'e_var', name: `${modPrefix}_${field}` };
             if (args.length === 0) {
-              return { kind: 'e_app', fn: qualifiedFn, arg: { kind: 'e_lit', value: null } };
+              return { kind: 'e_app', fn: qualifiedFn, arg: { kind: 'e_lit', value: null }, isCallEnd: true };
             }
             let app: CoreExpr = qualifiedFn;
-            for (const a of args) app = { kind: 'e_app', fn: app, arg: a };
+            for (let i = 0; i < args.length; i++) {
+              app = { kind: 'e_app', fn: app, arg: args[i], ...(i === args.length - 1 ? { isCallEnd: true } : {}) };
+            }
             return app;
           }
           const obj = this.lowerExpr(expr.callee.object, scope, resEnv);
@@ -826,11 +832,11 @@ export class CoreLowerer {
 
         const callee = this.lowerExpr(expr.callee, scope, resEnv);
         if (args.length === 0) {
-          return { kind: 'e_app', fn: callee, arg: { kind: 'e_lit', value: null } };
+          return { kind: 'e_app', fn: callee, arg: { kind: 'e_lit', value: null }, isCallEnd: true };
         }
         let app: CoreExpr = callee;
-        for (const arg of args) {
-          app = { kind: 'e_app', fn: app, arg };
+        for (let i = 0; i < args.length; i++) {
+          app = { kind: 'e_app', fn: app, arg: args[i], ...(i === args.length - 1 ? { isCallEnd: true } : {}) };
         }
         return app;
       }
@@ -844,10 +850,12 @@ export class CoreLowerer {
           }
           const qualifiedFn: CoreExpr = { kind: 'e_var', name: `${modPrefix}_${expr.method}` };
           if (args.length === 0) {
-            return { kind: 'e_app', fn: qualifiedFn, arg: { kind: 'e_lit', value: null } };
+            return { kind: 'e_app', fn: qualifiedFn, arg: { kind: 'e_lit', value: null }, isCallEnd: true };
           }
           let app: CoreExpr = qualifiedFn;
-          for (const a of args) app = { kind: 'e_app', fn: app, arg: a };
+          for (let i = 0; i < args.length; i++) {
+            app = { kind: 'e_app', fn: app, arg: args[i], ...(i === args.length - 1 ? { isCallEnd: true } : {}) };
+          }
           return app;
         }
 
@@ -960,6 +968,7 @@ export class CoreLowerer {
             param: '_unit',
             paramType: { kind: 't_primitive', name: 'void' },
             returnType: retType,
+            isGroupEnd: true,
             body,
           };
         }
@@ -972,6 +981,7 @@ export class CoreLowerer {
             param: p.name,
             paramType: p.type ? this.lowerTypeAST(p.type) : undefined,
             returnType: i === params.length - 1 ? retType : undefined,
+            ...(i === params.length - 1 ? { isGroupEnd: true } : {}),
             body: current,
           };
         }

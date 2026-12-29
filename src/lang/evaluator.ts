@@ -29,6 +29,9 @@ import {
   CoopHostRuntime,
   TLHostRuntime,
   getRegisteredHostRuntime,
+  readStdinLineSync,
+  promptStdinSync,
+  readStdinAllSync,
 } from './runtime_adapter';
 
 export interface DebugHook {
@@ -1158,6 +1161,9 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
     }
     return null;
   });
+  ioEnv.vars.set('readLine', () => readStdinLineSync());
+  ioEnv.vars.set('prompt', (msg: any) => promptStdinSync(String(msg ?? '')));
+  ioEnv.vars.set('readAll', () => readStdinAllSync());
   for (const name of ioEnv.vars.keys()) ioEnv.exports.add(name);
   registerStdModule('IO', ioEnv);
 

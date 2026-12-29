@@ -3352,6 +3352,30 @@ const $IO = {
             example: 'IO.println("Hello World")'
           },
           {
+            name: "readLine",
+            signature: "readLine(): string",
+            description: "Reads a single line from standard input (stripping any trailing newline). Returns an empty string on EOF.",
+            typeLangImpl: "function readLine(): string",
+            jsImpl: "$read_line",
+            example: "let line = IO.readLine()"
+          },
+          {
+            name: "prompt",
+            signature: "prompt(msg: string): string",
+            description: "Writes a prompt message to standard output without a trailing newline, flushes, and reads one line from standard input.",
+            typeLangImpl: "function prompt(msg: string): string",
+            jsImpl: "$io_prompt",
+            example: 'let name = IO.prompt("Name: ")'
+          },
+          {
+            name: "readAll",
+            signature: "readAll(): string",
+            description: "Reads all remaining data from standard input until EOF as a single UTF-8 string.",
+            typeLangImpl: "function readAll(): string",
+            jsImpl: "$read_all",
+            example: "let input = IO.readAll()"
+          },
+          {
             name: "run",
             signature: "run<a>(io: IO<a>): a",
             description: "Executes the IO action, performing all deferred side effects.",
@@ -6870,6 +6894,21 @@ function buildInitialEnvTemplate() {
     kind: "fun",
     params: [{ name: "msg", type: PRIM_STRING }],
     returnType: PRIM_VOID
+  });
+  ioEnv.vars.set("readLine", {
+    kind: "fun",
+    params: [],
+    returnType: PRIM_STRING
+  });
+  ioEnv.vars.set("prompt", {
+    kind: "fun",
+    params: [{ name: "msg", type: PRIM_STRING }],
+    returnType: PRIM_STRING
+  });
+  ioEnv.vars.set("readAll", {
+    kind: "fun",
+    params: [],
+    returnType: PRIM_STRING
   });
   for (const name of Array.from(ioEnv.vars.keys())) ioEnv.exports.add(name);
   registerStdModule("IO", ioEnv);
@@ -15632,6 +15671,104 @@ function isLoopbackHost(host) {
 function getRegisteredHostRuntime() {
   return customGlobalHostRuntime;
 }
+function getRuntimeNodeFs() {
+  try {
+    return typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+  } catch {
+    return null;
+  }
+}
+function readStdinLineSync() {
+  const g = typeof globalThis !== "undefined" ? globalThis : {};
+  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+    return String(g.__tlStdinQueue.shift());
+  }
+  if (typeof g.__tlStdin === "string") {
+    const idx = g.__tlStdin.indexOf("\n");
+    if (idx < 0) {
+      const s2 = g.__tlStdin.replace(/\r$/, "");
+      g.__tlStdin = "";
+      return s2;
+    }
+    const s = g.__tlStdin.slice(0, idx).replace(/\r$/, "");
+    g.__tlStdin = g.__tlStdin.slice(idx + 1);
+    return s;
+  }
+  const fs10 = getRuntimeNodeFs();
+  if (!fs10 || typeof fs10.readSync !== "function") return "";
+  const buf = new Uint8Array(1);
+  const bytes = [];
+  while (true) {
+    let n = 0;
+    try {
+      n = fs10.readSync(0, buf, 0, 1, null);
+    } catch (e) {
+      if (e && e.code === "EINTR") continue;
+      break;
+    }
+    if (n <= 0) break;
+    if (buf[0] === 10) break;
+    bytes.push(buf[0]);
+  }
+  if (bytes.length > 0 && bytes[bytes.length - 1] === 13) {
+    bytes.pop();
+  }
+  return bytes.length === 0 ? "" : new TextDecoder("utf-8").decode(new Uint8Array(bytes));
+}
+function promptStdinSync(msg, onWrite) {
+  const g = typeof globalThis !== "undefined" ? globalThis : {};
+  const text = String(msg ?? "");
+  if (typeof g.__tlPrompt === "function") {
+    const res = g.__tlPrompt(text);
+    if (typeof res === "string") return res;
+  }
+  if (text.length > 0) {
+    if (onWrite) {
+      onWrite(text);
+    } else if (typeof process !== "undefined" && process.stdout && typeof process.stdout.write === "function") {
+      process.stdout.write(text);
+    }
+  }
+  return readStdinLineSync();
+}
+function readStdinAllSync() {
+  const g = typeof globalThis !== "undefined" ? globalThis : {};
+  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+    const s = g.__tlStdinQueue.map(String).join("\n");
+    g.__tlStdinQueue.length = 0;
+    return s;
+  }
+  if (typeof g.__tlStdin === "string") {
+    const s = g.__tlStdin;
+    g.__tlStdin = "";
+    return s;
+  }
+  const fs10 = getRuntimeNodeFs();
+  if (!fs10 || typeof fs10.readSync !== "function") return "";
+  const chunk = new Uint8Array(4096);
+  const parts = [];
+  let total = 0;
+  while (true) {
+    let n = 0;
+    try {
+      n = fs10.readSync(0, chunk, 0, chunk.length, null);
+    } catch (e) {
+      if (e && e.code === "EINTR") continue;
+      break;
+    }
+    if (n <= 0) break;
+    parts.push(chunk.slice(0, n));
+    total += n;
+  }
+  if (total === 0) return "";
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return new TextDecoder("utf-8").decode(out);
+}
 var SomeVal, NoneVal, OkVal, ErrVal, customGlobalHostRuntime, CoopHostRuntime;
 var init_runtime_adapter = __esm({
   "src/lang/runtime_adapter.ts"() {
@@ -16949,6 +17086,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
     }
     return null;
   });
+  ioEnv.vars.set("readLine", () => readStdinLineSync());
+  ioEnv.vars.set("prompt", (msg) => promptStdinSync(String(msg ?? "")));
+  ioEnv.vars.set("readAll", () => readStdinAllSync());
   for (const name of ioEnv.vars.keys()) ioEnv.exports.add(name);
   registerStdModule("IO", ioEnv);
   const getNodeFs = () => {
@@ -18972,7 +19112,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.5.0";
+    TYPELANG_VERSION = "0.7.0";
   }
 });
 
@@ -20845,6 +20985,9 @@ var init_core_codegen_llvm = __esm({
           "declare double @Sync_add(ptr, double)",
           "declare i1 @Sync_compareAndSwap(ptr, double, double)",
           "declare void @IO_eprintln(ptr)",
+          "declare ptr @IO_readLine()",
+          "declare ptr @IO_prompt(ptr)",
+          "declare ptr @IO_readAll()",
           "declare void @_tl_array_register(ptr)",
           "declare ptr @_tl_array_push(ptr, ptr)",
           "declare ptr @_tl_index_get(ptr, ptr)",
@@ -20987,6 +21130,9 @@ var init_core_codegen_llvm = __esm({
           "FS_mkdir",
           "FS_remove",
           "IO_eprintln",
+          "IO_readLine",
+          "IO_prompt",
+          "IO_readAll",
           "Net_connect",
           "Net_listen",
           "Net_accept",
@@ -21389,7 +21535,10 @@ var init_core_codegen_llvm = __esm({
                 "Net_resolve",
                 "Net_lastError",
                 "HTTP_urlEncode",
-                "HTTP_urlDecode"
+                "HTTP_urlDecode",
+                "IO_readLine",
+                "IO_prompt",
+                "IO_readAll"
               ].includes(callee.name)) {
                 return { type: "ptr", kind: "string" };
               }
@@ -21524,6 +21673,13 @@ var init_core_codegen_llvm = __esm({
               }
               const sig = this.funcSigs.get(callee.name);
               if (sig) return { type: sig.retType, kind: sig.retKind };
+              const extSig = this.externSigs.get(callee.name);
+              if (extSig) {
+                if (extSig.retType === "void" || extSig.retType === "i32" || extSig.retType === "i64" || extSig.retType === "float" || extSig.retType === "double") {
+                  return { type: "double", kind: "number" };
+                }
+                return { type: extSig.retType, kind: extSig.retKind };
+              }
             }
             return { type: "ptr", kind: "any" };
           }
@@ -21961,6 +22117,12 @@ var init_core_codegen_llvm = __esm({
             }
             if (this.funcSigs.has(expr.name)) {
               const targetSym = this.getOrEmitFnThunk(expr.name);
+              const closReg = this.nextReg();
+              lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${targetSym})`);
+              return { reg: closReg, type: "ptr", kind: "closure" };
+            }
+            if (this.externSigs.has(expr.name)) {
+              const targetSym = this.getOrEmitExternThunk(expr.name);
               const closReg = this.nextReg();
               lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${targetSym})`);
               return { reg: closReg, type: "ptr", kind: "closure" };
@@ -23161,6 +23323,56 @@ var init_core_codegen_llvm = __esm({
         this.regCounter = savedReg;
         return thunkName;
       }
+      getOrEmitExternThunk(extName) {
+        const cacheKey = `__extern:${extName}`;
+        const existing = this.fnThunks.get(cacheKey);
+        if (existing) return existing;
+        const sig = this.externSigs.get(extName);
+        const thunkName = `.extern_thunk.${this.sanitizeIdent(extName)}`;
+        this.fnThunks.set(cacheKey, thunkName);
+        const savedReg = this.regCounter;
+        this.regCounter = 1;
+        const tLines = [];
+        const paramDecls = sig.paramTypes.map((_, i) => `ptr %raw.${i}`);
+        tLines.push(`define internal ptr @${thunkName}(${paramDecls.join(", ")}) {`);
+        tLines.push("entry:");
+        const callArgs = [];
+        for (let i = 0; i < sig.paramTypes.length; i++) {
+          callArgs.push(
+            this.marshalToExternArg(
+              { reg: `%raw.${i}`, type: "ptr", kind: "any" },
+              sig.paramTypes[i],
+              sig.paramKinds[i],
+              tLines
+            )
+          );
+        }
+        if (sig.retType === "void") {
+          tLines.push(`  call void @${sig.cSymbol}(${callArgs.join(", ")})`);
+          tLines.push("  ret ptr null");
+        } else {
+          const resReg = this.nextReg();
+          tLines.push(`  ${resReg} = call ${sig.retType} @${sig.cSymbol}(${callArgs.join(", ")})`);
+          let val;
+          if (sig.retType === "i32" || sig.retType === "i64") {
+            const dblReg = this.nextReg();
+            tLines.push(`  ${dblReg} = sitofp ${sig.retType} ${resReg} to double`);
+            val = { reg: dblReg, type: "double", kind: "number" };
+          } else if (sig.retType === "float") {
+            const dblReg = this.nextReg();
+            tLines.push(`  ${dblReg} = fpext float ${resReg} to double`);
+            val = { reg: dblReg, type: "double", kind: "number" };
+          } else {
+            val = { reg: resReg, type: sig.retType, kind: sig.retKind };
+          }
+          const boxed = this.boxValue(val, tLines);
+          tLines.push(`  ret ptr ${boxed.reg}`);
+        }
+        tLines.push("}");
+        this.helperDecls.push(tLines.join("\n"), "");
+        this.regCounter = savedReg;
+        return thunkName;
+      }
       emitArgvBuffer(boxedArgs, lines) {
         if (boxedArgs.length === 0) return "null";
         const argvPtr = this.nextReg();
@@ -23755,6 +23967,17 @@ var init_core_codegen_llvm = __esm({
             const m = this.ensureString(this.compileExpr(args[0], env, lines), lines);
             lines.push(`  call void @IO_eprintln(ptr ${m.reg})`);
             return { reg: "0.0", type: "double", kind: "number" };
+          }
+          if (name === "IO_readLine" || name === "IO_readAll") {
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}()`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "IO_prompt" && args.length >= 1) {
+            const m = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @IO_prompt(ptr ${m.reg})`);
+            return { reg, type: "ptr", kind: "string" };
           }
           if (name === "OS_sleep" && args.length >= 1) {
             const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
@@ -24640,6 +24863,7 @@ var init_llvm_interpreter = __esm({
         this.pendingCtorHint = null;
         this.runtimeArgs = [];
         this.virtualFiles = /* @__PURE__ */ new Map();
+        this.virtualStdin = null;
       }
       buildLLVMRecord(fields) {
         const recPtr = this.nextHeapPtr++;
@@ -24702,6 +24926,8 @@ var init_llvm_interpreter = __esm({
         this.virtualFiles = new Map(Object.entries(options.files || {}));
         this.onReadFile = options.onReadFile;
         this.onWriteFile = options.onWriteFile;
+        this.virtualStdin = typeof options.stdin === "string" ? options.stdin : null;
+        this.onReadLine = options.onReadLine;
         this.hostRuntime = options.runtime || getRegisteredHostRuntime() || new CoopHostRuntime((fn, fnArgs) => this.invokeClosure(fn, fnArgs), "llvm-ssa-coop");
         try {
           this.parseModule(llvmCode);
@@ -27168,6 +27394,55 @@ var init_llvm_interpreter = __esm({
             const msg = this.unwrapString(args[0]);
             this.stderr.push(msg);
             return { handled: true, value: 0 };
+          }
+          case "IO_readLine": {
+            if (this.onReadLine) {
+              const line = this.onReadLine();
+              if (line !== void 0) return { handled: true, value: line };
+            }
+            if (this.virtualStdin !== null) {
+              const idx = this.virtualStdin.indexOf("\n");
+              if (idx < 0) {
+                const s2 = this.virtualStdin.replace(/\r$/, "");
+                this.virtualStdin = "";
+                return { handled: true, value: s2 };
+              }
+              const s = this.virtualStdin.slice(0, idx).replace(/\r$/, "");
+              this.virtualStdin = this.virtualStdin.slice(idx + 1);
+              return { handled: true, value: s };
+            }
+            return { handled: true, value: readStdinLineSync() };
+          }
+          case "IO_prompt": {
+            const msg = this.unwrapString(args[0]);
+            if (msg.length > 0) {
+              this.currentStdoutBuffer += msg;
+            }
+            if (this.onReadLine) {
+              const line = this.onReadLine();
+              if (line !== void 0) return { handled: true, value: line };
+            }
+            if (this.virtualStdin !== null) {
+              const idx = this.virtualStdin.indexOf("\n");
+              if (idx < 0) {
+                const s2 = this.virtualStdin.replace(/\r$/, "");
+                this.virtualStdin = "";
+                return { handled: true, value: s2 };
+              }
+              const s = this.virtualStdin.slice(0, idx).replace(/\r$/, "");
+              this.virtualStdin = this.virtualStdin.slice(idx + 1);
+              return { handled: true, value: s };
+            }
+            return { handled: true, value: promptStdinSync(msg, () => {
+            }) };
+          }
+          case "IO_readAll": {
+            if (this.virtualStdin !== null) {
+              const s = this.virtualStdin;
+              this.virtualStdin = "";
+              return { handled: true, value: s };
+            }
+            return { handled: true, value: readStdinAllSync() };
           }
           case "OS_args":
           case "args":
@@ -29898,6 +30173,9 @@ var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
   "FS_mkdir",
   "FS_remove",
   "IO_eprintln",
+  "IO_readLine",
+  "IO_prompt",
+  "IO_readAll",
   "Net_connect",
   "Net_listen",
   "Net_accept",
@@ -30162,6 +30440,9 @@ ${lines.join("\n")}
         if (this.fnCNameMap.has(expr.name)) {
           return this.ensureFnClosureWrapper(expr.name, lines, indent);
         }
+        if (this.externSigs.has(expr.name)) {
+          return this.ensureExternClosureWrapper(this.externSigs.get(expr.name), lines, indent);
+        }
         if (this.adtCtors.has(expr.name)) {
           const info = this.adtCtors.get(expr.name);
           if (info.arity === 0) {
@@ -30373,6 +30654,38 @@ ${lamLines.join("\n")}
     const wrap = this.fnWrapperMap.get(key);
     return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
   }
+  ensureExternClosureWrapper(sig, lines, indent) {
+    const key = `__extern_${sig.name}`;
+    if (!this.fnWrapperMap.has(key)) {
+      const wrapName = `_tl_ext_wrap_${this.sanitize(sig.name)}`;
+      const args = Array.from({ length: sig.paramTypes.length }, (_, i) => `_p${i}`);
+      const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
+      const marshaled = args.map((a, i) => this.marshalToExternArg(a, sig.paramTypes[i]));
+      const callExpr = `${sig.cSymbol}(${marshaled.join(", ")})`;
+      let body;
+      if (sig.retType === "void") {
+        body = `  (void)_env;
+  ${callExpr};
+  return NULL;`;
+      } else if (sig.retType === "double" || sig.retType === "float" || sig.retType === "int32_t" || sig.retType === "int64_t") {
+        body = `  (void)_env;
+  return _tl_box_double((double)(${callExpr}));`;
+      } else if (sig.retType === "bool") {
+        body = `  (void)_env;
+  return _tl_box_bool(${callExpr});`;
+      } else {
+        body = `  (void)_env;
+  return (void*)(${callExpr});`;
+      }
+      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
+      this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
+${body}
+}`);
+      this.fnWrapperMap.set(key, wrapName);
+    }
+    const wrap = this.fnWrapperMap.get(key);
+    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
+  }
   compileCall(callee, args, env, lines, indent) {
     if (callee.kind === "e_var" && !env.has(callee.name) && !this.globalCNameMap.has(callee.name)) {
       const name = callee.name;
@@ -30441,7 +30754,7 @@ ${lamLines.join("\n")}
     }
   }
   isZeroArgBuiltin(name) {
-    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded";
+    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded" || name === "IO_readLine" || name === "IO_readAll";
   }
   isBuiltinName(name) {
     return [
@@ -30696,6 +31009,9 @@ ${lamLines.join("\n")}
       "FS_remove",
       "IO_eprintln",
       "eprintln",
+      "IO_readLine",
+      "IO_prompt",
+      "IO_readAll",
       // Net / HTTP
       "Net_connect",
       "Net_listen",
@@ -31231,6 +31547,12 @@ ${lamLines.join("\n")}
       case "eprintln":
         lines.push(`${indent}IO_eprintln(${s(0)});`);
         return "NULL";
+      case "IO_readLine":
+        return this.emitTempExpr("(void*)IO_readLine()", lines, indent);
+      case "IO_prompt":
+        return this.emitTempExpr(`(void*)IO_prompt(${s(0)})`, lines, indent);
+      case "IO_readAll":
+        return this.emitTempExpr("(void*)IO_readAll()", lines, indent);
       // Network & HTTP
       case "Net_connect":
         return this.emitTempExpr(`_tl_box_double(Net_connect(${s(0)}, ${d(1)}))`, lines, indent);
@@ -32386,6 +32708,53 @@ var JSCodeGenerator = class _JSCodeGenerator {
       "const $arg_count = () => $args().length;",
       'const $exit = (code) => { const c = Math.trunc(Number(code) || 0); if (typeof process !== "undefined" && typeof process.exit === "function") process.exit(c); return c; };',
       "const $eprintln = (msg) => { console.error(String(msg)); return null; };",
+      "const $read_line = () => {",
+      '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
+      "  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) return String(g.__tlStdinQueue.shift());",
+      '  if (typeof g.__tlStdin === "string") { const idx = g.__tlStdin.indexOf("\\n"); if (idx < 0) { const s = g.__tlStdin.replace(/\\r$/, ""); g.__tlStdin = ""; return s; } const s = g.__tlStdin.slice(0, idx).replace(/\\r$/, ""); g.__tlStdin = g.__tlStdin.slice(idx + 1); return s; }',
+      "  const fs = $get_fs();",
+      '  if (!fs || typeof fs.readSync !== "function") return "";',
+      "  const buf = new Uint8Array(1);",
+      "  const bytes = [];",
+      "  while (true) {",
+      "    let n = 0;",
+      '    try { n = fs.readSync(0, buf, 0, 1, null); } catch (e) { if (e && e.code === "EINTR") continue; break; }',
+      "    if (n <= 0) break;",
+      "    if (buf[0] === 10) break;",
+      "    bytes.push(buf[0]);",
+      "  }",
+      "  if (bytes.length > 0 && bytes[bytes.length - 1] === 13) bytes.pop();",
+      '  return bytes.length === 0 ? "" : new TextDecoder("utf-8").decode(new Uint8Array(bytes));',
+      "};",
+      "const $io_prompt = (msg) => {",
+      '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
+      '  const text = String(msg ?? "");',
+      '  if (typeof g.__tlPrompt === "function") { const res = g.__tlPrompt(text); if (typeof res === "string") return res; }',
+      '  if (text.length > 0 && typeof process !== "undefined" && process.stdout && typeof process.stdout.write === "function") process.stdout.write(text);',
+      "  return $read_line();",
+      "};",
+      "const $read_all = () => {",
+      '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
+      '  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) { const s = g.__tlStdinQueue.map(String).join("\\n"); g.__tlStdinQueue.length = 0; return s; }',
+      '  if (typeof g.__tlStdin === "string") { const s = g.__tlStdin; g.__tlStdin = ""; return s; }',
+      "  const fs = $get_fs();",
+      '  if (!fs || typeof fs.readSync !== "function") return "";',
+      "  const chunk = new Uint8Array(4096);",
+      "  const parts = [];",
+      "  let total = 0;",
+      "  while (true) {",
+      "    let n = 0;",
+      '    try { n = fs.readSync(0, chunk, 0, chunk.length, null); } catch (e) { if (e && e.code === "EINTR") continue; break; }',
+      "    if (n <= 0) break;",
+      "    parts.push(chunk.slice(0, n));",
+      "    total += n;",
+      "  }",
+      '  if (total === 0) return "";',
+      "  const out = new Uint8Array(total);",
+      "  let off = 0;",
+      "  for (const p of parts) { out.set(p, off); off += p.length; }",
+      '  return new TextDecoder("utf-8").decode(out);',
+      "};",
       'const $read_file = (p) => { try { const fs = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); if (fs && fs.existsSync(String(p))) return fs.readFileSync(String(p), "utf-8"); } catch {} return ""; };',
       'const $write_file = (p, c) => { try { const fs = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); if (fs) fs.writeFileSync(String(p), String(c), "utf-8"); } catch {} return null; };',
       'const $get_fs = () => { try { return typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); } catch { return null; } };',
@@ -32660,9 +33029,12 @@ var JSCodeGenerator = class _JSCodeGenerator {
       '  flatMap: (io, fn) => $wrapIO(() => { const v = io && typeof io.run === "function" ? io.run() : io; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run() : next; }),',
       '  run: (io) => (io && typeof io.run === "function" ? io.run() : io),',
       "  println: (msg) => $wrapIO(() => console.log(String(msg))),",
-      "  eprintln: $eprintln",
+      "  eprintln: $eprintln,",
+      "  readLine: $read_line,",
+      "  prompt: $io_prompt,",
+      "  readAll: $read_all",
       "};",
-      "const IO$pure = $IO.pure, IO$of = $IO.of, IO$delay = $IO.delay, IO$map = $IO.map, IO$flatMap = $IO.flatMap, IO$run = $IO.run, IO$eprintln = $IO.eprintln;",
+      "const IO$pure = $IO.pure, IO$of = $IO.of, IO$delay = $IO.delay, IO$map = $IO.map, IO$flatMap = $IO.flatMap, IO$run = $IO.run, IO$eprintln = $IO.eprintln, IO$readLine = $IO.readLine, IO$prompt = $IO.prompt, IO$readAll = $IO.readAll;",
       buildInlineNetBridgeJS("$netBridge"),
       "const $OS = { args: $args, argCount: $arg_count, env: $os_env, exit: $exit, sleep: $netBridge.sleep };",
       "const OS$args = $OS.args, OS$argCount = $OS.argCount, OS$env = $OS.env, OS$exit = $OS.exit, OS$sleep = $OS.sleep;",
@@ -34272,6 +34644,7 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
   const customRuntime = options.runtime && typeof options.runtime === 'object' ? options.runtime : null;
   ${inlineNetBridge}
   let netBufBytes = new Uint8Array(0);
+  let stdinBufBytes = new Uint8Array(0);
   let netLastError = '';
   const wasmHttpServers = new Map();
   const wasmPortToServerId = new Map();
@@ -34343,6 +34716,82 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
       _tl_host_print_bool(b) { onPrint(b ? 'true' : 'false'); },
       _tl_host_println_bool(b) { onPrint((b ? 'true' : 'false') + '\\n'); },
       _tl_host_eprintln(ptr, len) { onError(readCString(memoryRef, ptr, len)); },
+      _tl_host_read_line_len() {
+        const g = typeof globalThis !== 'undefined' ? globalThis : {};
+        let line = '';
+        if (customRuntime && typeof customRuntime.readLineSync === 'function') {
+          line = String(customRuntime.readLineSync() ?? '');
+        } else if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+          line = String(g.__tlStdinQueue.shift());
+        } else if (typeof g.__tlStdin === 'string') {
+          const idx = g.__tlStdin.indexOf('\\n');
+          if (idx < 0) { line = g.__tlStdin.replace(/\\r$/, ''); g.__tlStdin = ''; }
+          else { line = g.__tlStdin.slice(0, idx).replace(/\\r$/, ''); g.__tlStdin = g.__tlStdin.slice(idx + 1); }
+        } else if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+          try {
+            const fs = process.getBuiltinModule('fs');
+            if (fs && typeof fs.readSync === 'function') {
+              const b = new Uint8Array(1);
+              const bytes = [];
+              while (true) {
+                let n = 0;
+                try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e && e.code === 'EINTR') continue; break; }
+                if (n <= 0 || b[0] === 10) break;
+                bytes.push(b[0]);
+              }
+              if (bytes.length > 0 && bytes[bytes.length - 1] === 13) bytes.pop();
+              stdinBufBytes = new Uint8Array(bytes);
+              return stdinBufBytes.length;
+            }
+          } catch {}
+        }
+        stdinBufBytes = encoder.encode(line);
+        return stdinBufBytes.length;
+      },
+      _tl_host_read_all_len() {
+        const g = typeof globalThis !== 'undefined' ? globalThis : {};
+        let text = '';
+        if (customRuntime && typeof customRuntime.readAllSync === 'function') {
+          text = String(customRuntime.readAllSync() ?? '');
+        } else if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+          text = g.__tlStdinQueue.map(String).join('\\n');
+          g.__tlStdinQueue.length = 0;
+        } else if (typeof g.__tlStdin === 'string') {
+          text = g.__tlStdin;
+          g.__tlStdin = '';
+        } else if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+          try {
+            const fs = process.getBuiltinModule('fs');
+            if (fs && typeof fs.readSync === 'function') {
+              const chunk = new Uint8Array(4096);
+              const parts = [];
+              let total = 0;
+              while (true) {
+                let n = 0;
+                try { n = fs.readSync(0, chunk, 0, chunk.length, null); } catch (e) { if (e && e.code === 'EINTR') continue; break; }
+                if (n <= 0) break;
+                parts.push(chunk.slice(0, n));
+                total += n;
+              }
+              const out = new Uint8Array(total);
+              let off = 0;
+              for (const p of parts) { out.set(p, off); off += p.length; }
+              stdinBufBytes = out;
+              return stdinBufBytes.length;
+            }
+          } catch {}
+        }
+        stdinBufBytes = encoder.encode(text);
+        return stdinBufBytes.length;
+      },
+      _tl_host_stdin_copy(dstPtr, cap) {
+        const n = Math.min(stdinBufBytes.length, Math.max(0, cap | 0));
+        if (n > 0) {
+          new Uint8Array(memoryRef.buffer, dstPtr >>> 0, n).set(stdinBufBytes.subarray(0, n));
+        }
+        stdinBufBytes = new Uint8Array(0);
+        return n;
+      },
       _tl_host_panic(ptr, len, code) {
         const msg = readCString(memoryRef, ptr, len);
         throw new Error(\`TypeLang WASM panic (\${code}): \${msg}\`);

@@ -39,15 +39,18 @@ const BUILTIN_C_SYMBOLS = new Set([
   'parse_int', 'parse_float', 'time_now', 'len', 'map', 'filter', 'flatMap',
   'Array_map', 'Array_filter', 'Array_reduce', 'Array_push', 'Array_pop',
   'Array_slice', 'Array_concat', 'Array_join',
+  'Array_reverse', 'Array_includes', 'Array_indexOf', 'Array_find', 'Array_some', 'Array_every', 'Array_flatMap', 'Array_sort', 'Array_range',
   'String_concat', 'String_trim', 'String_toUpperCase', 'String_toLowerCase',
   'String_split', 'String_slice', 'String_substring', 'String_contains',
   'String_startsWith', 'String_endsWith', 'String_indexOf', 'String_replace',
+  'String_charCodeAt', 'String_fromCharCode', 'String_repeat', 'String_padStart', 'String_padEnd', 'String_lastIndexOf', 'String_replaceAll', 'String_isEmpty',
   'tl_frame_begin', 'tl_frame_end', 'tl_frame_alloc', 'tl_frame_bytes_used',
   'Map_new', 'Map_set', 'Map_get', 'Map_has', 'Map_delete', 'Map_keys', 'Map_values', 'Map_entries', 'Map_size', 'Map_clear',
   'Set_new', 'Set_add', 'Set_has', 'Set_delete', 'Set_values', 'Set_size', 'Set_clear',
   'JSON_parse', 'JSON_stringify',
   'OS_args', 'OS_argCount', 'OS_env', 'OS_exit', 'OS_sleep',
-  'FS_readFile', 'FS_writeFile', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove', 'IO_eprintln',
+  'FS_readFile', 'FS_writeFile', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove',
+  'IO_eprintln', 'IO_readLine', 'IO_prompt', 'IO_readAll',
   'Net_connect', 'Net_listen', 'Net_accept', 'Net_send', 'Net_recv', 'Net_recvAll',
   'Net_close', 'Net_localPort', 'Net_setTimeout', 'Net_resolve', 'Net_lastError', 'Net_parseUrl',
   'HTTP_get', 'HTTP_post', 'HTTP_request', 'HTTP_readRequest', 'HTTP_writeResponse',
@@ -61,6 +64,7 @@ const BUILTIN_C_SYMBOLS = new Set([
   'Channel_close', 'Channel_isClosed', 'Channel_len',
   'Sync_newMutex', 'Sync_withLock', 'Sync_get', 'Sync_set', 'Sync_update',
   'Sync_newAtomic', 'Sync_load', 'Sync_store', 'Sync_add', 'Sync_compareAndSwap',
+  'Option_fold', 'Option_toResult', 'Result_fold', 'Result_toOption',
 ]);
 
 export class CoreCCodeGen {
@@ -260,12 +264,13 @@ export class CoreCCodeGen {
   private compileMain(mainExpr?: CoreExpr): string {
     this.inMain = true;
     const lines: string[] = [];
+    lines.push('  tl_set_args(argc, argv);');
     if (mainExpr) {
       const res = this.compileExpr(mainExpr, new Map(), lines, '  ');
       lines.push(`  (void)${res};`);
     }
     lines.push('  return 0;');
-    return `int main(void) {\n${lines.join('\n')}\n}`;
+    return `int main(int argc, char** argv) {\n${lines.join('\n')}\n}`;
   }
 
   private compileExpr(
@@ -292,12 +297,19 @@ export class CoreCCodeGen {
         if (this.fnCNameMap.has(expr.name)) {
           return this.ensureFnClosureWrapper(expr.name, lines, indent);
         }
+        if (this.externSigs.has(expr.name)) {
+          return this.ensureExternClosureWrapper(this.externSigs.get(expr.name)!, lines, indent);
+        }
         if (this.adtCtors.has(expr.name)) {
           const info = this.adtCtors.get(expr.name)!;
           if (info.arity === 0) {
             return this.emitTempExpr(`_tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, 0)`, lines, indent);
           }
           return this.ensureCtorClosureWrapper(info, lines, indent);
+        }
+        const builtinWrap = this.ensureBuiltinClosureWrapper(expr.name, lines, indent);
+        if (builtinWrap) {
+          return builtinWrap;
         }
         if (this.isZeroArgBuiltin(expr.name)) {
           return this.emitBuiltinCall(expr.name, [], env, lines, indent);
@@ -433,7 +445,9 @@ export class CoreCCodeGen {
     let cur: CoreExpr = expr;
     while (cur.kind === 'e_lam') {
       params.push(cur.param);
+      const stop = Boolean(cur.isGroupEnd);
       cur = cur.body;
+      if (stop) break;
     }
     const body = cur;
     const boundSet = new Set(params);
@@ -521,6 +535,83 @@ export class CoreCCodeGen {
       this.helperDefs.push(
         `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')}) {\n  (void)_env;\n  return _tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, ${info.arity}${callArgs});\n}`
       );
+      this.fnWrapperMap.set(key, wrapName);
+    }
+    const wrap = this.fnWrapperMap.get(key)!;
+    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
+  }
+
+  private ensureExternClosureWrapper(sig: CExternSig, lines: string[], indent: string): string {
+    const key = `__extern_${sig.name}`;
+    if (!this.fnWrapperMap.has(key)) {
+      const wrapName = `_tl_ext_wrap_${this.sanitize(sig.name)}`;
+      const args = Array.from({ length: sig.paramTypes.length }, (_, i) => `_p${i}`);
+      const cParams = ['void* _env', ...args.map(a => `void* ${a}`)];
+      const marshaled = args.map((a, i) => this.marshalToExternArg(a, sig.paramTypes[i]));
+      const callExpr = `${sig.cSymbol}(${marshaled.join(', ')})`;
+      let body: string;
+      if (sig.retType === 'void') {
+        body = `  (void)_env;\n  ${callExpr};\n  return NULL;`;
+      } else if (sig.retType === 'double' || sig.retType === 'float' || sig.retType === 'int32_t' || sig.retType === 'int64_t') {
+        body = `  (void)_env;\n  return _tl_box_double((double)(${callExpr}));`;
+      } else if (sig.retType === 'bool') {
+        body = `  (void)_env;\n  return _tl_box_bool(${callExpr});`;
+      } else {
+        body = `  (void)_env;\n  return (void*)(${callExpr});`;
+      }
+      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')});`);
+      this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')}) {\n${body}\n}`);
+      this.fnWrapperMap.set(key, wrapName);
+    }
+    const wrap = this.fnWrapperMap.get(key)!;
+    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
+  }
+
+  private ensureBuiltinClosureWrapper(name: string, lines: string[], indent: string): string | null {
+    const specs: Record<string, { params: (ExternCType | 'void*')[]; call: (args: string[]) => string; ret: ExternCType | 'void*' }> = {
+      IO_readLine: { params: [], call: () => 'IO_readLine()', ret: 'const char*' },
+      IO_readAll: { params: [], call: () => 'IO_readAll()', ret: 'const char*' },
+      IO_prompt: { params: ['const char*'], call: (a) => `IO_prompt(${a[0]})`, ret: 'const char*' },
+      IO_eprintln: { params: ['const char*'], call: (a) => `IO_eprintln(${a[0]})`, ret: 'void' },
+      String_trim: { params: ['const char*'], call: (a) => `String_trim(${a[0]})`, ret: 'const char*' },
+      String_toUpperCase: { params: ['const char*'], call: (a) => `String_toUpperCase(${a[0]})`, ret: 'const char*' },
+      String_toLowerCase: { params: ['const char*'], call: (a) => `String_toLowerCase(${a[0]})`, ret: 'const char*' },
+      String_isEmpty: { params: ['const char*'], call: (a) => `String_isEmpty(${a[0]})`, ret: 'bool' },
+      Math_abs: { params: ['double'], call: (a) => `Math_abs(${a[0]})`, ret: 'double' },
+      Math_sqrt: { params: ['double'], call: (a) => `Math_sqrt(${a[0]})`, ret: 'double' },
+      Math_floor: { params: ['double'], call: (a) => `Math_floor(${a[0]})`, ret: 'double' },
+      Math_ceil: { params: ['double'], call: (a) => `Math_ceil(${a[0]})`, ret: 'double' },
+      Math_round: { params: ['double'], call: (a) => `Math_round(${a[0]})`, ret: 'double' },
+      Option_Some: { params: ['void*'], call: (a) => `Option_Some(${a[0]})`, ret: 'void*' },
+      Result_Ok: { params: ['void*'], call: (a) => `Result_Ok(${a[0]})`, ret: 'void*' },
+      Result_Err: { params: ['void*'], call: (a) => `Result_Err(${a[0]})`, ret: 'void*' },
+      Either_Left: { params: ['void*'], call: (a) => `Either_Left(${a[0]})`, ret: 'void*' },
+      Either_Right: { params: ['void*'], call: (a) => `Either_Right(${a[0]})`, ret: 'void*' },
+    };
+    const spec = specs[name];
+    if (!spec) return null;
+
+    const key = `__builtin_${name}`;
+    if (!this.fnWrapperMap.has(key)) {
+      const wrapName = `_tl_bi_wrap_${this.sanitize(name)}`;
+      const args = Array.from({ length: spec.params.length }, (_, i) => `_p${i}`);
+      const cParams = ['void* _env', ...args.map(a => `void* ${a}`)];
+      const marshaled = args.map((a, i) =>
+        spec.params[i] === 'void*' ? a : this.marshalToExternArg(a, spec.params[i] as ExternCType)
+      );
+      const callExpr = spec.call(marshaled);
+      let body: string;
+      if (spec.ret === 'void') {
+        body = `  (void)_env;\n  ${callExpr};\n  return NULL;`;
+      } else if (spec.ret === 'double') {
+        body = `  (void)_env;\n  return _tl_box_double((double)(${callExpr}));`;
+      } else if (spec.ret === 'bool') {
+        body = `  (void)_env;\n  return _tl_box_bool(${callExpr});`;
+      } else {
+        body = `  (void)_env;\n  return (void*)(${callExpr});`;
+      }
+      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')});`);
+      this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(', ')}) {\n${body}\n}`);
       this.fnWrapperMap.set(key, wrapName);
     }
     const wrap = this.fnWrapperMap.get(key)!;
@@ -667,15 +758,18 @@ export class CoreCCodeGen {
       'Math_bitwise_shl', 'Math_bitwise_shr',
       'map', 'filter', 'flatMap', 'Array_map', 'Array_filter', 'Array_reduce',
       'Array_push', 'Array_pop', 'Array_slice', 'slice', 'Array_concat', 'Array_join',
+      'Array_reverse', 'Array_includes', 'Array_indexOf', 'Array_find', 'Array_some', 'Array_every', 'Array_flatMap', 'Array_sort', 'Array_range',
       'String_concat', 'String_trim', 'String_toUpperCase', 'String_toUpper', 'String_toLowerCase', 'String_toLower',
       'String_split', 'String_slice', 'String_substring', 'String_contains', 'String_startsWith', 'String_endsWith',
       'String_indexOf', 'String_replace',
+      'String_charCodeAt', 'char_code', 'String_fromCharCode', 'from_char_code', 'String_repeat', 'String_padStart', 'String_padEnd', 'String_lastIndexOf', 'String_replaceAll', 'String_isEmpty',
       // Monadic stdlib
       'Option_Some', 'Option_pure', 'Option_of', 'Option_None', 'Option_isSome', 'Option_isNone',
       'Option_getOrElse', 'Option_map', 'Option_flatMap', 'Option_filter', 'Option_flatten',
-      'Option_orElse', 'Option_fromNullable',
+      'Option_orElse', 'Option_fromNullable', 'Option_fold', 'Option_toResult',
       'Result_Ok', 'Result_pure', 'Result_of', 'Result_Err', 'Result_isOk', 'Result_isErr',
       'Result_getOrElse', 'Result_map', 'Result_mapError', 'Result_flatMap', 'Result_orElse',
+      'Result_fold', 'Result_toOption',
       'Either_Left', 'Either_left', 'Either_Right', 'Either_right', 'Either_pure', 'Either_of',
       'Either_isLeft', 'Either_isRight', 'Either_getOrElse', 'Either_map', 'Either_mapLeft',
       'Either_flatMap', 'Either_swap',
@@ -712,7 +806,7 @@ export class CoreCCodeGen {
       'JSON_parse', 'JSON_stringify',
       'OS_args', 'args', 'OS_argCount', 'arg_count', 'OS_env', 'OS_exit', 'exit', 'OS_sleep',
       'FS_readFile', 'read_file', 'FS_writeFile', 'write_file', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove',
-      'IO_eprintln', 'eprintln',
+      'IO_eprintln', 'eprintln', 'IO_readLine', 'IO_prompt', 'IO_readAll',
       // Net / HTTP
       'Net_connect', 'Net_listen', 'Net_accept', 'Net_send', 'Net_recv', 'Net_recvAll',
       'Net_close', 'Net_localPort', 'Net_setTimeout', 'Net_resolve', 'Net_lastError', 'Net_parseUrl',
@@ -854,6 +948,24 @@ export class CoreCCodeGen {
         const delim = a.length >= 2 ? s(1) : '""';
         return this.emitTempExpr(`(void*)Array_join(${g(0)}, ${delim})`, lines, indent);
       }
+      case 'Array_reverse':
+        return this.emitTempExpr(`Array_reverse(${g(0)})`, lines, indent);
+      case 'Array_includes':
+        return this.emitTempExpr(`_tl_box_bool(Array_includes(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Array_indexOf':
+        return this.emitTempExpr(`_tl_box_double(Array_indexOf(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Array_find':
+        return this.emitTempExpr(`Array_find(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Array_some':
+        return this.emitTempExpr(`_tl_box_bool(Array_some(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Array_every':
+        return this.emitTempExpr(`_tl_box_bool(Array_every(${g(0)}, ${g(1)}))`, lines, indent);
+      case 'Array_flatMap':
+        return this.emitTempExpr(`Array_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Array_sort':
+        return this.emitTempExpr(`Array_sort(${g(0)})`, lines, indent);
+      case 'Array_range':
+        return this.emitTempExpr(`Array_range(${d(0)}, ${d(1)})`, lines, indent);
 
       case 'String_trim':
         return this.emitTempExpr(`(void*)String_trim(${s(0)})`, lines, indent);
@@ -881,8 +993,28 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`_tl_box_bool(String_endsWith(${s(0)}, ${s(1)}))`, lines, indent);
       case 'String_indexOf':
         return this.emitTempExpr(`_tl_box_double(String_indexOf(${s(0)}, ${s(1)}))`, lines, indent);
+      case 'String_lastIndexOf':
+        return this.emitTempExpr(`_tl_box_double(String_lastIndexOf(${s(0)}, ${s(1)}))`, lines, indent);
       case 'String_replace':
         return this.emitTempExpr(`(void*)String_replace(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+      case 'String_replaceAll':
+        return this.emitTempExpr(`(void*)String_replaceAll(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+      case 'String_isEmpty':
+        return this.emitTempExpr(`_tl_box_bool(String_isEmpty(${s(0)}))`, lines, indent);
+      case 'String_repeat':
+        return this.emitTempExpr(`(void*)String_repeat(${s(0)}, ${d(1)})`, lines, indent);
+      case 'String_padStart':
+        return this.emitTempExpr(`(void*)String_padStart(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
+      case 'String_padEnd':
+        return this.emitTempExpr(`(void*)String_padEnd(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
+      case 'String_charCodeAt':
+      case 'char_code': {
+        const idx = a.length >= 2 ? d(1) : '0.0';
+        return this.emitTempExpr(`_tl_box_double(String_charCodeAt(${s(0)}, ${idx}))`, lines, indent);
+      }
+      case 'String_fromCharCode':
+      case 'from_char_code':
+        return this.emitTempExpr(`(void*)String_fromCharCode(${d(0)})`, lines, indent);
 
       // Option
       case 'Option_Some':
@@ -909,6 +1041,10 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`Option_orElse(${g(0)}, ${g(1)})`, lines, indent);
       case 'Option_fromNullable':
         return this.emitTempExpr(`Option_fromNullable(${g(0)})`, lines, indent);
+      case 'Option_fold':
+        return this.emitTempExpr(`Option_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Option_toResult':
+        return this.emitTempExpr(`Option_toResult(${g(0)}, ${g(1)})`, lines, indent);
 
       // Result
       case 'Result_Ok':
@@ -931,6 +1067,10 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`Result_flatMap(${g(0)}, ${g(1)})`, lines, indent);
       case 'Result_orElse':
         return this.emitTempExpr(`Result_orElse(${g(0)}, ${g(1)})`, lines, indent);
+      case 'Result_fold':
+        return this.emitTempExpr(`Result_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case 'Result_toOption':
+        return this.emitTempExpr(`Result_toOption(${g(0)})`, lines, indent);
 
       // Either
       case 'Either_Left':
@@ -1227,6 +1367,12 @@ export class CoreCCodeGen {
       case 'eprintln':
         lines.push(`${indent}IO_eprintln(${s(0)});`);
         return 'NULL';
+      case 'IO_readLine':
+        return this.emitTempExpr('(void*)IO_readLine()', lines, indent);
+      case 'IO_prompt':
+        return this.emitTempExpr(`(void*)IO_prompt(${s(0)})`, lines, indent);
+      case 'IO_readAll':
+        return this.emitTempExpr('(void*)IO_readAll()', lines, indent);
 
       // Network & HTTP
       case 'Net_connect':
@@ -1903,6 +2049,7 @@ export class CoreCCodeGen {
     while (cur.kind === 'e_app') {
       args.unshift(cur.arg);
       cur = cur.fn;
+      if (cur.kind === 'e_app' && cur.isCallEnd) break;
     }
     return { callee: cur, args };
   }

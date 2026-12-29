@@ -757,8 +757,10 @@ export class Parser {
     this.consume('SYMBOL', ')', "Expected ')' after parameters");
 
     let returnType: TypeAST = { kind: 'base', name: 'void' };
+    let returnTypeInferred = true;
     if (this.match('SYMBOL', ':')) {
       returnType = this.parseTypeAST();
+      returnTypeInferred = false;
     }
 
     this.consume('SYMBOL', '{', "Expected '{' for function body");
@@ -780,6 +782,7 @@ export class Parser {
       typeParams,
       params,
       returnType,
+      ...(returnTypeInferred ? { returnTypeInferred: true } : {}),
       body,
       whereBindings,
       isExported,

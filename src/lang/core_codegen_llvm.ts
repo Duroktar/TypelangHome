@@ -244,7 +244,7 @@ export class CoreLLVMCodeGen {
         !decl.returnType || (decl.returnType.kind === 't_var' && decl.returnType.name === 'any');
       const refinedRet =
         isOmittedReturn && decl.body
-          ? this.inferExprLLVMType(decl.body, paramTypeMap)
+          ? this.inferFunctionReturnType(decl.body, paramTypeMap)
           : retInfo;
 
       this.funcSigs.set(decl.name, {
@@ -525,6 +525,9 @@ export class CoreLLVMCodeGen {
       'declare double @Sync_add(ptr, double)',
       'declare i1 @Sync_compareAndSwap(ptr, double, double)',
       'declare void @IO_eprintln(ptr)',
+      'declare ptr @IO_readLine()',
+      'declare ptr @IO_prompt(ptr)',
+      'declare ptr @IO_readAll()',
       'declare void @_tl_array_register(ptr)',
       'declare ptr @_tl_array_push(ptr, ptr)',
       'declare ptr @_tl_index_get(ptr, ptr)',
@@ -589,7 +592,8 @@ export class CoreLLVMCodeGen {
       'Math_sqrt', 'Math_pow', 'Math_abs', 'Math_floor', 'Math_ceil', 'Math_sin', 'Math_cos', 'Math_round',
       'String_charCodeAt', 'String_fromCharCode',
       'OS_args', 'OS_argCount', 'OS_env', 'OS_exit', 'OS_sleep',
-      'FS_readFile', 'FS_writeFile', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove', 'IO_eprintln',
+      'FS_readFile', 'FS_writeFile', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove',
+      'IO_eprintln', 'IO_readLine', 'IO_prompt', 'IO_readAll',
       'Net_connect', 'Net_listen', 'Net_accept', 'Net_send', 'Net_recv', 'Net_recvAll',
       'Net_close', 'Net_localPort', 'Net_setTimeout', 'Net_resolve', 'Net_lastError', 'Net_parseUrl',
       'HTTP_get', 'HTTP_post', 'HTTP_request', 'HTTP_readRequest', 'HTTP_writeResponse',
@@ -872,6 +876,60 @@ export class CoreLLVMCodeGen {
     }
   }
 
+  private inferFunctionReturnType(
+    body: CoreExpr,
+    varTypes: Map<string, { type: LLVMType; kind: ValueKind; recordFields?: Map<string, RecordFieldShape> }>
+  ): { type: LLVMType; kind: ValueKind; recordFields?: Map<string, RecordFieldShape> } {
+    const returns: { type: LLVMType; kind: ValueKind; recordFields?: Map<string, RecordFieldShape> }[] = [];
+    const visit = (
+      e: CoreExpr,
+      env: Map<string, { type: LLVMType; kind: ValueKind; recordFields?: Map<string, RecordFieldShape> }>
+    ) => {
+      if (!e || e.kind === 'e_lam') return;
+      if (e.kind === 'e_prim' && e.op === 'return') {
+        if (e.args[0]) {
+          returns.push(this.inferExprLLVMType(e.args[0], env));
+        }
+        return;
+      }
+      if (e.kind === 'e_let') {
+        visit(e.val, env);
+        const nextEnv = new Map(env);
+        if (!e.name.startsWith('_seq_') && !e.name.startsWith('_top_') && !e.name.startsWith('_t')) {
+          nextEnv.set(e.name, e.varType ? this.coreTypeToLLVM(e.varType) : this.inferExprLLVMType(e.val, env));
+        }
+        visit(e.body, nextEnv);
+        return;
+      }
+      if (e.kind === 'e_prim' && e.op === 'if') {
+        if (e.args[1]) visit(e.args[1], env);
+        if (e.args[2]) visit(e.args[2], env);
+        return;
+      }
+      if (e.kind === 'e_case') {
+        for (const arm of e.arms) {
+          visit(arm.body, env);
+        }
+        return;
+      }
+      if (e.kind === 'e_prim' && (e.op === 'while' || e.op === 'for' || e.op === 'do_while')) {
+        for (const a of e.args) visit(a, env);
+      }
+    };
+    visit(body, varTypes);
+    if (returns.length > 0) {
+      const first = returns[0];
+      if (returns.every(r => r.type === first.type && r.kind === first.kind)) {
+        return first;
+      }
+      if (returns.every(r => r.type === first.type)) {
+        return { type: first.type, kind: first.type === 'ptr' ? 'any' : first.kind };
+      }
+      return { type: 'ptr', kind: 'any' };
+    }
+    return this.inferExprLLVMType(body, varTypes);
+  }
+
   private inferExprLLVMType(
     expr: CoreExpr,
     varTypes?: Map<string, { type: LLVMType; kind: ValueKind; recordFields?: Map<string, RecordFieldShape> }>
@@ -896,6 +954,9 @@ export class CoreLLVMCodeGen {
         if (expr.name.startsWith('Tuple')) return { type: 'ptr', kind: 'array' };
         return { type: 'ptr', kind: 'adt' };
       case 'e_let': {
+        if (expr.val.kind === 'e_prim' && expr.val.op === 'return' && expr.val.args[0]) {
+          return this.inferExprLLVMType(expr.val.args[0], varTypes);
+        }
         const nextTypes = new Map(varTypes);
         if (!expr.name.startsWith('_seq_') && !expr.name.startsWith('_top_') && !expr.name.startsWith('_t')) {
           const valType = expr.varType
@@ -947,6 +1008,7 @@ export class CoreLLVMCodeGen {
               'FS_readFile', 'read_file', 'Array_join', 'JSON_stringify', 'OS_env',
               'Net_recv', 'Net_recvAll', 'Net_resolve', 'Net_lastError',
               'HTTP_urlEncode', 'HTTP_urlDecode',
+              'IO_readLine', 'IO_prompt', 'IO_readAll',
             ].includes(callee.name)
           ) {
             return { type: 'ptr', kind: 'string' };
@@ -1001,6 +1063,19 @@ export class CoreLLVMCodeGen {
           }
           const sig = this.funcSigs.get(callee.name);
           if (sig) return { type: sig.retType, kind: sig.retKind };
+          const extSig = this.externSigs.get(callee.name);
+          if (extSig) {
+            if (
+              extSig.retType === 'void' ||
+              extSig.retType === 'i32' ||
+              extSig.retType === 'i64' ||
+              extSig.retType === 'float' ||
+              extSig.retType === 'double'
+            ) {
+              return { type: 'double', kind: 'number' };
+            }
+            return { type: extSig.retType, kind: extSig.retKind };
+          }
         }
         return { type: 'ptr', kind: 'any' };
       }
@@ -1502,6 +1577,20 @@ export class CoreLLVMCodeGen {
           const targetSym = this.getOrEmitFnThunk(expr.name);
           const closReg = this.nextReg();
           lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${targetSym})`);
+          return { reg: closReg, type: 'ptr', kind: 'closure' };
+        }
+        // Extern function / extern module member passed as value
+        if (this.externSigs.has(expr.name)) {
+          const targetSym = this.getOrEmitExternThunk(expr.name);
+          const closReg = this.nextReg();
+          lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${targetSym})`);
+          return { reg: closReg, type: 'ptr', kind: 'closure' };
+        }
+        // First-class IO and common stdlib builtin references
+        const builtinRefSym = this.getOrEmitBuiltinThunk(expr.name);
+        if (builtinRefSym) {
+          const closReg = this.nextReg();
+          lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${builtinRefSym})`);
           return { reg: closReg, type: 'ptr', kind: 'closure' };
         }
         return { reg: '0.0', type: 'double', kind: 'number' };
@@ -2752,7 +2841,9 @@ export class CoreLLVMCodeGen {
     while (curr.kind === 'e_lam') {
       params.push({ name: curr.param, type: curr.paramType });
       if (curr.returnType) retCoreType = curr.returnType;
+      const stop = Boolean(curr.isGroupEnd);
       curr = curr.body;
+      if (stop) break;
     }
     const body = curr;
 
@@ -2936,6 +3027,124 @@ export class CoreLLVMCodeGen {
     tLines.push(`  ret ptr ${boxed.reg}`);
     tLines.push('}');
 
+    this.helperDecls.push(tLines.join('\n'), '');
+    this.regCounter = savedReg;
+    return thunkName;
+  }
+
+  private getOrEmitExternThunk(extName: string): string {
+    const cacheKey = `__extern:${extName}`;
+    const existing = this.fnThunks.get(cacheKey);
+    if (existing) return existing;
+
+    const sig = this.externSigs.get(extName)!;
+    const thunkName = `.extern_thunk.${this.sanitizeIdent(extName)}`;
+    this.fnThunks.set(cacheKey, thunkName);
+
+    const savedReg = this.regCounter;
+    this.regCounter = 1;
+
+    const tLines: string[] = [];
+    const paramDecls = sig.paramTypes.map((_, i) => `ptr %raw.${i}`);
+    tLines.push(`define internal ptr @${thunkName}(${paramDecls.join(', ')}) {`);
+    tLines.push('entry:');
+
+    const callArgs: string[] = [];
+    for (let i = 0; i < sig.paramTypes.length; i++) {
+      callArgs.push(
+        this.marshalToExternArg(
+          { reg: `%raw.${i}`, type: 'ptr', kind: 'any' },
+          sig.paramTypes[i],
+          sig.paramKinds[i],
+          tLines
+        )
+      );
+    }
+
+    if (sig.retType === 'void') {
+      tLines.push(`  call void @${sig.cSymbol}(${callArgs.join(', ')})`);
+      tLines.push('  ret ptr null');
+    } else {
+      const resReg = this.nextReg();
+      tLines.push(`  ${resReg} = call ${sig.retType} @${sig.cSymbol}(${callArgs.join(', ')})`);
+      let val: CompiledVal;
+      if (sig.retType === 'i32' || sig.retType === 'i64') {
+        const dblReg = this.nextReg();
+        tLines.push(`  ${dblReg} = sitofp ${sig.retType} ${resReg} to double`);
+        val = { reg: dblReg, type: 'double', kind: 'number' };
+      } else if (sig.retType === 'float') {
+        const dblReg = this.nextReg();
+        tLines.push(`  ${dblReg} = fpext float ${resReg} to double`);
+        val = { reg: dblReg, type: 'double', kind: 'number' };
+      } else {
+        val = { reg: resReg, type: sig.retType, kind: sig.retKind };
+      }
+      const boxed = this.boxValue(val, tLines);
+      tLines.push(`  ret ptr ${boxed.reg}`);
+    }
+    tLines.push('}');
+
+    this.helperDecls.push(tLines.join('\n'), '');
+    this.regCounter = savedReg;
+    return thunkName;
+  }
+
+  private getOrEmitBuiltinThunk(name: string): string | null {
+    const specs: Record<string, { sym: string; params: LLVMType[]; paramKinds: ValueKind[]; ret: LLVMType | 'void'; retKind: ValueKind }> = {
+      IO_readLine: { sym: 'IO_readLine', params: [], paramKinds: [], ret: 'ptr', retKind: 'string' },
+      IO_readAll: { sym: 'IO_readAll', params: [], paramKinds: [], ret: 'ptr', retKind: 'string' },
+      IO_prompt: { sym: 'IO_prompt', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      IO_eprintln: { sym: 'IO_eprintln', params: ['ptr'], paramKinds: ['string'], ret: 'void', retKind: 'number' },
+      String_trim: { sym: 'String_trim', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      String_toUpperCase: { sym: 'String_toUpperCase', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      String_toLowerCase: { sym: 'String_toLowerCase', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      String_isEmpty: { sym: 'String_isEmpty', params: ['ptr'], paramKinds: ['string'], ret: 'i1', retKind: 'bool' },
+      Math_abs: { sym: 'Math_abs', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_sqrt: { sym: 'Math_sqrt', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_floor: { sym: 'Math_floor', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_ceil: { sym: 'Math_ceil', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_round: { sym: 'Math_round', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Some: { sym: 'Option_Some', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Option_Some: { sym: 'Option_Some', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Ok: { sym: 'Result_Ok', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Result_Ok: { sym: 'Result_Ok', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Err: { sym: 'Result_Err', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Result_Err: { sym: 'Result_Err', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Left: { sym: 'Either_Left', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Either_Left: { sym: 'Either_Left', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Right: { sym: 'Either_Right', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Either_Right: { sym: 'Either_Right', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+    };
+    const spec = specs[name];
+    if (!spec) return null;
+
+    const cacheKey = `__builtin:${name}`;
+    const existing = this.fnThunks.get(cacheKey);
+    if (existing) return existing;
+
+    const thunkName = `.builtin_thunk.${this.sanitizeIdent(name)}`;
+    this.fnThunks.set(cacheKey, thunkName);
+
+    const savedReg = this.regCounter;
+    this.regCounter = 1;
+    const tLines: string[] = [];
+    const paramDecls = spec.params.map((_, i) => `ptr %raw.${i}`);
+    tLines.push(`define internal ptr @${thunkName}(${paramDecls.join(', ')}) {`);
+    tLines.push('entry:');
+    const callArgs: string[] = [];
+    for (let i = 0; i < spec.params.length; i++) {
+      callArgs.push(this.marshalToExternArg({ reg: `%raw.${i}`, type: 'ptr', kind: 'any' }, spec.params[i], spec.paramKinds[i], tLines));
+    }
+    if (spec.ret === 'void') {
+      tLines.push(`  call void @${spec.sym}(${callArgs.join(', ')})`);
+      tLines.push('  ret ptr null');
+    } else {
+      const resReg = this.nextReg();
+      tLines.push(`  ${resReg} = call ${spec.ret} @${spec.sym}(${callArgs.join(', ')})`);
+      const boxed = this.boxValue({ reg: resReg, type: spec.ret, kind: spec.retKind }, tLines);
+      tLines.push(`  ret ptr ${boxed.reg}`);
+    }
+    tLines.push('}');
     this.helperDecls.push(tLines.join('\n'), '');
     this.regCounter = savedReg;
     return thunkName;
@@ -3594,6 +3803,17 @@ export class CoreLLVMCodeGen {
         const m = this.ensureString(this.compileExpr(args[0], env, lines), lines);
         lines.push(`  call void @IO_eprintln(ptr ${m.reg})`);
         return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+      if (name === 'IO_readLine' || name === 'IO_readAll') {
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}()`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'IO_prompt' && args.length >= 1) {
+        const m = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @IO_prompt(ptr ${m.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
       }
       if (name === 'OS_sleep' && args.length >= 1) {
         const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
@@ -4575,6 +4795,7 @@ export class CoreLLVMCodeGen {
     while (curr.kind === 'e_app') {
       args.unshift(curr.arg);
       curr = curr.fn;
+      if (curr.kind === 'e_app' && curr.isCallEnd) break;
     }
     return { callee: curr, args };
   }

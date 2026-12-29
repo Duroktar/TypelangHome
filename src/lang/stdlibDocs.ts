@@ -1006,6 +1006,30 @@ const $IO = {
         example: 'IO.println("Hello World")'
       },
       {
+        name: 'readLine',
+        signature: 'readLine(): string',
+        description: 'Reads a single line from standard input (stripping any trailing newline). Returns an empty string on EOF.',
+        typeLangImpl: 'function readLine(): string',
+        jsImpl: '$read_line',
+        example: 'let line = IO.readLine()'
+      },
+      {
+        name: 'prompt',
+        signature: 'prompt(msg: string): string',
+        description: 'Writes a prompt message to standard output without a trailing newline, flushes, and reads one line from standard input.',
+        typeLangImpl: 'function prompt(msg: string): string',
+        jsImpl: '$io_prompt',
+        example: 'let name = IO.prompt("Name: ")'
+      },
+      {
+        name: 'readAll',
+        signature: 'readAll(): string',
+        description: 'Reads all remaining data from standard input until EOF as a single UTF-8 string.',
+        typeLangImpl: 'function readAll(): string',
+        jsImpl: '$read_all',
+        example: 'let input = IO.readAll()'
+      },
+      {
         name: 'run',
         signature: 'run<a>(io: IO<a>): a',
         description: 'Executes the IO action, performing all deferred side effects.',

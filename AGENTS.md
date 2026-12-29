@@ -50,6 +50,18 @@ Use the tiered project scripts rather than running everything indiscriminately:
 Targeted runner flags can narrow scope further:
 `npx tsx scripts/test_runner.ts --suite=unit --filter=<substring>` or `--smoke` or `--verbose`.
 
+## Release artifacts & native toolchain
+
+Before bumping a release or regenerating website downloads in `public/downloads/`:
+
+- **Verify `clang` is installed** (checked at `~/.local/bin/clang`, `/usr/bin/clang`, `/usr/local/bin/clang`, or on `PATH`). `npm run build:compiler` silently skips building `typelang-native-<ver>-{linux-x64,wasm-wasi.wasm,wasm-js.wasm}` and updating `public/downloads/native-manifest.json` when `clang` is missing — install Clang 15+ (with `wasm32` / WASI targets) first so native and WASM artifacts are built in the same pass.
+- **Keep version targets in sync**: run `npm run version:bump <major|minor|patch|x.y.z>` (and update the generated stub in `src/vscode-ext/CHANGELOG.md`), then verify with `npm run version:check`.
+- **Rebuild all downloadable artifacts**:
+  - `npm run build:cli` — updates `bin/typelang.js`.
+  - `npm run build:compiler` — builds `public/downloads/typelang-<ver>-{macos,linux}.tar.gz`, `typelang-<ver>-windows.zip`, `compiler-manifest.json`, and (when `clang` is available) the `typelang-native-<ver>-*` binaries and `native-manifest.json`.
+  - `npm run build:vsix` — builds `public/downloads/typelang-vscode-ext-<ver>.vsix` and `extension-manifest.json` (requires dependencies installed in `src/vscode-ext/` first: `npm --prefix src/vscode-ext install`).
+- **Keep manifests honest**: if `clang` or `src/vscode-ext/node_modules` is unavailable in the current environment, leave the previous `.vsix` / `typelang-native-*` files and their manifests at their real built version and explicitly report what was skipped.
+
 ## Agent Verification Policy (Minimal by Default)
 
 Do **not** run `npm run test:all` after every small edit. Match verification strictly to the files you touched:

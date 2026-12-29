@@ -2374,6 +2374,30 @@ let result = someTypoVariable + 5`,
     ]
   },
   {
+    id: 'test_stdlib_io_stdin_signatures',
+    name: 'Stdlib: IO Stdin Helpers (readLine, prompt, readAll)',
+    category: 'Monads & Do Notation',
+    description: 'Verifies type checking and function signatures for IO.readLine, IO.prompt, and IO.readAll without blocking runner stdin.',
+    code: `
+      import IO
+
+      let f1: () => string = IO.readLine;
+      let f2: (msg: string) => string = IO.prompt;
+      let f3: () => string = IO.readAll;
+      if (false) {
+        let a: string = IO.readLine();
+        let b: string = IO.prompt("Enter: ");
+        let c: string = IO.readAll();
+        println(a + b + c);
+      }
+      println("IO stdin signatures OK");
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: [
+      "IO stdin signatures OK"
+    ]
+  },
+  {
     id: 'test_stdlib_state_monad_module',
     name: 'Stdlib: State Monad Module (State Transformations & do(State))',
     category: 'Monads & Do Notation',
@@ -2994,6 +3018,168 @@ println("ok")`,
     `,
     expectedTypeErrors: 2,
     expectedErrorSubstrings: ['import']
+  },
+  {
+    id: 'test_return_type_inference_unannotated_functions',
+    name: 'Return Inference: Unannotated Functions (Primitives, Records, ADTs, Recursion)',
+    category: 'Type System',
+    description: 'Verifies functions without explicit return annotations infer return types across explicit return statements, if/else branches, implicit tails, and recursion.',
+    code: `
+      import Option;
+      import Result;
+
+      function add(a: number, b: number) {
+        return a + b;
+      }
+      function makeCounter(start: number) {
+        let mut n = start;
+        return {
+          inc: () => { n = n + 1; return n; },
+          get: () => n
+        };
+      }
+      function classify(n: number) {
+        if (n > 0) {
+          return "pos";
+        } else {
+          return "nonpos";
+        }
+      }
+      function greet(name: string) {
+        "hello " + name
+      }
+      function safeDiv(a: number, b: number) {
+        if (b == 0) { return Err("div0"); }
+        return Ok(a / b);
+      }
+      function fact(n: number) {
+        if (n <= 1) { return 1; }
+        return n * fact(n - 1);
+      }
+
+      println(add(2, 3));
+      let c = makeCounter(10);
+      println(c.inc());
+      println(c.get());
+      println(classify(5));
+      println(classify(-1));
+      println(greet("tl"));
+      println(Result.getOrElse(safeDiv(10, 2), -1));
+      println(Result.isErr(safeDiv(10, 0)));
+      println(fact(5));
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: ['5', '11', 'pos', 'nonpos', 'hello tl', 'true', '120']
+  },
+  {
+    id: 'test_err_explicit_void_still_enforced',
+    name: 'Return Inference: Explicit : void Still Rejects Value Returns',
+    category: 'Type System',
+    description: 'Ensures explicit : void annotations remain strictly enforced after adding return inference for unannotated functions.',
+    code: `
+      function bad(): void {
+        return 42;
+      }
+    `,
+    expectedTypeErrors: 1,
+    expectedErrorSubstrings: ['void']
+  },
+  {
+    id: 'test_nested_option_result_match_exhaustive',
+    name: 'Pattern Match: Nested Option/Result/Bool Exhaustiveness',
+    category: 'Pattern Matching',
+    description: 'Verifies nested constructor and boolean patterns are recognized as exhaustive without false-positive errors.',
+    code: `
+      import Option;
+      import Result;
+
+      function describe(x: Option<Option<number>>): string {
+        return match (x) {
+          Some(Some(v)) => "val:" + to_string(v),
+          Some(None) => "inner_none",
+          None => "outer_none"
+        };
+      }
+      function describeRes(r: Result<Option<number>, string>): string {
+        return match (r) {
+          Ok(Some(v)) => "ok:" + to_string(v),
+          Ok(None) => "ok_none",
+          Err(e) => "err:" + e
+        };
+      }
+      function label(o: Option<boolean>): string {
+        return match (o) {
+          Some(true) => "yes",
+          Some(false) => "no",
+          None => "none"
+        };
+      }
+
+      println(describe(Some(Some(42))));
+      println(describe(Some(None)));
+      println(describe(None));
+      println(describeRes(Ok(Some(7))));
+      println(describeRes(Ok(None)));
+      println(describeRes(Err("oops")));
+      println(label(Some(true)));
+      println(label(Some(false)));
+      println(label(None));
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: ['val:42', 'inner_none', 'outer_none', 'ok:7', 'ok_none', 'err:oops', 'yes', 'no', 'none']
+  },
+  {
+    id: 'test_err_partial_nested_match_non_exhaustive',
+    name: 'Pattern Match: Partial Nested Constructor Match Still Rejected',
+    category: 'Pattern Matching',
+    description: 'Ensures omitting Some(None) in a nested Option<Option<number>> match is still reported as non-exhaustive.',
+    code: `
+      import Option;
+      function badMatch(o: Option<Option<number>>): number {
+        return match (o) {
+          Some(Some(v)) => v,
+          None => 0
+        };
+      }
+    `,
+    expectedTypeErrors: 1,
+    expectedErrorSubstrings: ['Non-exhaustive', 'Some']
+  },
+  {
+    id: 'test_option_result_fold_convert_and_ctors',
+    name: 'Option/Result: fold, toResult, toOption, orElse, and First-Class Ctors',
+    category: 'Standard Library',
+    description: 'Verifies Option/Result fold/conversion helpers, value-based orElse, and first-class Some/Ok/Err references.',
+    code: `
+      import Option;
+      import Result;
+      import Array;
+
+      let a = Some(10);
+      let b = None;
+      println(Option.fold(a, 0, (x: number) => x * 3));
+      println(Option.fold(b, -1, (x: number) => x * 3));
+      println(Result.getOrElse(Option.toResult(a, "missing"), 0));
+      println(Result.isErr(Option.toResult(b, "missing")));
+      println(Option.getOrElse(Option.orElse(b, Some(77)), 0));
+
+      let ok = Ok(21);
+      let er = Err("boom");
+      println(Result.fold(ok, (e: string) => -1, (x: number) => x * 2));
+      println(Result.fold(er, (e: string) => -99, (x: number) => x * 2));
+      println(Option.getOrElse(Result.toOption(ok), 0));
+      println(Option.isNone(Result.toOption(er)));
+      println(Result.getOrElse(Result.orElse(er, Ok(99)), 0));
+
+      let xs = Array.map([1, 2, 3], Some);
+      let rs = Array.map([10, 20], Ok);
+      let es = Array.map(["a", "b"], Err);
+      println(Option.getOrElse(xs[1], 0));
+      println(Result.getOrElse(rs[0], 0));
+      println(Result.isErr(es[1]));
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: ['30', '-1', '10', '77', '42', '-99', '21', '99', '2', 'true']
   }
 ];
 

@@ -41,6 +41,7 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
   const customRuntime = options.runtime && typeof options.runtime === 'object' ? options.runtime : null;
   ${inlineNetBridge}
   let netBufBytes = new Uint8Array(0);
+  let stdinBufBytes = new Uint8Array(0);
   let netLastError = '';
   const wasmHttpServers = new Map();
   const wasmPortToServerId = new Map();
@@ -112,6 +113,82 @@ export async function instantiateTypeLangWasm(source = ${safeName}, options = {}
       _tl_host_print_bool(b) { onPrint(b ? 'true' : 'false'); },
       _tl_host_println_bool(b) { onPrint((b ? 'true' : 'false') + '\\n'); },
       _tl_host_eprintln(ptr, len) { onError(readCString(memoryRef, ptr, len)); },
+      _tl_host_read_line_len() {
+        const g = typeof globalThis !== 'undefined' ? globalThis : {};
+        let line = '';
+        if (customRuntime && typeof customRuntime.readLineSync === 'function') {
+          line = String(customRuntime.readLineSync() ?? '');
+        } else if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+          line = String(g.__tlStdinQueue.shift());
+        } else if (typeof g.__tlStdin === 'string') {
+          const idx = g.__tlStdin.indexOf('\\n');
+          if (idx < 0) { line = g.__tlStdin.replace(/\\r$/, ''); g.__tlStdin = ''; }
+          else { line = g.__tlStdin.slice(0, idx).replace(/\\r$/, ''); g.__tlStdin = g.__tlStdin.slice(idx + 1); }
+        } else if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+          try {
+            const fs = process.getBuiltinModule('fs');
+            if (fs && typeof fs.readSync === 'function') {
+              const b = new Uint8Array(1);
+              const bytes = [];
+              while (true) {
+                let n = 0;
+                try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e && e.code === 'EINTR') continue; break; }
+                if (n <= 0 || b[0] === 10) break;
+                bytes.push(b[0]);
+              }
+              if (bytes.length > 0 && bytes[bytes.length - 1] === 13) bytes.pop();
+              stdinBufBytes = new Uint8Array(bytes);
+              return stdinBufBytes.length;
+            }
+          } catch {}
+        }
+        stdinBufBytes = encoder.encode(line);
+        return stdinBufBytes.length;
+      },
+      _tl_host_read_all_len() {
+        const g = typeof globalThis !== 'undefined' ? globalThis : {};
+        let text = '';
+        if (customRuntime && typeof customRuntime.readAllSync === 'function') {
+          text = String(customRuntime.readAllSync() ?? '');
+        } else if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) {
+          text = g.__tlStdinQueue.map(String).join('\\n');
+          g.__tlStdinQueue.length = 0;
+        } else if (typeof g.__tlStdin === 'string') {
+          text = g.__tlStdin;
+          g.__tlStdin = '';
+        } else if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+          try {
+            const fs = process.getBuiltinModule('fs');
+            if (fs && typeof fs.readSync === 'function') {
+              const chunk = new Uint8Array(4096);
+              const parts = [];
+              let total = 0;
+              while (true) {
+                let n = 0;
+                try { n = fs.readSync(0, chunk, 0, chunk.length, null); } catch (e) { if (e && e.code === 'EINTR') continue; break; }
+                if (n <= 0) break;
+                parts.push(chunk.slice(0, n));
+                total += n;
+              }
+              const out = new Uint8Array(total);
+              let off = 0;
+              for (const p of parts) { out.set(p, off); off += p.length; }
+              stdinBufBytes = out;
+              return stdinBufBytes.length;
+            }
+          } catch {}
+        }
+        stdinBufBytes = encoder.encode(text);
+        return stdinBufBytes.length;
+      },
+      _tl_host_stdin_copy(dstPtr, cap) {
+        const n = Math.min(stdinBufBytes.length, Math.max(0, cap | 0));
+        if (n > 0) {
+          new Uint8Array(memoryRef.buffer, dstPtr >>> 0, n).set(stdinBufBytes.subarray(0, n));
+        }
+        stdinBufBytes = new Uint8Array(0);
+        return n;
+      },
       _tl_host_panic(ptr, len, code) {
         const msg = readCString(memoryRef, ptr, len);
         throw new Error(\`TypeLang WASM panic (\${code}): \${msg}\`);

@@ -2107,6 +2107,24 @@ function buildInitialEnvTemplate(): TypeEnv {
     returnType: PRIM_VOID
   });
 
+  ioEnv.vars.set('readLine', {
+    kind: 'fun',
+    params: [],
+    returnType: PRIM_STRING
+  });
+
+  ioEnv.vars.set('prompt', {
+    kind: 'fun',
+    params: [{ name: 'msg', type: PRIM_STRING }],
+    returnType: PRIM_STRING
+  });
+
+  ioEnv.vars.set('readAll', {
+    kind: 'fun',
+    params: [],
+    returnType: PRIM_STRING
+  });
+
   for (const name of Array.from(ioEnv.vars.keys())) ioEnv.exports.add(name);
   registerStdModule('IO', ioEnv);
 
@@ -4926,7 +4944,9 @@ export class TypeChecker {
           });
         }
 
-        const returnType = this.astToType(stmt.returnType, env, typeVarMap);
+        const returnType = stmt.returnTypeInferred
+          ? freshTypeVar('ret')
+          : this.astToType(stmt.returnType, env, typeVarMap);
 
         let funType: Type = { kind: 'fun', params: params.map(p => ({ name: p.name, type: p.type })), returnType };
         if (quantifiers.length > 0) {
@@ -4955,7 +4975,21 @@ export class TypeChecker {
           this.checkStatementList(stmt.whereBindings, localEnv);
         }
 
-        this.checkExpr(stmt.body, returnType, localEnv);
+        if (stmt.returnTypeInferred) {
+          const bodyType = this.synthExpr(stmt.body, localEnv);
+          const resolvedRet = prune(returnType);
+          if (
+            resolvedRet.kind !== 'var' &&
+            bodyType.kind === 'prim' &&
+            bodyType.name === 'void'
+          ) {
+            // Return type already unified via explicit `return expr;` statements
+          } else {
+            this.unify(bodyType, returnType, stmt.loc);
+          }
+        } else {
+          this.checkExpr(stmt.body, returnType, localEnv);
+        }
         break;
       }
       case 's_gadt': {
@@ -6892,20 +6926,99 @@ export class TypeChecker {
     env: TypeEnv,
     loc?: SourceLoc
   ) {
-    let gadtDecl: { name: string; typeParams: TypeParam[]; constructors: GADTConstructor[] } | undefined;
-    if (scrutineeType.kind === 'cons') {
+    const lookupGadtDecl = (t: Type): { name: string; typeParams: TypeParam[]; constructors: GADTConstructor[] } | undefined => {
+      const pruned = prune(t);
+      if (pruned.kind !== 'cons') return undefined;
       let gEnv: TypeEnv | undefined = env;
       while (gEnv) {
-        if (gEnv.gadts.has(scrutineeType.name)) {
-          gadtDecl = gEnv.gadts.get(scrutineeType.name);
-          break;
+        if (gEnv.gadts.has(pruned.name)) {
+          return gEnv.gadts.get(pruned.name);
         }
         gEnv = gEnv.parent;
       }
-    }
+      return undefined;
+    };
+
+    const instantiateCtorParamTypes = (
+      decl: { name: string; typeParams: TypeParam[]; constructors: GADTConstructor[] },
+      ctor: GADTConstructor,
+      scrutineeT: Type
+    ): Type[] => {
+      const pruned = prune(scrutineeT);
+      const tMap = new Map<string, Type>();
+      decl.typeParams.forEach((tp, idx) => {
+        const name = getTypeParamName(tp);
+        if (pruned.kind === 'cons' && pruned.args[idx]) {
+          tMap.set(name, pruned.args[idx]);
+        } else {
+          tMap.set(name, createTypeVarForParam(tp));
+        }
+      });
+      for (const tp of ctor.typeParams || []) {
+        const name = getTypeParamName(tp);
+        if (!tMap.has(name)) tMap.set(name, createTypeVarForParam(tp));
+      }
+      return ctor.params.map(p => this.astToType(p.type, env, tMap));
+    };
+
+    const unwrapAs = (p: Pattern): Pattern => (p.kind === 'p_as' ? unwrapAs(p.pattern) : p);
+
+    const isPatternMatrixExhaustive = (rows: Pattern[][], types: Type[], depth = 0): boolean => {
+      if (depth > 8) return false;
+      if (rows.length === 0) return false;
+      if (types.length === 0) return true;
+      if (rows.some(r => r.every(p => this.isIrrefutablePattern(p)))) return true;
+
+      const t0 = prune(types[0]);
+      const restTypes = types.slice(1);
+      const wildRows = rows
+        .filter(r => this.isIrrefutablePattern(r[0]))
+        .map(r => r.slice(1));
+
+      const decl = lookupGadtDecl(t0);
+      if (decl) {
+        return decl.constructors.every(c => {
+          const ctorRows: Pattern[][] = [];
+          for (const r of rows) {
+            const head = unwrapAs(r[0]);
+            if (head.kind === 'p_ctor' && head.name === c.name) {
+              const args = head.args || [];
+              if (args.length === c.params.length) {
+                ctorRows.push([...args, ...r.slice(1)]);
+              }
+            } else if (this.isIrrefutablePattern(head)) {
+              const wildArgs: Pattern[] = c.params.map(() => ({ kind: 'p_wildcard' as const }));
+              ctorRows.push([...wildArgs, ...r.slice(1)]);
+            }
+          }
+          const paramTypes = instantiateCtorParamTypes(decl, c, t0);
+          return isPatternMatrixExhaustive(ctorRows, [...paramTypes, ...restTypes], depth + 1);
+        });
+      }
+
+      if (t0.kind === 'prim' && t0.name === 'boolean') {
+        return [true, false].every(b => {
+          const bRows: Pattern[][] = [];
+          for (const r of rows) {
+            const head = unwrapAs(r[0]);
+            if (head.kind === 'p_literal' && head.value === b) {
+              bRows.push(r.slice(1));
+            } else if (this.isIrrefutablePattern(head)) {
+              bRows.push(r.slice(1));
+            }
+          }
+          return isPatternMatrixExhaustive(bRows, restTypes, depth + 1);
+        });
+      }
+
+      return isPatternMatrixExhaustive(wildRows, restTypes, depth + 1);
+    };
+
+    const gadtDecl = lookupGadtDecl(scrutineeType);
 
     let coveredAll = false;
     const coveredCtors = new Set<string>();
+    const ctorArgRows = new Map<string, Pattern[][]>();
     const coveredBools = new Set<boolean>();
     const coveredLiterals = new Set<string>();
 
@@ -6925,7 +7038,7 @@ export class TypeChecker {
       }
 
       const isUnguarded = !arm.guard;
-      const basePat = arm.pattern.kind === 'p_as' ? arm.pattern.pattern : arm.pattern;
+      const basePat = unwrapAs(arm.pattern);
 
       if (isUnguarded && this.isIrrefutablePattern(arm.pattern)) {
         coveredAll = true;
@@ -6933,7 +7046,6 @@ export class TypeChecker {
       }
 
       if (basePat.kind === 'p_ctor') {
-        const isWholeCtorArm = isUnguarded && basePat.args.every(a => this.isIrrefutablePattern(a));
         if (coveredCtors.has(basePat.name)) {
           this.addWarning(
             `Unreachable match arm: constructor '${basePat.name}' is already covered by an earlier arm.`,
@@ -6942,10 +7054,25 @@ export class TypeChecker {
           );
           continue;
         }
-        if (isWholeCtorArm) {
-          coveredCtors.add(basePat.name);
-          if (gadtDecl && gadtDecl.constructors.every(c => coveredCtors.has(c.name))) {
-            coveredAll = true;
+        if (isUnguarded) {
+          const isWholeCtorArm = basePat.args.every(a => this.isIrrefutablePattern(a));
+          const list = ctorArgRows.get(basePat.name) || [];
+          list.push(basePat.args);
+          ctorArgRows.set(basePat.name, list);
+
+          let ctorNowExhaustive = isWholeCtorArm;
+          if (!ctorNowExhaustive && gadtDecl) {
+            const cDecl = gadtDecl.constructors.find(c => c.name === basePat.name);
+            if (cDecl && basePat.args.length === cDecl.params.length) {
+              const paramTypes = instantiateCtorParamTypes(gadtDecl, cDecl, scrutineeType);
+              ctorNowExhaustive = isPatternMatrixExhaustive(list, paramTypes);
+            }
+          }
+          if (ctorNowExhaustive) {
+            coveredCtors.add(basePat.name);
+            if (gadtDecl && gadtDecl.constructors.every(c => coveredCtors.has(c.name))) {
+              coveredAll = true;
+            }
           }
         }
         continue;

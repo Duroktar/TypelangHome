@@ -1771,6 +1771,435 @@ int main(void) {
         }
       },
     },
+    {
+      name: 'IO stdin (readLine, prompt, readAll) works identically on Node JS, native C11, and native LLVM',
+      fn: async () => {
+        const ioDir = path.join(tmpDir, 'io_stdin_parity');
+        fs.mkdirSync(ioDir, { recursive: true });
+        const srcFile = path.join(ioDir, 'echo.tl');
+        fs.writeFileSync(
+          srcFile,
+          `
+import IO
+
+let name = IO.prompt("Name> ");
+let second = IO.readLine();
+let rest = IO.readAll();
+println("HELLO:" + name);
+println("LINE2:" + second);
+println("REST_LEN:" + to_string(String.len(rest)));
+`.trimStart(),
+          'utf-8'
+        );
+
+        const stdinPayload = 'Alice\r\nBob\nline3\nline4';
+        const expectedOut = 'Name> HELLO:Alice\nLINE2:Bob\nREST_LEN:11';
+
+        const jsOut = path.join(ioDir, 'echo.mjs');
+        const buildJs = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'node', '-o', jsOut])
+        );
+        if (buildJs.code !== 0) {
+          throw new Error(`Node build failed: ${buildJs.stdout} ${buildJs.stderr}`);
+        }
+        const runJs = execFileSync(process.execPath, [jsOut], {
+          input: stdinPayload,
+          encoding: 'utf-8',
+          timeout: 10000,
+        }).trim();
+        if (runJs !== expectedOut) {
+          throw new Error(`Node IO stdin mismatch.\nExpected:\n${expectedOut}\nActual:\n${runJs}`);
+        }
+
+        const binC = path.join(ioDir, 'echo-c');
+        const buildC = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '-o', binC])
+        );
+        if (buildC.code !== 0) {
+          throw new Error(`Native C11 build failed: ${buildC.stdout} ${buildC.stderr}`);
+        }
+        const runC = execFileSync(binC, [], {
+          input: stdinPayload,
+          encoding: 'utf-8',
+          timeout: 10000,
+        }).trim();
+        if (runC !== expectedOut) {
+          throw new Error(`Native C11 IO stdin mismatch.\nExpected:\n${expectedOut}\nActual:\n${runC}`);
+        }
+
+        const binLlvm = path.join(ioDir, 'echo-llvm');
+        const buildLlvm = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'llvm', '-o', binLlvm])
+        );
+        if (buildLlvm.code !== 0) {
+          throw new Error(`Native LLVM build failed: ${buildLlvm.stdout} ${buildLlvm.stderr}`);
+        }
+        const runLlvm = execFileSync(binLlvm, [], {
+          input: stdinPayload,
+          encoding: 'utf-8',
+          timeout: 10000,
+        }).trim();
+        if (runLlvm !== expectedOut) {
+          throw new Error(`Native LLVM IO stdin mismatch.\nExpected:\n${expectedOut}\nActual:\n${runLlvm}`);
+        }
+      },
+    },
+    {
+      name: 'Extern module interop works on native LLVM and C11 backends (direct, aliased, zero-arg, string/bool/void, first-class)',
+      fn: async () => {
+        const extDir = path.join(tmpDir, 'extern_module_native');
+        fs.mkdirSync(extDir, { recursive: true });
+        const libC = path.join(extDir, 'nativelib.c');
+        fs.writeFileSync(
+          libC,
+          `
+#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int32_t g_pings = 0;
+int32_t nl_mul(int32_t a, int32_t b) { return a * b; }
+int32_t nl_dbl(int32_t x) { return x * 2; }
+bool nl_is_even(int32_t n) { return (n % 2) == 0; }
+double nl_zero_arg(void) { return 42.5; }
+void nl_ping(void) { g_pings++; }
+int32_t nl_ping_count(void) { return g_pings; }
+const char* nl_greet(const char* name) {
+  static char buf[128];
+  snprintf(buf, sizeof(buf), "Hi, %s!", name ? name : "");
+  return buf;
+}
+`.trimStart(),
+          'utf-8'
+        );
+
+        const srcFile = path.join(extDir, 'main.tl');
+        fs.writeFileSync(
+          srcFile,
+          `
+extern module NativeLib {
+  fn mul(a: i32, b: i32): i32 as "nl_mul";
+  fn dbl(x: i32): i32 as "nl_dbl";
+  fn is_even(n: i32): boolean as "nl_is_even";
+  fn magic(): f64 as "nl_zero_arg";
+  fn ping(): void as "nl_ping";
+  fn ping_count(): i32 as "nl_ping_count";
+  fn greet(name: string): string as "nl_greet";
+}
+
+let direct = NativeLib.mul(6, 7);
+let fnRef = NativeLib.mul;
+let viaRef = fnRef(5, 9);
+let pingRef = NativeLib.ping;
+NativeLib.ping();
+pingRef();
+let msg = NativeLib.greet("TypeLang");
+let mapped = Array.map([2, 3, 4], NativeLib.dbl);
+println(direct);
+println(viaRef);
+println(NativeLib.is_even(4));
+println(NativeLib.is_even(5));
+println(NativeLib.magic());
+println(NativeLib.ping_count());
+println(msg);
+println(String.len(msg));
+println(Array.join(Array.map(mapped, (n: number) => to_string(n)), ","));
+`.trimStart(),
+          'utf-8'
+        );
+
+        const expected = ['42', '45', 'true', 'false', '42.5', '2', 'Hi, TypeLang!', '13', '4,6,8'].join('\n');
+
+        for (const backend of ['llvm', 'c'] as const) {
+          const outBin = path.join(extDir, `ext-${backend}`);
+          const buildRes = await captureOutput(() =>
+            runCli(['build', srcFile, '--target', 'native', '--backend', backend, '--c-file', libC, '-o', outBin])
+          );
+          if (buildRes.code !== 0) {
+            throw new Error(`Extern module native ${backend} build failed: ${buildRes.stdout} ${buildRes.stderr}`);
+          }
+          const out = execFileSync(outBin, [], { encoding: 'utf-8', timeout: 10000 }).trim();
+          if (out !== expected) {
+            throw new Error(`Extern module native ${backend} output mismatch.\nExpected:\n${expected}\nActual:\n${out}`);
+          }
+        }
+      },
+    },
+    {
+      name: 'Curried closures, chained calls, and mixed parameter groups match across JS and native C11',
+      fn: async () => {
+        const dir = path.join(tmpDir, 'curried_closures');
+        fs.mkdirSync(dir, { recursive: true });
+        const srcFile = path.join(dir, 'curried.tl');
+        fs.writeFileSync(
+          srcFile,
+          `
+function makeAdder(a: number): (number) => (number) => number {
+  return (b: number) => (c: number) => a + b + c;
+}
+let f = makeAdder(100)(20);
+println(f(3));
+let curry3 = (a: number) => (b: number) => (c: number) => a * 100 + b * 10 + c;
+println(curry3(4)(5)(6));
+let f1 = curry3(7);
+let f2 = f1(8);
+println(f2(9));
+let mix = (a: number, b: number) => (c: number) => (d: number, e: number) => a + b * 10 + c * 100 + d * 1000 + e * 10000;
+println(mix(1, 2)(3)(4, 5));
+let partial = mix(2, 3);
+println(partial(4)(5, 6));
+`.trimStart(),
+          'utf-8'
+        );
+        const expected = ['123', '456', '789', '54321', '65432'].join('\n');
+
+        const jsRun = await captureOutput(() => runCli(['run', srcFile, '--target', 'js']));
+        if (jsRun.code !== 0 || jsRun.stdout.trim() !== expected) {
+          throw new Error(`JS curried output mismatch: code=${jsRun.code} out=${JSON.stringify(jsRun.stdout.trim())}`);
+        }
+
+        const binC = path.join(dir, 'curried-c');
+        const buildC = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '-o', binC])
+        );
+        if (buildC.code !== 0) {
+          throw new Error(`C11 curried build failed: ${buildC.stdout} ${buildC.stderr}`);
+        }
+        const outC = execFileSync(binC, [], { encoding: 'utf-8', timeout: 10000 }).trim();
+        if (outC !== expected) {
+          throw new Error(`C11 curried output mismatch.\nExpected:\n${expected}\nActual:\n${outC}`);
+        }
+      },
+    },
+    {
+      name: 'String/Array stdlib helpers and empty-search replaceAll match across JS and native C11',
+      fn: async () => {
+        const dir = path.join(tmpDir, 'stdlib_parity');
+        fs.mkdirSync(dir, { recursive: true });
+        const srcFile = path.join(dir, 'parity.tl');
+        fs.writeFileSync(
+          srcFile,
+          `
+import String;
+import Array;
+println(String.replaceAll("a-b-c-d", "-", ":"));
+println("[" + String.replaceAll("", "", "-") + "]");
+println("[" + String.replaceAll("a", "", "-") + "]");
+println("[" + String.replaceAll("abc", "", "-") + "]");
+println(String.replaceAll("aaa", "a", "aa"));
+println(String.lastIndexOf("a-b-c-d", "-"));
+println(String.isEmpty(""));
+println(String.isEmpty("x"));
+println(String.repeat("ab", 3));
+println("[" + String.repeat("ab", 0) + "]");
+println(String.padStart("7", 3, "0"));
+println(String.padEnd("7", 3, "."));
+println(String.charCodeAt("A", 0));
+println(String.fromCharCode(66));
+let nums = [3, 1, 4, 1, 5];
+println(Array.find(nums, (n: number) => n > 3));
+println(Array.some(nums, (n: number) => n == 5));
+println(Array.every(nums, (n: number) => n > 0));
+println(Array.every(nums, (n: number) => n > 2));
+println(Array.indexOf(nums, 4));
+println(Array.includes(nums, 99));
+let fm = Array.flatMap([1, 2, 3], (n: number) => [n, n * 10]);
+println(Array.join(Array.map(fm, (n: number) => to_string(n)), ","));
+println(Array.join(Array.map(Array.reverse([1, 2, 3]), (n: number) => to_string(n)), ","));
+println(Array.join(Array.map(Array.sort([3, 1, 4, 2]), (n: number) => to_string(n)), ","));
+println(Array.join(Array.map(Array.range(2, 5), (n: number) => to_string(n)), ","));
+`.trimStart(),
+          'utf-8'
+        );
+        const expected = [
+          'a:b:c:d',
+          '[]',
+          '[a]',
+          '[a-b-c]',
+          'aaaaaa',
+          '5',
+          'true',
+          'false',
+          'ababab',
+          '[]',
+          '007',
+          '7..',
+          '65',
+          'B',
+          '4',
+          'true',
+          'true',
+          'false',
+          '2',
+          'false',
+          '1,10,2,20,3,30',
+          '3,2,1',
+          '1,2,3,4',
+          '2,3,4',
+        ].join('\n');
+
+        const jsRun = await captureOutput(() => runCli(['run', srcFile, '--target', 'js']));
+        if (jsRun.code !== 0 || jsRun.stdout.trim() !== expected) {
+          throw new Error(`JS stdlib parity mismatch: code=${jsRun.code}\nExpected:\n${expected}\nActual:\n${jsRun.stdout.trim()}`);
+        }
+
+        const binC = path.join(dir, 'parity-c');
+        const buildC = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '-o', binC])
+        );
+        if (buildC.code !== 0) {
+          throw new Error(`C11 stdlib parity build failed: ${buildC.stdout} ${buildC.stderr}`);
+        }
+        const outC = execFileSync(binC, [], { encoding: 'utf-8', timeout: 10000 }).trim();
+        if (outC !== expected) {
+          throw new Error(`C11 stdlib parity mismatch.\nExpected:\n${expected}\nActual:\n${outC}`);
+        }
+      },
+    },
+    {
+      name: 'First-class IO and stdlib function references work on native C11 with piped stdin',
+      fn: async () => {
+        const dir = path.join(tmpDir, 'first_class_io_stdlib');
+        fs.mkdirSync(dir, { recursive: true });
+        const srcFile = path.join(dir, 'refs.tl');
+        fs.writeFileSync(
+          srcFile,
+          `
+import IO;
+import String;
+import Math;
+import Array;
+let rl = IO.readLine;
+let pr = IO.prompt;
+let ra = IO.readAll;
+let a = rl();
+let b = pr("p>");
+let c = ra();
+println("A=" + a);
+println("B=" + b);
+println("C=" + c);
+let tr = String.trim;
+let ab = Math.abs;
+let up = String.toUpperCase;
+println(tr("  hi  "));
+println(ab(-7));
+println(Array.join(Array.map([" a ", " b "], tr), "|"));
+println(Array.join(Array.map(["x", "y"], up), "|"));
+`.trimStart(),
+          'utf-8'
+        );
+        const stdinPayload = 'hello\nworld\nrest\nline2';
+        const expected = ['p>A=hello', 'B=world', 'C=rest', 'line2', 'hi', '7', 'a|b', 'X|Y'].join('\n');
+
+        const binC = path.join(dir, 'refs-c');
+        const buildC = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '-o', binC])
+        );
+        if (buildC.code !== 0) {
+          throw new Error(`C11 first-class refs build failed: ${buildC.stdout} ${buildC.stderr}`);
+        }
+        const outC = execFileSync(binC, [], { input: stdinPayload, encoding: 'utf-8', timeout: 10000 }).trim();
+        if (outC !== expected) {
+          throw new Error(`C11 first-class refs mismatch.\nExpected:\n${expected}\nActual:\n${outC}`);
+        }
+      },
+    },
+    {
+      name: 'Return inference, Option/Result fold/convert/ctors, and nested match match across JS and native C11',
+      fn: async () => {
+        const dir = path.join(tmpDir, 'opt_res_ret_match');
+        fs.mkdirSync(dir, { recursive: true });
+        const srcFile = path.join(dir, 'parity.tl');
+        fs.writeFileSync(
+          srcFile,
+          `
+import Option;
+import Result;
+import Array;
+
+function makeCounter(start: number) {
+  let mut n = start;
+  return {
+    inc: () => { n = n + 1; return n; },
+    get: () => n
+  };
+}
+function classify(n: number) {
+  if (n > 0) {
+    return "pos";
+  } else {
+    return "nonpos";
+  }
+}
+function describeRes(r: Result<Option<number>, string>): string {
+  return match (r) {
+    Ok(Some(v)) => "ok:" + to_string(v),
+    Ok(None) => "ok_none",
+    Err(e) => "err:" + e
+  };
+}
+
+let c = makeCounter(10);
+println(c.inc());
+println(c.get());
+println(classify(5));
+println(classify(-1));
+println(Option.fold(Some(10), 0, (x: number) => x * 3));
+println(Option.fold(None, -1, (x: number) => x * 3));
+println(Result.getOrElse(Option.toResult(Some(12), "missing"), 0));
+println(describeRes(Option.toResult(None, "missing")));
+println(Result.fold(Ok(21), (e: string) => -1, (x: number) => x * 2));
+println(Result.fold(Err("boom"), (e: string) => -99, (x: number) => x * 2));
+println(Option.getOrElse(Result.toOption(Ok(7)), 0));
+println(Option.isNone(Result.toOption(Err("boom"))));
+let xs = Array.map([1, 2, 3], Some);
+let rs = Array.map([10, 20], Ok);
+println(Option.getOrElse(xs[1], 0));
+println(Result.getOrElse(rs[0], 0));
+println(describeRes(Ok(Some(9))));
+println(describeRes(Ok(None)));
+`.trimStart(),
+          'utf-8'
+        );
+        const expected = [
+          '11',
+          '11',
+          'pos',
+          'nonpos',
+          '30',
+          '-1',
+          '12',
+          'err:missing',
+          '42',
+          '-99',
+          '7',
+          'true',
+          '2',
+          '10',
+          'ok:9',
+          'ok_none',
+        ].join('\n');
+
+        const jsRun = await captureOutput(() => runCli(['run', srcFile, '--target', 'js']));
+        if (jsRun.code !== 0 || jsRun.stdout.trim() !== expected) {
+          throw new Error(`JS parity mismatch: code=${jsRun.code}\nExpected:\n${expected}\nActual:\n${jsRun.stdout.trim()}`);
+        }
+
+        const binC = path.join(dir, 'parity-c');
+        const buildC = await captureOutput(() =>
+          runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '-o', binC])
+        );
+        if (buildC.code !== 0) {
+          throw new Error(`C11 build failed: ${buildC.stdout} ${buildC.stderr}`);
+        }
+        const outC = execFileSync(binC, [], { encoding: 'utf-8', timeout: 10000 }).trim();
+        if (outC !== expected) {
+          throw new Error(`C11 parity mismatch.\nExpected:\n${expected}\nActual:\n${outC}`);
+        }
+      },
+    },
   ];
 
   const selected = filterLower

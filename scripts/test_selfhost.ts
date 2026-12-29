@@ -64,6 +64,12 @@ const PASSES: PassSpec[] = [
     files: { 'input.tl': 'let mut arr: number[] = [19, 23];\nprintln(arr[0] + arr[1]);\n' },
     expectedSubstrings: ['pass7:ok=true', 'pass7:ir_ok=true'],
   },
+  {
+    file: 'selfhost/pass8_bootstrap.tl',
+    args: ['input.tl'],
+    files: { 'input.tl': 'let mut arr: number[] = [19, 23];\nprintln(arr[0] + arr[1]);\n' },
+    expectedSubstrings: ['pass8:ok=true', 'pass8:ir_ok=true'],
+  },
 ];
 
 const TARGETS: LLVMTargetProfile[] = ['native', 'wasm-wasi', 'wasm-js'];
@@ -495,6 +501,12 @@ async function main(): Promise<void> {
     failures.push(`[pass7:bootstrap] ${err?.stack || err?.message || String(err)}`);
   }
 
+  try {
+    testPass8Bootstrap(clangPath);
+  } catch (err: any) {
+    failures.push(`[pass8:bootstrap] ${err?.stack || err?.message || String(err)}`);
+  }
+
   if (failures.length > 0) {
     console.error(`\nFailures (${failures.length}):`);
     for (const f of failures) {
@@ -502,7 +514,7 @@ async function main(): Promise<void> {
     }
     process.exit(1);
   }
-  console.log(`\nPASS: All ${PASSES.length} self-hosting passes, Pass 6/Pass 7 diagnostics/IR checks, Pass 7 self-bootstrap fixed point, and CLI WASM checks succeeded!`);
+  console.log(`\nPASS: All ${PASSES.length} self-hosting passes, Pass 6/Pass 7/Pass 8 diagnostics/IR checks, Pass 7/Pass 8 self-bootstrap checks, and CLI WASM checks succeeded!`);
 }
 
 function testPass6EndToEnd(): void {
@@ -755,6 +767,229 @@ function testPass7Bootstrap(clangPath: string | null): void {
       console.log(`PASS pass7_bootstrap.tl (self-hosted fixed point stage2 === stage3, ${ir2.length} bytes, native sample exec OK)`);
     } else {
       console.log('PASS pass7_bootstrap.tl (eval + JSON diagnostics + 3-target IR validation; native fixed-point skipped without clang)');
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function testPass8Bootstrap(clangPath: string | null): void {
+  const code = fs.readFileSync('selfhost/pass8_bootstrap.tl', 'utf8');
+  const ast = new Parser(new Lexer(code).tokenize()).parseProgram();
+  const vm = new LLVMInterpreter();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'typelang-pass8-boot-'));
+
+  const runPass8Eval = (args: string[]): string => {
+    const orig = process.argv.slice();
+    process.argv = ['node', 'selfhost/pass8_bootstrap.tl', ...args];
+    try {
+      return new Evaluator().evalProgram(ast).stdout.join('\n');
+    } finally {
+      process.argv = orig;
+    }
+  };
+
+  try {
+    const verOut = runPass8Eval(['--version']).trim();
+    if (!verOut.includes('typelang-bootstrap') || !verOut.includes('pass8')) {
+      throw new Error(`Unexpected Pass 8 --version output: ${JSON.stringify(verOut)}`);
+    }
+
+    // 1. Imports, unannotated return inference, String/Array/Math/Option/Result builtins, number[] & flat records
+    const sampleFile = path.join(tmp, 'sample8.tl');
+    const sampleSrc = [
+      'import IO;',
+      'import Option;',
+      'import Result;',
+      'import String;',
+      'import Array;',
+      'import Math;',
+      'type Vec2 = { mut x: number, mut y: number };',
+      'function add(a: number, b: number) {',
+      '  return a + b;',
+      '}',
+      'function greet(name: string) {',
+      '  return "hi:" + String.toUpperCase(String.trim(name));',
+      '}',
+      'function noop() {',
+      '  let _z = 1;',
+      '}',
+      'let mut nums: number[] = [];',
+      'nums.push(10);',
+      'nums.push(20);',
+      'nums.push(12);',
+      'nums[1] += 5;',
+      'let mut v: Vec2 = { x: 3, y: 4 };',
+      'v.x += 2;',
+      'let mut words: string[] = [];',
+      'words.push("a");',
+      'words.push("b");',
+      'words.push("c");',
+      'let opt = Option.Some(9);',
+      'let res = Result.Ok("ok");',
+      'let _n = Option.None();',
+      'noop();',
+      'println(nums[0] + nums[1] + nums[2]);',
+      'println(v.x * v.y);',
+      'println(add(6, 7));',
+      'println(greet("  tl  "));',
+      'println(Array.join(words, "-"));',
+      'println(String.replaceAll("a.b.c", ".", "-"));',
+      'println(Math.max(3, 8));',
+      'println(Option.isSome(opt));',
+      'println(Result.isOk(res));',
+    ].join('\n');
+    fs.writeFileSync(sampleFile, sampleSrc, 'utf8');
+
+    const okJson = parseNativeDiagnosticsOutput(runPass8Eval(['--check', '--json', sampleFile]), '', 0);
+    if (!okJson.structured || !okJson.ok || okJson.diagnostics.length !== 0) {
+      throw new Error(`Expected clean Pass 8 JSON diagnostics, got: ${JSON.stringify(okJson)}`);
+    }
+
+    for (const target of TARGETS) {
+      const ir = runPass8Eval(['--target', target, '--emit-ir', sampleFile]);
+      const v = validateOpaqueLLVMIR(ir, { target });
+      if (!v.valid) {
+        throw new Error(`Pass 8 emitted invalid ${target} IR: ${v.errors.map(e => `L${e.line}: ${e.message}`).join('; ')}`);
+      }
+      if (target === 'native') {
+        const vmRes = vm.execute(ir);
+        const expected = ['47', '20', '13', 'hi:TL', 'a-b-c', 'a-b-c', '8', 'true', 'true'].join('\n');
+        if (vmRes.exitCode !== 0 || vmRes.stdout.join('\n').trim() !== expected) {
+          throw new Error(`Pass 8 native IR VM output mismatch: exit=${vmRes.exitCode} stdout=${JSON.stringify(vmRes.stdout)} expected=${JSON.stringify(expected)}`);
+        }
+      }
+    }
+
+    // 2. extern module & extern function declarations + IR emit
+    const extFile = path.join(tmp, 'ext.tl');
+    const extSrc = [
+      'extern module NativeLib {',
+      '  function nl_add(a: number, b: number): number;',
+      '}',
+      'extern function ext_log(msg: string): void;',
+      'let sum = NativeLib.nl_add(19, 23);',
+      'ext_log("done");',
+      'println(sum);',
+    ].join('\n');
+    fs.writeFileSync(extFile, extSrc, 'utf8');
+    const extJson = parseNativeDiagnosticsOutput(runPass8Eval(['--check', '--json', extFile]), '', 0);
+    if (!extJson.structured || !extJson.ok || extJson.diagnostics.length !== 0) {
+      throw new Error(`Expected clean Pass 8 extern diagnostics, got: ${JSON.stringify(extJson)}`);
+    }
+    const extIR = runPass8Eval(['--target', 'native', '--emit-ir', extFile]);
+    const extVal = validateOpaqueLLVMIR(extIR, { target: 'native' });
+    if (!extVal.valid) {
+      throw new Error(`Pass 8 extern IR invalid: ${extVal.errors.map(e => `L${e.line}: ${e.message}`).join('; ')}`);
+    }
+    if (!extIR.includes('declare double @nl_add(double, double)') || !extIR.includes('declare void @ext_log(ptr)')) {
+      throw new Error(`Pass 8 extern IR missing expected declarations:\n${extIR.slice(0, 4000)}`);
+    }
+
+    // 3. Semantic + immutable + explicit void diagnostics contract
+    const errFile = path.join(tmp, 'err8.tl');
+    const errSrc = [
+      'let count: number = 1;',
+      'count = 2;',
+      'let bad: number = "oops";',
+      'function f(a: number): number { return "wrong"; }',
+      'function g(): void { return 1; }',
+      'f(1, 2);',
+      'println(missingSym);',
+    ].join('\n');
+    fs.writeFileSync(errFile, errSrc, 'utf8');
+
+    const errParsed = parseNativeDiagnosticsOutput(runPass8Eval(['--check', '--json', errFile]), '', 0);
+    if (!errParsed.structured || errParsed.ok) {
+      throw new Error(`Expected failing Pass 8 JSON diagnostics, got: ${JSON.stringify(errParsed)}`);
+    }
+    const msgs = errParsed.diagnostics.map(d => d.message).join(' | ');
+    for (const expected of [
+      "Cannot reassign immutable binding 'count'",
+      "Cannot assign string to 'bad' of type number",
+      'Return type mismatch: expected number, got string',
+      'Void function should not return a value',
+      "Function 'f' expects 1 argument(s), got 2",
+      "Undefined variable 'missingSym'",
+    ]) {
+      if (!msgs.includes(expected)) {
+        throw new Error(`Pass 8 missing diagnostic ${JSON.stringify(expected)} in ${JSON.stringify(msgs)}`);
+      }
+    }
+
+    // 4. Compile Pass 7 with Pass 8 -> 0 diagnostics & valid IR
+    const p7Json = parseNativeDiagnosticsOutput(
+      runPass8Eval(['--check', '--json', path.resolve('selfhost/pass7_bootstrap.tl')]),
+      '',
+      0
+    );
+    if (!p7Json.structured || !p7Json.ok || p7Json.diagnostics.length !== 0) {
+      throw new Error(`Expected Pass 8 to check pass7_bootstrap.tl with 0 diagnostics, got: ${JSON.stringify(p7Json)}`);
+    }
+
+    // 5. Self-compile Pass 8 -> 0 diagnostics & valid opaque-ptr IR across all 3 targets
+    const selfLL = path.join(tmp, 'pass8_self.ll');
+    const selfBootOut = runPass8Eval(['--bootstrap', path.resolve('selfhost/pass8_bootstrap.tl'), '-o', selfLL]);
+    if (!selfBootOut.includes('pass8:bootstrap=true')) {
+      throw new Error(`Pass 8 eval self-bootstrap failed: ${selfBootOut}`);
+    }
+    const selfIR = fs.readFileSync(selfLL, 'utf8');
+    const selfVal = validateOpaqueLLVMIR(selfIR, { target: 'native' });
+    if (!selfVal.valid) {
+      throw new Error(`Pass 8 self-compiled IR invalid: ${selfVal.errors.map(e => `L${e.line}: ${e.message}`).join('; ')}`);
+    }
+    if (!selfIR.includes('declare ptr @Array_join(ptr, ptr)') || !selfIR.includes('declare ptr @IO_readLine()') || !selfIR.includes('declare ptr @Option_Some(ptr)')) {
+      throw new Error('Pass 8 self-compiled IR is missing new runtime declarations');
+    }
+
+    // 6. True native self-bootstrap fixed-point check when clang is installed
+    if (clangPath) {
+      const cliEntry = path.resolve('src/cli/index.ts');
+      const stage1Bin = path.join(tmp, 'pass8_stage1');
+      const stage2LL = path.join(tmp, 'stage2.ll');
+      const stage2Bin = path.join(tmp, 'pass8_stage2');
+      const stage3LL = path.join(tmp, 'stage3.ll');
+      const rtC = path.resolve('runtime/tl_llvm_runtime.c');
+      const envWithClang = {
+        ...process.env,
+        PATH: `${path.dirname(clangPath)}${path.delimiter}${process.env.PATH || ''}`,
+      };
+
+      execFileSync(
+        'npx',
+        ['tsx', cliEntry, 'build', path.resolve('selfhost/pass8_bootstrap.tl'), '--target', 'native', '--cc', clangPath, '--no-cache', '-o', stage1Bin],
+        { env: envWithClang, stdio: 'pipe' }
+      );
+      const boot1 = execFileSync(stage1Bin, ['--bootstrap', path.resolve('selfhost/pass8_bootstrap.tl'), '-o', stage2LL], {
+        encoding: 'utf8',
+      });
+      if (!boot1.includes('pass8:bootstrap=true')) {
+        throw new Error(`Pass 8 Stage 1 bootstrap failed: ${boot1}`);
+      }
+      const ir2 = fs.readFileSync(stage2LL, 'utf8');
+      const val2 = validateOpaqueLLVMIR(ir2, { target: 'native' });
+      if (!val2.valid) {
+        throw new Error(`Pass 8 Stage 2 IR invalid: ${val2.errors.map(e => `L${e.line}: ${e.message}`).join('; ')}`);
+      }
+
+      execFileSync(clangPath, ['-O1', '-x', 'ir', stage2LL, '-x', 'c', rtC, '-lm', '-o', stage2Bin], {
+        env: envWithClang,
+        stdio: 'pipe',
+      });
+      const boot2 = execFileSync(stage2Bin, ['--bootstrap', path.resolve('selfhost/pass8_bootstrap.tl'), '-o', stage3LL], {
+        encoding: 'utf8',
+      });
+      if (!boot2.includes('pass8:bootstrap=true')) {
+        throw new Error(`Pass 8 Stage 2 bootstrap failed: ${boot2}`);
+      }
+      const ir3 = fs.readFileSync(stage3LL, 'utf8');
+      if (ir2 !== ir3) {
+        throw new Error(`Pass 8 fixed-point mismatch: stage2=${ir2.length} bytes vs stage3=${ir3.length} bytes`);
+      }
+
+      console.log(`PASS pass8_bootstrap.tl (self-hosted fixed point stage2 === stage3, ${ir2.length} bytes)`);
+    } else {
+      console.log(`PASS pass8_bootstrap.tl (eval + imports/extern/inference/stdlib + JSON diagnostics + 3-target IR + pass7/self bootstrap ${selfIR.length} bytes; native clang fixed-point skipped without clang)`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

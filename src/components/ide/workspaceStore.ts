@@ -9,6 +9,7 @@ import {
 } from '../../lang/incremental_cache';
 import { EXAMPLES } from '../../lang/examples';
 import { stringifyLockfile } from '../../lang/manifest';
+import { buildExpressApiFiles } from './expressWorkspace';
 
 export interface IdeProjectRecord {
   id: string;
@@ -346,6 +347,16 @@ export function createStarterWorkspaces(): IdeProjectRecord[] {
       activeFile: 'src/main.tl',
       updatedAt: now,
     },
+    {
+      id: 'ws_express_api',
+      name: 'express-rest-api',
+      description: 'Full Express-alike framework (@express/*) with Router, :params, middleware/error chain, JSON parser & PulseBoard REST API',
+      templateKey: 'express',
+      files: buildExpressApiFiles(),
+      openTabs: ['src/main.tl', 'packages/express/router.tl', 'packages/express/middleware.tl', 'src/routes/tasks.tl', 'typelang.jsonc'],
+      activeFile: 'src/main.tl',
+      updatedAt: now,
+    },
   ];
 }
 
@@ -397,7 +408,7 @@ export function loadSavedWorkspaces(): IdeProjectRecord[] {
           // Ignore malformed seeded marker list
         }
         const newlySeeded: string[] = [];
-        for (const starterId of ['ws_pastecn_stats', 'ws_http_net_server']) {
+        for (const starterId of ['ws_pastecn_stats', 'ws_http_net_server', 'ws_express_api']) {
           if (!seededIds.includes(starterId) && !list.some(w => w.id === starterId)) {
             const starter = createStarterWorkspaces().find(w => w.id === starterId);
             if (starter) {
