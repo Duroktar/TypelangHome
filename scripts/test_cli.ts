@@ -2587,6 +2587,86 @@ println(describeRes(Ok(None)));
         if (!reParsed.typelang) throw new Error('Expected typelang field written to typelang.toml');
       },
     },
+    {
+      name: 'CLI completions generates valid scripts for bash, zsh, fish, powershell, nushell, and elvish',
+      fn: async () => {
+        const pinnedDir = path.join(tmpDir, 'completions_pinned');
+        fs.mkdirSync(pinnedDir, { recursive: true });
+        fs.writeFileSync(path.join(pinnedDir, '.typelang-version'), '0.1.0\n', 'utf-8');
+
+        const captureStdout = async (args: string[]) => {
+          const chunks: string[] = [];
+          const errChunks: string[] = [];
+          const origWrite = process.stdout.write.bind(process.stdout);
+          const origErrWrite = process.stderr.write.bind(process.stderr);
+          const origLog = console.log;
+          const origErr = console.error;
+          let code = 0;
+          process.stdout.write = ((chunk: any) => {
+            chunks.push(String(chunk));
+            return true;
+          }) as typeof process.stdout.write;
+          process.stderr.write = ((chunk: any) => {
+            errChunks.push(String(chunk));
+            return true;
+          }) as typeof process.stderr.write;
+          console.log = (...a: any[]) => chunks.push(a.map(String).join(' ') + '\n');
+          console.error = (...a: any[]) => errChunks.push(a.map(String).join(' ') + '\n');
+          try {
+            code = await runCli(args, { cwd: pinnedDir });
+          } finally {
+            process.stdout.write = origWrite;
+            process.stderr.write = origErrWrite;
+            console.log = origLog;
+            console.error = origErr;
+          }
+          return { code, stdout: chunks.join(''), stderr: errChunks.join('') };
+        };
+
+        // No-args prints supported shells & setup hints
+        const listRes = await captureStdout(['completions']);
+        if (listRes.code !== 0 || !listRes.stdout.includes('zsh') || !listRes.stdout.includes('fish')) {
+          throw new Error(`Expected completions overview, got (${listRes.code}): ${listRes.stdout}`);
+        }
+
+        // Unsupported shell returns exit code 1
+        const badRes = await captureStdout(['completions', 'tcsh']);
+        if (badRes.code !== 1 || !badRes.stderr.includes('Unsupported shell')) {
+          throw new Error(`Expected unsupported shell error, got (${badRes.code}): ${badRes.stderr}`);
+        }
+
+        const shellChecks: Array<[string, string[]]> = [
+          ['bash', ['complete -F _typelang_completions typelang', 'complete -F _typelang_completions tlc', 'upgrade', 'Path', 'Base64']],
+          ['zsh', ['#compdef typelang tlc', 'compdef _typelang typelang tlc', 'upgrade', 'Path', 'Base64']],
+          ['fish', ['for __tl_bin in typelang tlc', '__fish_use_subcommand', 'upgrade', 'Path', 'Base64']],
+          ['powershell', ['Register-ArgumentCompleter', "'typelang', 'tlc'", 'upgrade', 'Path', 'Base64']],
+          ['pwsh', ['Register-ArgumentCompleter', "'typelang', 'tlc'"]],
+          ['nushell', ['export extern "typelang"', 'export extern "tlc"', 'upgrade', 'Path', 'Base64']],
+          ['nu', ['export extern "typelang"', 'export extern "tlc"']],
+          ['elvish', ['edit:completion:arg-completer[typelang]', 'edit:completion:arg-completer[tlc]', 'upgrade', 'Path', 'Base64']],
+        ];
+
+        for (const [shell, markers] of shellChecks) {
+          const res = await captureStdout(['completion', shell]);
+          if (res.code !== 0) {
+            throw new Error(`completions ${shell} exited ${res.code}: ${res.stderr}`);
+          }
+          if (res.stderr.trim().length > 0) {
+            throw new Error(`Expected clean stderr for completions ${shell} even in pinned dir, got: ${res.stderr}`);
+          }
+          for (const marker of markers) {
+            if (!res.stdout.includes(marker)) {
+              throw new Error(`completions ${shell} output missing expected marker: ${marker}`);
+            }
+          }
+          if (shell === 'bash') {
+            const bashFile = path.join(tmpDir, 'typelang.bash');
+            fs.writeFileSync(bashFile, res.stdout, 'utf-8');
+            execFileSync('bash', ['-n', bashFile], { stdio: 'pipe' });
+          }
+        }
+      },
+    },
   ];
 
   const selected = filterLower

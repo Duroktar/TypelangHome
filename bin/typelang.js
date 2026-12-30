@@ -4847,6 +4847,64 @@ type Atomic`,
           { name: "plotLines", signature: "plotLines(label: string, values: number[], min: number, max: number, height: number): void", description: "Draws a live line sparkline plot.", typeLangImpl: "function plotLines(label: string, values: number[], min: number, max: number, height: number): void", jsImpl: "(...a) => $ImGui.plotLines(...a)", example: 'ImGui.plotLines("FPS", fpsHist, 0, 75, 44)' },
           { name: "plotHistogram", signature: "plotHistogram(label: string, values: number[], min: number, max: number, height: number): void", description: "Draws a bar histogram chart.", typeLangImpl: "function plotHistogram(label: string, values: number[], min: number, max: number, height: number): void", jsImpl: "(...a) => $ImGui.plotHistogram(...a)", example: 'ImGui.plotHistogram("Bins", bars, 0, 1, 56)' }
         ]
+      },
+      {
+        id: "Path",
+        name: "Path",
+        category: "Runtime",
+        tagline: "Portable POSIX-style path manipulation utilities",
+        description: "Cross-platform path helpers with backslash normalization and zero OS dependencies. Works identically across browser, Node, and evaluator runtimes.",
+        typeDefinition: `module Path`,
+        typeLangSource: `module Path {
+  export let sep: string = "/"
+  export function join(a: string, b: string): string
+  export function joinAll(parts: string[]): string
+  export function normalize(p: string): string
+  export function dirname(p: string): string
+  export function basename(p: string): string
+  export function extname(p: string): string
+  export function stem(p: string): string
+  export function withExt(p: string, ext: string): string
+  export function isAbsolute(p: string): boolean
+  export function split(p: string): string[]
+}`,
+        jsSource: `const $Path = { sep: "/", join, joinAll, normalize, dirname, basename, extname, stem, withExt, isAbsolute, split };`,
+        functions: [
+          { name: "sep", signature: "sep: string", description: 'Canonical portable path separator ("/").', typeLangImpl: 'let sep: string = "/"', jsImpl: '"/"', example: "Path.sep" },
+          { name: "join", signature: "join(a: string, b: string): string", description: "Joins two path segments and normalizes redundant slashes and dot segments.", typeLangImpl: "function join(a: string, b: string): string", jsImpl: "(a, b) => $Path.join(a, b)", example: 'Path.join("src", "./main.tl") // "src/main.tl"' },
+          { name: "joinAll", signature: "joinAll(parts: string[]): string", description: "Joins an array of path segments and normalizes the result.", typeLangImpl: "function joinAll(parts: string[]): string", jsImpl: "(parts) => $Path.joinAll(parts)", example: 'Path.joinAll(["src", "lang", "..", "cli"]) // "src/cli"' },
+          { name: "normalize", signature: "normalize(p: string): string", description: 'Converts backslashes to "/", collapses duplicate slashes, and resolves "." and "..".', typeLangImpl: "function normalize(p: string): string", jsImpl: "(p) => $Path.normalize(p)", example: 'Path.normalize("a/b/../c//d") // "a/c/d"' },
+          { name: "dirname", signature: "dirname(p: string): string", description: "Returns the parent directory of a path.", typeLangImpl: "function dirname(p: string): string", jsImpl: "(p) => $Path.dirname(p)", example: 'Path.dirname("/app/src/main.tl") // "/app/src"' },
+          { name: "basename", signature: "basename(p: string): string", description: "Returns the last segment of a path.", typeLangImpl: "function basename(p: string): string", jsImpl: "(p) => $Path.basename(p)", example: 'Path.basename("/app/src/main.tl") // "main.tl"' },
+          { name: "extname", signature: "extname(p: string): string", description: 'Returns the file extension including the leading dot, or "" if none.', typeLangImpl: "function extname(p: string): string", jsImpl: "(p) => $Path.extname(p)", example: 'Path.extname("archive.tar.gz") // ".gz"' },
+          { name: "stem", signature: "stem(p: string): string", description: "Returns the basename without its file extension.", typeLangImpl: "function stem(p: string): string", jsImpl: "(p) => $Path.stem(p)", example: 'Path.stem("/app/src/main.tl") // "main"' },
+          { name: "withExt", signature: "withExt(p: string, ext: string): string", description: "Replaces (or strips if empty) the file extension of a path.", typeLangImpl: "function withExt(p: string, ext: string): string", jsImpl: "(p, ext) => $Path.withExt(p, ext)", example: 'Path.withExt("src/main.tl", ".js") // "src/main.js"' },
+          { name: "isAbsolute", signature: "isAbsolute(p: string): boolean", description: 'Returns true if the path starts with "/" or a Windows drive letter.', typeLangImpl: "function isAbsolute(p: string): boolean", jsImpl: "(p) => $Path.isAbsolute(p)", example: 'Path.isAbsolute("/usr/local/bin") // true' },
+          { name: "split", signature: "split(p: string): string[]", description: "Normalizes and splits a path into non-empty segments.", typeLangImpl: "function split(p: string): string[]", jsImpl: "(p) => $Path.split(p)", example: 'Path.split("src/lang/lexer.ts") // ["src", "lang", "lexer.ts"]' }
+        ]
+      },
+      {
+        id: "Base64",
+        name: "Base64",
+        category: "Runtime",
+        tagline: "RFC 4648 UTF-8-safe Base64 and Base64URL encoding",
+        description: "Zero-dependency standard and URL-safe Base64 encoder, decoder, and validator with full UTF-8 support across browser, Node, and evaluator runtimes.",
+        typeDefinition: `module Base64`,
+        typeLangSource: `module Base64 {
+  export function encode(input: string): string
+  export function decode(encoded: string): string
+  export function encodeUrl(input: string): string
+  export function decodeUrl(encoded: string): string
+  export function isValid(input: string): boolean
+}`,
+        jsSource: `const $Base64 = { encode, decode, encodeUrl, decodeUrl, isValid };`,
+        functions: [
+          { name: "encode", signature: "encode(input: string): string", description: 'Encodes a UTF-8 string into standard Base64 with "=" padding.', typeLangImpl: "function encode(input: string): string", jsImpl: "(s) => $Base64.encode(s)", example: 'Base64.encode("hello") // "aGVsbG8="' },
+          { name: "decode", signature: "decode(encoded: string): string", description: "Decodes a standard Base64 string back into UTF-8 text; throws on invalid input.", typeLangImpl: "function decode(encoded: string): string", jsImpl: "(s) => $Base64.decode(s)", example: 'Base64.decode("aGVsbG8=") // "hello"' },
+          { name: "encodeUrl", signature: "encodeUrl(input: string): string", description: "Encodes a UTF-8 string into unpadded URL-safe Base64URL.", typeLangImpl: "function encodeUrl(input: string): string", jsImpl: "(s) => $Base64.encodeUrl(s)", example: 'Base64.encodeUrl("a+b/c?") // "YStiL2M_"' },
+          { name: "decodeUrl", signature: "decodeUrl(encoded: string): string", description: "Decodes padded or unpadded Base64URL back into UTF-8 text; throws on invalid input.", typeLangImpl: "function decodeUrl(encoded: string): string", jsImpl: "(s) => $Base64.decodeUrl(s)", example: 'Base64.decodeUrl("YStiL2M_") // "a+b/c?"' },
+          { name: "isValid", signature: "isValid(input: string): boolean", description: "Returns true if input is valid standard Base64 or Base64URL.", typeLangImpl: "function isValid(input: string): boolean", jsImpl: "(s) => $Base64.isValid(s)", example: 'Base64.isValid("aGVsbG8=") // true' }
+        ]
       }
     ];
     ROOT_BUILTIN_DOC_COMMENTS = {
@@ -5568,6 +5626,316 @@ var init_graphics_stdlib = __esm({
   }
 });
 
+// src/lang/extra_stdlib.ts
+function normalizeSlashes(p) {
+  return String(p ?? "").replace(/\\/g, "/");
+}
+function pathNormalize(input) {
+  const raw = normalizeSlashes(input);
+  if (raw.length === 0) return ".";
+  const isAbs = raw.startsWith("/");
+  const trailingSlash = raw.length > 1 && raw.endsWith("/");
+  const parts = raw.split("/");
+  const resolved = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (resolved.length > 0 && resolved[resolved.length - 1] !== "..") {
+        resolved.pop();
+      } else if (!isAbs) {
+        resolved.push("..");
+      }
+    } else {
+      resolved.push(part);
+    }
+  }
+  if (resolved.length === 0) {
+    return isAbs ? "/" : ".";
+  }
+  const joined = (isAbs ? "/" : "") + resolved.join("/");
+  return trailingSlash && !joined.endsWith("/") ? `${joined}/` : joined;
+}
+function pathJoin(a, b) {
+  return pathJoinAll([a, b]);
+}
+function pathJoinAll(parts) {
+  const nonEmpty = [];
+  for (const part of parts || []) {
+    const s = String(part ?? "");
+    if (s.length > 0) nonEmpty.push(s);
+  }
+  if (nonEmpty.length === 0) return ".";
+  return pathNormalize(nonEmpty.join("/"));
+}
+function pathIsAbsolute(input) {
+  const raw = String(input ?? "");
+  return raw.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(raw);
+}
+function pathBasename(input) {
+  let raw = normalizeSlashes(input);
+  if (raw.length === 0) return "";
+  while (raw.length > 1 && raw.endsWith("/")) {
+    raw = raw.slice(0, -1);
+  }
+  if (raw === "/") return "/";
+  const idx = raw.lastIndexOf("/");
+  return idx >= 0 ? raw.slice(idx + 1) : raw;
+}
+function pathDirname(input) {
+  let raw = normalizeSlashes(input);
+  if (raw.length === 0) return ".";
+  while (raw.length > 1 && raw.endsWith("/")) {
+    raw = raw.slice(0, -1);
+  }
+  if (raw === "/") return "/";
+  const idx = raw.lastIndexOf("/");
+  if (idx < 0) return ".";
+  if (idx === 0) return "/";
+  return raw.slice(0, idx);
+}
+function pathExtname(input) {
+  const base = pathBasename(input);
+  if (!base || base === "/" || base === "." || base === "..") return "";
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return "";
+  return base.slice(dot);
+}
+function pathStem(input) {
+  const base = pathBasename(input);
+  if (!base || base === "/") return base;
+  const ext = pathExtname(base);
+  return ext.length > 0 ? base.slice(0, -ext.length) : base;
+}
+function pathWithExt(input, ext) {
+  const raw = normalizeSlashes(input);
+  if (raw.length === 0) return "";
+  const dir = pathDirname(raw);
+  const stem = pathStem(raw);
+  const rawExt = String(ext ?? "");
+  const nextExt = rawExt.length === 0 ? "" : rawExt.startsWith(".") ? rawExt : `.${rawExt}`;
+  const nextBase = `${stem}${nextExt}`;
+  if (dir === ".") return nextBase;
+  if (dir === "/") return `/${nextBase}`;
+  return `${dir}/${nextBase}`;
+}
+function pathSplit(input) {
+  const norm = pathNormalize(input);
+  if (norm === "." || norm === "/") return [];
+  return norm.split("/").filter((seg) => seg.length > 0);
+}
+function encodeUtf8Bytes(str) {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(str);
+  }
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let code = str.charCodeAt(i);
+    if (code >= 55296 && code <= 56319 && i + 1 < str.length) {
+      const next = str.charCodeAt(i + 1);
+      if (next >= 56320 && next <= 57343) {
+        code = 65536 + (code - 55296 << 10) + (next - 56320);
+        i++;
+      }
+    }
+    if (code < 128) {
+      out.push(code);
+    } else if (code < 2048) {
+      out.push(192 | code >> 6, 128 | code & 63);
+    } else if (code < 65536) {
+      out.push(224 | code >> 12, 128 | code >> 6 & 63, 128 | code & 63);
+    } else {
+      out.push(
+        240 | code >> 18,
+        128 | code >> 12 & 63,
+        128 | code >> 6 & 63,
+        128 | code & 63
+      );
+    }
+  }
+  return new Uint8Array(out);
+}
+function decodeUtf8Bytes(bytes) {
+  if (typeof TextDecoder !== "undefined") {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+  let out = "";
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 128) {
+      out += String.fromCharCode(b0);
+    } else if ((b0 & 224) === 192 && i < bytes.length) {
+      out += String.fromCharCode((b0 & 31) << 6 | bytes[i++] & 63);
+    } else if ((b0 & 240) === 224 && i + 1 < bytes.length) {
+      const cp = (b0 & 15) << 12 | (bytes[i++] & 63) << 6 | bytes[i++] & 63;
+      out += String.fromCharCode(cp);
+    } else if ((b0 & 248) === 240 && i + 2 < bytes.length) {
+      const cp = (b0 & 7) << 18 | (bytes[i++] & 63) << 12 | (bytes[i++] & 63) << 6 | bytes[i++] & 63;
+      const adj = cp - 65536;
+      out += String.fromCharCode(55296 + (adj >> 10), 56320 + (adj & 1023));
+    } else {
+      out += "\uFFFD";
+    }
+  }
+  return out;
+}
+function base64Encode(input) {
+  const bytes = encodeUtf8Bytes(String(input ?? ""));
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    const triple = b0 << 16 | b1 << 8 | b2;
+    out += B64_ALPHABET[triple >> 18 & 63];
+    out += B64_ALPHABET[triple >> 12 & 63];
+    out += has1 ? B64_ALPHABET[triple >> 6 & 63] : "=";
+    out += has2 ? B64_ALPHABET[triple & 63] : "=";
+  }
+  return out;
+}
+function normalizeBase64Input(input, allowUrlSafe) {
+  let clean = String(input ?? "").replace(/\s+/g, "");
+  if (clean.length === 0) return "";
+  if (allowUrlSafe) {
+    clean = clean.replace(/-/g, "+").replace(/_/g, "/");
+    const rem = clean.length % 4;
+    if (rem === 1) return null;
+    if (rem === 2) clean += "==";
+    else if (rem === 3) clean += "=";
+  } else if (clean.length % 4 !== 0) {
+    return null;
+  }
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) return null;
+  const eqIdx = clean.indexOf("=");
+  if (eqIdx !== -1 && eqIdx < clean.length - 2) return null;
+  return clean;
+}
+function base64IsValid(input) {
+  const raw = String(input ?? "").replace(/\s+/g, "");
+  if (raw.length === 0) return true;
+  if (raw.includes("+") || raw.includes("/")) {
+    if (raw.includes("-") || raw.includes("_")) return false;
+    return normalizeBase64Input(raw, false) !== null;
+  }
+  return normalizeBase64Input(raw, true) !== null;
+}
+function base64Decode(encoded) {
+  const clean = normalizeBase64Input(encoded, false);
+  if (clean === null) {
+    throw new Error("Base64.decode: invalid Base64 input");
+  }
+  return decodeNormalizedBase64(clean);
+}
+function base64EncodeUrl(input) {
+  return base64Encode(input).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function base64DecodeUrl(encoded) {
+  const clean = normalizeBase64Input(encoded, true);
+  if (clean === null) {
+    throw new Error("Base64.decodeUrl: invalid Base64URL input");
+  }
+  return decodeNormalizedBase64(clean);
+}
+function decodeNormalizedBase64(clean) {
+  if (clean.length === 0) return "";
+  const padLen = clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0;
+  const byteLen = clean.length / 4 * 3 - padLen;
+  const out = new Uint8Array(byteLen);
+  let outIdx = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = B64_LOOKUP[clean.charCodeAt(i)];
+    const c1 = B64_LOOKUP[clean.charCodeAt(i + 1)];
+    const c2 = clean[i + 2] === "=" ? 0 : B64_LOOKUP[clean.charCodeAt(i + 2)];
+    const c3 = clean[i + 3] === "=" ? 0 : B64_LOOKUP[clean.charCodeAt(i + 3)];
+    const triple = c0 << 18 | c1 << 12 | c2 << 6 | c3;
+    if (outIdx < byteLen) out[outIdx++] = triple >> 16 & 255;
+    if (outIdx < byteLen) out[outIdx++] = triple >> 8 & 255;
+    if (outIdx < byteLen) out[outIdx++] = triple & 255;
+  }
+  return decodeUtf8Bytes(out);
+}
+function registerPathAndBase64Types(registerStdModule) {
+  const pathEnv = mkEmptyTypeEnv2();
+  pathEnv.vars.set("sep", PRIM_STRING);
+  pathEnv.vars.set("join", fnType2([["a", PRIM_STRING], ["b", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("joinAll", fnType2([["parts", STR_ARRAY2]], PRIM_STRING));
+  pathEnv.vars.set("normalize", fnType2([["p", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("dirname", fnType2([["p", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("basename", fnType2([["p", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("extname", fnType2([["p", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("stem", fnType2([["p", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("withExt", fnType2([["p", PRIM_STRING], ["ext", PRIM_STRING]], PRIM_STRING));
+  pathEnv.vars.set("isAbsolute", fnType2([["p", PRIM_STRING]], PRIM_BOOLEAN));
+  pathEnv.vars.set("split", fnType2([["p", PRIM_STRING]], STR_ARRAY2));
+  for (const name of pathEnv.vars.keys()) pathEnv.exports.add(name);
+  registerStdModule("Path", pathEnv);
+  const b64Env = mkEmptyTypeEnv2();
+  b64Env.vars.set("encode", fnType2([["input", PRIM_STRING]], PRIM_STRING));
+  b64Env.vars.set("decode", fnType2([["encoded", PRIM_STRING]], PRIM_STRING));
+  b64Env.vars.set("encodeUrl", fnType2([["input", PRIM_STRING]], PRIM_STRING));
+  b64Env.vars.set("decodeUrl", fnType2([["encoded", PRIM_STRING]], PRIM_STRING));
+  b64Env.vars.set("isValid", fnType2([["input", PRIM_STRING]], PRIM_BOOLEAN));
+  for (const name of b64Env.vars.keys()) b64Env.exports.add(name);
+  registerStdModule("Base64", b64Env);
+}
+function registerPathAndBase64Runtime(registerStdModule) {
+  const pathEnv = mkEmptyRuntimeEnv2();
+  pathEnv.vars.set("sep", "/");
+  pathEnv.vars.set("join", (a, b) => pathJoin(a, b));
+  pathEnv.vars.set("joinAll", (parts) => pathJoinAll(parts));
+  pathEnv.vars.set("normalize", (p) => pathNormalize(p));
+  pathEnv.vars.set("dirname", (p) => pathDirname(p));
+  pathEnv.vars.set("basename", (p) => pathBasename(p));
+  pathEnv.vars.set("extname", (p) => pathExtname(p));
+  pathEnv.vars.set("stem", (p) => pathStem(p));
+  pathEnv.vars.set("withExt", (p, ext) => pathWithExt(p, ext));
+  pathEnv.vars.set("isAbsolute", (p) => pathIsAbsolute(p));
+  pathEnv.vars.set("split", (p) => pathSplit(p));
+  for (const name of pathEnv.vars.keys()) pathEnv.exports.add(name);
+  registerStdModule("Path", pathEnv);
+  const b64Env = mkEmptyRuntimeEnv2();
+  b64Env.vars.set("encode", (input) => base64Encode(input));
+  b64Env.vars.set("decode", (encoded) => base64Decode(encoded));
+  b64Env.vars.set("encodeUrl", (input) => base64EncodeUrl(input));
+  b64Env.vars.set("decodeUrl", (encoded) => base64DecodeUrl(encoded));
+  b64Env.vars.set("isValid", (input) => base64IsValid(input));
+  for (const name of b64Env.vars.keys()) b64Env.exports.add(name);
+  registerStdModule("Base64", b64Env);
+}
+var fnType2, STR_ARRAY2, mkEmptyTypeEnv2, mkEmptyRuntimeEnv2, B64_ALPHABET, B64_LOOKUP;
+var init_extra_stdlib = __esm({
+  "src/lang/extra_stdlib.ts"() {
+    init_types();
+    fnType2 = (params, returnType) => ({
+      kind: "fun",
+      params: params.map(([name, type]) => ({ name, type })),
+      returnType
+    });
+    STR_ARRAY2 = { kind: "tup", elements: [PRIM_STRING] };
+    mkEmptyTypeEnv2 = () => ({
+      vars: /* @__PURE__ */ new Map(),
+      mutVars: /* @__PURE__ */ new Set(),
+      gadts: /* @__PURE__ */ new Map(),
+      typeAliases: /* @__PURE__ */ new Map(),
+      modules: /* @__PURE__ */ new Map(),
+      exports: /* @__PURE__ */ new Set()
+    });
+    mkEmptyRuntimeEnv2 = () => ({
+      vars: /* @__PURE__ */ new Map(),
+      modules: /* @__PURE__ */ new Map(),
+      exports: /* @__PURE__ */ new Set()
+    });
+    B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    B64_LOOKUP = new Int16Array(128).fill(-1);
+    for (let i = 0; i < B64_ALPHABET.length; i++) {
+      B64_LOOKUP[B64_ALPHABET.charCodeAt(i)] = i;
+    }
+  }
+});
+
 // src/lang/stdlibRegistry.ts
 function isPreludeStdlibModule(name) {
   return PRELUDE_STDLIB_MODULE_SET.has(name);
@@ -5625,7 +5993,9 @@ var init_stdlibRegistry = __esm({
       "Async",
       "Channel",
       "Thread",
-      "Sync"
+      "Sync",
+      "Path",
+      "Base64"
     ];
     ALL_STDLIB_MODULES = [
       ...PRELUDE_STDLIB_MODULES,
@@ -9596,6 +9966,7 @@ function buildInitialEnvTemplate() {
   for (const name of Array.from(nodeEnv.vars.keys())) nodeEnv.exports.add(name);
   registerStdModule("Node", nodeEnv);
   registerRaylibAndImGuiTypes(registerStdModule);
+  registerPathAndBase64Types(registerStdModule);
   for (const [name] of env.vars) {
     const doc = getRootBuiltinDoc(name);
     if (doc) env.docs?.set(name, doc);
@@ -9627,6 +9998,7 @@ var init_checker = __esm({
     init_docComments();
     init_stdlibDocs();
     init_graphics_stdlib();
+    init_extra_stdlib();
     init_stdlibRegistry();
     init_ast();
     init_types();
@@ -9743,21 +10115,21 @@ var init_checker = __esm({
                 const args = stmt.decl.typeParams.map((tp) => ctorTypeMap.get(getTypeParamName(tp)) || createTypeVarForParam(tp));
                 returnType = { kind: "cons", name: stmt.decl.name, args };
               }
-              let fnType2;
+              let fnType3;
               if (ctor.params.length === 0) {
-                fnType2 = returnType;
+                fnType3 = returnType;
               } else {
-                fnType2 = { kind: "fun", params, returnType };
+                fnType3 = { kind: "fun", params, returnType };
               }
               if (allQuantifiers.length > 0) {
-                fnType2 = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType2 };
+                fnType3 = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType3 };
               }
-              env.vars.set(ctor.name, fnType2);
+              env.vars.set(ctor.name, fnType3);
               if (ctor.loc) env.defLocs?.set(ctor.name, ctor.loc);
               if (stmt.isExported) env.exports.add(ctor.name);
               this.registerSymbol({
                 name: ctor.name,
-                type: fnType2,
+                type: fnType3,
                 kind: "constructor",
                 loc: ctor.loc,
                 containerName: stmt.decl.name,
@@ -10231,16 +10603,16 @@ var init_checker = __esm({
                 const args = stmt.decl.typeParams.map((tp) => ctorTypeMap.get(getTypeParamName(tp)) || createTypeVarForParam(tp));
                 returnType = { kind: "cons", name: stmt.decl.name, args };
               }
-              let fnType2;
+              let fnType3;
               if (ctor.params.length === 0) {
-                fnType2 = returnType;
+                fnType3 = returnType;
               } else {
-                fnType2 = { kind: "fun", params, returnType };
+                fnType3 = { kind: "fun", params, returnType };
               }
               if (allQuantifiers.length > 0) {
-                fnType2 = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType2 };
+                fnType3 = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType3 };
               }
-              env.vars.set(ctor.name, fnType2);
+              env.vars.set(ctor.name, fnType3);
               if (stmt.isExported) env.exports.add(ctor.name);
             }
             break;
@@ -10327,15 +10699,15 @@ var init_checker = __esm({
               });
             }
             const returnType = this.astToType(stmt.returnType, env, typeVarMap);
-            let fnType2 = { kind: "fun", params, returnType };
+            let fnType3 = { kind: "fun", params, returnType };
             if (quantifiers.length > 0) {
-              fnType2 = { kind: "poly", quantifiers, quantifierKinds, type: fnType2 };
+              fnType3 = { kind: "poly", quantifiers, quantifierKinds, type: fnType3 };
             }
-            env.vars.set(stmt.name, fnType2);
+            env.vars.set(stmt.name, fnType3);
             if (stmt.isExported) env.exports.add(stmt.name);
             this.registerSymbol({
               name: stmt.name,
-              type: fnType2,
+              type: fnType3,
               kind: "function",
               isExported: stmt.isExported,
               loc: stmt.loc,
@@ -10461,17 +10833,17 @@ var init_checker = __esm({
                 });
               }
               const returnType = this.astToType(fn.returnType, modEnv, typeVarMap);
-              let fnType2 = { kind: "fun", params, returnType };
+              let fnType3 = { kind: "fun", params, returnType };
               if (quantifiers.length > 0) {
-                fnType2 = { kind: "poly", quantifiers, quantifierKinds, type: fnType2 };
+                fnType3 = { kind: "poly", quantifiers, quantifierKinds, type: fnType3 };
               }
-              modEnv.vars.set(fn.name, fnType2);
+              modEnv.vars.set(fn.name, fnType3);
               modEnv.exports.add(fn.name);
               if (fn.loc) modEnv.defLocs?.set(fn.name, fn.loc);
               if (fn.docComment) modEnv.docs?.set(fn.name, fn.docComment);
               this.registerSymbol({
                 name: fn.name,
-                type: fnType2,
+                type: fnType3,
                 kind: "function",
                 containerName: stmt.name,
                 loc: fn.loc,
@@ -18447,6 +18819,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   for (const name of nodeEnv.vars.keys()) nodeEnv.exports.add(name);
   registerStdModule("Node", nodeEnv);
   registerRaylibAndImGuiRuntime(registerStdModule, stdout);
+  registerPathAndBase64Runtime(registerStdModule);
   return env;
 }
 function formatValue(val, visited = /* @__PURE__ */ new Set()) {
@@ -18484,6 +18857,7 @@ var init_evaluator = __esm({
     init_net_bridge();
     init_stdlibRegistry();
     init_graphics_stdlib();
+    init_extra_stdlib();
     init_runtime_adapter();
     BreakSignal = class {
     };
@@ -19912,7 +20286,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.7.0";
+    TYPELANG_VERSION = "0.8.0";
   }
 });
 
@@ -30044,7 +30418,7 @@ var init_check = __esm({
 });
 
 // src/cli/index.ts
-import chalk23 from "chalk";
+import chalk24 from "chalk";
 import { isMainThread as isMainThread2, parentPort as parentPort3, workerData as workerData2 } from "node:worker_threads";
 
 // src/cli/registry.ts
@@ -34622,6 +34996,145 @@ function getImGuiJSRuntimeLines() {
   ];
 }
 
+// src/lang/extra_runtime_js.ts
+function getPathJSRuntimeLines() {
+  return [
+    "const $Path = (() => {",
+    '  const _sl = (p) => String(p ?? "").replace(/\\\\/g, "/");',
+    "  const normalize = (input) => {",
+    "    const raw = _sl(input);",
+    '    if (raw.length === 0) return ".";',
+    '    const isAbs = raw.startsWith("/");',
+    '    const trailing = raw.length > 1 && raw.endsWith("/");',
+    "    const out = [];",
+    '    for (const part of raw.split("/")) {',
+    '      if (!part || part === ".") continue;',
+    '      if (part === "..") { if (out.length > 0 && out[out.length - 1] !== "..") out.pop(); else if (!isAbs) out.push(".."); }',
+    "      else out.push(part);",
+    "    }",
+    '    if (out.length === 0) return isAbs ? "/" : ".";',
+    '    const joined = (isAbs ? "/" : "") + out.join("/");',
+    '    return trailing && !joined.endsWith("/") ? joined + "/" : joined;',
+    "  };",
+    "  const joinAll = (parts) => {",
+    "    const nonEmpty = [];",
+    '    for (const p of (parts || [])) { const s = String(p ?? ""); if (s.length > 0) nonEmpty.push(s); }',
+    '    return nonEmpty.length === 0 ? "." : normalize(nonEmpty.join("/"));',
+    "  };",
+    "  const join = (a, b) => joinAll([a, b]);",
+    '  const isAbsolute = (p) => { const r = String(p ?? ""); return r.startsWith("/") || /^[a-zA-Z]:[\\\\/]/.test(r); };',
+    "  const basename = (p) => {",
+    "    let r = _sl(p);",
+    '    if (r.length === 0) return "";',
+    '    while (r.length > 1 && r.endsWith("/")) r = r.slice(0, -1);',
+    '    if (r === "/") return "/";',
+    '    const i = r.lastIndexOf("/");',
+    "    return i >= 0 ? r.slice(i + 1) : r;",
+    "  };",
+    "  const dirname = (p) => {",
+    "    let r = _sl(p);",
+    '    if (r.length === 0) return ".";',
+    '    while (r.length > 1 && r.endsWith("/")) r = r.slice(0, -1);',
+    '    if (r === "/") return "/";',
+    '    const i = r.lastIndexOf("/");',
+    '    if (i < 0) return ".";',
+    '    return i === 0 ? "/" : r.slice(0, i);',
+    "  };",
+    "  const extname = (p) => {",
+    "    const b = basename(p);",
+    '    if (!b || b === "/" || b === "." || b === "..") return "";',
+    '    const d = b.lastIndexOf(".");',
+    '    return d <= 0 ? "" : b.slice(d);',
+    "  };",
+    "  const stem = (p) => {",
+    "    const b = basename(p);",
+    '    if (!b || b === "/") return b;',
+    "    const e = extname(b);",
+    "    return e.length > 0 ? b.slice(0, -e.length) : b;",
+    "  };",
+    "  const withExt = (p, ext) => {",
+    "    const r = _sl(p);",
+    '    if (r.length === 0) return "";',
+    '    const d = dirname(r), s = stem(r), re = String(ext ?? "");',
+    '    const ne = re.length === 0 ? "" : (re.startsWith(".") ? re : "." + re);',
+    "    const nb = s + ne;",
+    '    return d === "." ? nb : (d === "/" ? "/" + nb : d + "/" + nb);',
+    "  };",
+    '  const split = (p) => { const n = normalize(p); return (n === "." || n === "/") ? [] : n.split("/").filter(Boolean); };',
+    '  return { sep: "/", join, joinAll, normalize, dirname, basename, extname, stem, withExt, isAbsolute, split };',
+    "})();",
+    "const Path$sep = $Path.sep, Path$join = $Path.join, Path$joinAll = $Path.joinAll, Path$normalize = $Path.normalize;",
+    "const Path$dirname = $Path.dirname, Path$basename = $Path.basename, Path$extname = $Path.extname, Path$stem = $Path.stem;",
+    "const Path$withExt = $Path.withExt, Path$isAbsolute = $Path.isAbsolute, Path$split = $Path.split;",
+    ""
+  ];
+}
+function getBase64JSRuntimeLines() {
+  return [
+    "const $Base64 = (() => {",
+    '  const _A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";',
+    "  const _L = new Int16Array(128).fill(-1);",
+    "  for (let i = 0; i < _A.length; i++) _L[_A.charCodeAt(i)] = i;",
+    '  const _enc = (s) => new TextEncoder().encode(String(s ?? ""));',
+    '  const _dec = (b) => new TextDecoder("utf-8").decode(b);',
+    "  const encode = (input) => {",
+    "    const bytes = _enc(input);",
+    '    let out = "";',
+    "    for (let i = 0; i < bytes.length; i += 3) {",
+    "      const h1 = i + 1 < bytes.length, h2 = i + 2 < bytes.length;",
+    "      const t = (bytes[i] << 16) | ((h1 ? bytes[i + 1] : 0) << 8) | (h2 ? bytes[i + 2] : 0);",
+    '      out += _A[(t >> 18) & 63] + _A[(t >> 12) & 63] + (h1 ? _A[(t >> 6) & 63] : "=") + (h2 ? _A[t & 63] : "=");',
+    "    }",
+    "    return out;",
+    "  };",
+    "  const _norm = (input, urlSafe) => {",
+    '    let c = String(input ?? "").replace(/\\s+/g, "");',
+    '    if (c.length === 0) return "";',
+    "    if (urlSafe) {",
+    '      c = c.replace(/-/g, "+").replace(/_/g, "/");',
+    "      const r = c.length % 4;",
+    "      if (r === 1) return null;",
+    '      if (r === 2) c += "=="; else if (r === 3) c += "=";',
+    "    } else if (c.length % 4 !== 0) return null;",
+    "    if (!/^[A-Za-z0-9+\\/]*={0,2}$/.test(c)) return null;",
+    '    const eq = c.indexOf("=");',
+    "    if (eq !== -1 && eq < c.length - 2) return null;",
+    "    return c;",
+    "  };",
+    "  const _decodeNorm = (c) => {",
+    '    if (c.length === 0) return "";',
+    '    const pad = c.endsWith("==") ? 2 : (c.endsWith("=") ? 1 : 0);',
+    "    const len = (c.length / 4) * 3 - pad;",
+    "    const out = new Uint8Array(len);",
+    "    let o = 0;",
+    "    for (let i = 0; i < c.length; i += 4) {",
+    "      const c0 = _L[c.charCodeAt(i)], c1 = _L[c.charCodeAt(i + 1)];",
+    '      const c2 = c[i + 2] === "=" ? 0 : _L[c.charCodeAt(i + 2)];',
+    '      const c3 = c[i + 3] === "=" ? 0 : _L[c.charCodeAt(i + 3)];',
+    "      const t = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;",
+    "      if (o < len) out[o++] = (t >> 16) & 255;",
+    "      if (o < len) out[o++] = (t >> 8) & 255;",
+    "      if (o < len) out[o++] = t & 255;",
+    "    }",
+    "    return _dec(out);",
+    "  };",
+    '  const decode = (s) => { const c = _norm(s, false); if (c === null) throw new Error("Base64.decode: invalid Base64 input"); return _decodeNorm(c); };',
+    '  const encodeUrl = (s) => encode(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");',
+    '  const decodeUrl = (s) => { const c = _norm(s, true); if (c === null) throw new Error("Base64.decodeUrl: invalid Base64URL input"); return _decodeNorm(c); };',
+    "  const isValid = (s) => {",
+    '    const r = String(s ?? "").replace(/\\s+/g, "");',
+    "    if (r.length === 0) return true;",
+    '    if (r.includes("+") || r.includes("/")) return !(r.includes("-") || r.includes("_")) && _norm(r, false) !== null;',
+    "    return _norm(r, true) !== null;",
+    "  };",
+    "  return { encode, decode, encodeUrl, decodeUrl, isValid };",
+    "})();",
+    "const Base64$encode = $Base64.encode, Base64$decode = $Base64.decode;",
+    "const Base64$encodeUrl = $Base64.encodeUrl, Base64$decodeUrl = $Base64.decodeUrl, Base64$isValid = $Base64.isValid;",
+    ""
+  ];
+}
+
 // src/lang/codegen_js.ts
 init_ast();
 init_net_bridge();
@@ -36144,7 +36657,9 @@ var JSCodeGenerator = class _JSCodeGenerator {
       "const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;",
       "",
       ...getRaylibJSRuntimeLines(),
-      ...getImGuiJSRuntimeLines()
+      ...getImGuiJSRuntimeLines(),
+      ...getPathJSRuntimeLines(),
+      ...getBase64JSRuntimeLines()
     ];
     return lines.join("\n");
   }
@@ -69264,10 +69779,515 @@ TypeLang Command: ${cmd.name}`));
   }
 };
 
+// src/cli/commands/completions.ts
+import chalk23 from "chalk";
+init_stdlibDocs();
+var SUPPORTED_SHELLS = [
+  "bash",
+  "zsh",
+  "fish",
+  "powershell",
+  "nushell",
+  "elvish"
+];
+var SHELL_ALIASES = {
+  bash: "bash",
+  zsh: "zsh",
+  fish: "fish",
+  powershell: "powershell",
+  pwsh: "powershell",
+  ps1: "powershell",
+  nushell: "nushell",
+  nu: "nushell",
+  elvish: "elvish"
+};
+var FILE_ARG_COMMANDS = /* @__PURE__ */ new Set(["run", "check", "build", "debug", "core", "fmt", "watch"]);
+function getCommands() {
+  return cliRegistry.getAll().map((cmd) => {
+    const cleanAliases = (cmd.aliases || []).filter((a) => !a.startsWith("-"));
+    return {
+      name: cmd.name,
+      aliases: cleanAliases,
+      allNames: [cmd.name, ...cleanAliases],
+      description: cmd.description.replace(/\s+/g, " ").trim(),
+      options: cmd.options || []
+    };
+  });
+}
+function getDocTopics() {
+  return Array.from(new Set(STDLIB_MODULES.map((m) => m.name))).sort();
+}
+function escapeSingleQuote(s) {
+  return s.replace(/'/g, `'\\''`);
+}
+function escapeZshDesc(s) {
+  return s.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, `'\\''`).replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+}
+function escapePowerShellStr(s) {
+  return s.replace(/'/g, "''");
+}
+function escapeNushellStr(s) {
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+function escapeElvishStr(s) {
+  return s.replace(/'/g, "''");
+}
+function normalizeShellName(raw) {
+  if (!raw) return null;
+  return SHELL_ALIASES[raw.trim().toLowerCase()] ?? null;
+}
+function generateBashCompletion() {
+  const commands = getCommands();
+  const allCmdNames = commands.flatMap((c) => c.allNames);
+  const docTopics = getDocTopics();
+  const optionCaseBlocks = [];
+  const valueCaseBlocks = [];
+  for (const cmd of commands) {
+    const pattern = cmd.allNames.join("|");
+    const flagTokens = ["-h", "--help"];
+    for (const opt of cmd.options) {
+      if (opt.short) flagTokens.push(`-${opt.short}`);
+      flagTokens.push(`--${opt.name}`);
+      if (opt.choices && opt.choices.length > 0) {
+        const optPat = opt.short ? `-${opt.short}|--${opt.name}` : `--${opt.name}`;
+        valueCaseBlocks.push(
+          `        ${optPat}) COMPREPLY=( $(compgen -W "${opt.choices.join(" ")}" -- "$cur") ); return 0 ;;`
+        );
+      }
+    }
+    const extraPositional = cmd.name === "completions" ? `COMPREPLY=( $(compgen -W "${SUPPORTED_SHELLS.join(" ")}" -- "$cur") ); return 0` : cmd.name === "help" ? `COMPREPLY=( $(compgen -W "${allCmdNames.join(" ")}" -- "$cur") ); return 0` : cmd.name === "docs" ? `COMPREPLY=( $(compgen -W "${docTopics.join(" ")}" -- "$cur") ); return 0` : FILE_ARG_COMMANDS.has(cmd.name) ? `COMPREPLY=( $(compgen -f -X '!*.@(tl|typelang)' -- "$cur") $(compgen -d -- "$cur") ); return 0` : `return 0`;
+    optionCaseBlocks.push(
+      `    ${pattern})`,
+      `      if [[ "$cur" == -* ]]; then`,
+      `        COMPREPLY=( $(compgen -W "${flagTokens.join(" ")}" -- "$cur") )`,
+      `        return 0`,
+      `      fi`,
+      `      ${extraPositional}`,
+      `      ;;`
+    );
+  }
+  const lines = [
+    "# bash completion for typelang and tlc",
+    "# Generated by `typelang completions bash`",
+    "_typelang_completions() {",
+    "  local cur prev cmd",
+    "  COMPREPLY=()",
+    '  cur="${COMP_WORDS[COMP_CWORD]}"',
+    '  prev="${COMP_WORDS[COMP_CWORD-1]}"',
+    "",
+    "  if [[ $COMP_CWORD -eq 1 ]]; then",
+    `    local globals="-h --help -v --version"`,
+    `    local cmds="${allCmdNames.join(" ")}"`,
+    '    if [[ "$cur" == -* ]]; then',
+    '      COMPREPLY=( $(compgen -W "$globals" -- "$cur") )',
+    "    else",
+    '      COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )',
+    "    fi",
+    "    return 0",
+    "  fi",
+    "",
+    '  cmd="${COMP_WORDS[1]}"',
+    '  case "$prev" in',
+    ...Array.from(new Set(valueCaseBlocks)),
+    "  esac",
+    "",
+    '  case "$cmd" in',
+    ...optionCaseBlocks,
+    "  esac",
+    "}",
+    "",
+    "complete -F _typelang_completions typelang",
+    "complete -F _typelang_completions tlc",
+    ""
+  ];
+  return lines.join("\n");
+}
+function generateZshCompletion() {
+  const commands = getCommands();
+  const docTopics = getDocTopics();
+  const cmdSpecs = [];
+  for (const cmd of commands) {
+    for (const name of cmd.allNames) {
+      cmdSpecs.push(`        '${name}:${escapeZshDesc(cmd.description)}'`);
+    }
+  }
+  const subCases = [];
+  for (const cmd of commands) {
+    const pattern = cmd.allNames.join("|");
+    const args = [
+      `'(-h --help)'{-h,--help}'[Show help for command]'`
+    ];
+    for (const opt of cmd.options) {
+      const desc = escapeZshDesc(opt.description);
+      const valueSpec = opt.type === "boolean" ? "" : opt.choices && opt.choices.length > 0 ? `:${opt.name}:(${opt.choices.join(" ")})` : `:${opt.name}:`;
+      if (opt.short) {
+        args.push(`'(-${opt.short} --${opt.name})'{-${opt.short},--${opt.name}}'[${desc}]${valueSpec}'`);
+      } else {
+        args.push(`'--${opt.name}[${desc}]${valueSpec}'`);
+      }
+    }
+    if (cmd.name === "completions") {
+      args.push(`'1:shell:(${SUPPORTED_SHELLS.join(" ")})'`);
+    } else if (cmd.name === "help") {
+      args.push(`'1:command:(${commands.map((c) => c.name).join(" ")})'`);
+    } else if (cmd.name === "docs") {
+      args.push(`'1:module:(${docTopics.join(" ")})'`);
+    } else if (FILE_ARG_COMMANDS.has(cmd.name)) {
+      args.push(`'*:TypeLang file:_files -g "*.(tl|typelang)(-.)"'`);
+    }
+    subCases.push(
+      `        ${pattern})`,
+      `          _arguments -s \\`,
+      ...args.map((a, idx) => `            ${a}${idx < args.length - 1 ? " \\" : ""}`),
+      `          ;;`
+    );
+  }
+  const lines = [
+    "#compdef typelang tlc",
+    "# zsh completion for typelang and tlc",
+    "# Generated by `typelang completions zsh`",
+    "",
+    "_typelang() {",
+    "  local context state state_descr line",
+    "  typeset -A opt_args",
+    "",
+    "  _arguments -C \\",
+    `    '(-h --help)'{-h,--help}'[Show help information]' \\`,
+    `    '(-v --version)'{-v,--version}'[Show TypeLang version]' \\`,
+    `    '1:command:->cmds' \\`,
+    `    '*::arg:->args'`,
+    "",
+    '  case "$state" in',
+    "    cmds)",
+    "      local -a commands",
+    "      commands=(",
+    ...cmdSpecs,
+    "      )",
+    `      _describe -t commands 'typelang command' commands`,
+    "      ;;",
+    "    args)",
+    '      case "${words[1]}" in',
+    ...subCases,
+    "      esac",
+    "      ;;",
+    "  esac",
+    "}",
+    "",
+    "if (( $+functions[compdef] )); then",
+    "  compdef _typelang typelang tlc",
+    "fi",
+    ""
+  ];
+  return lines.join("\n");
+}
+function generateFishCompletion() {
+  const commands = getCommands();
+  const docTopics = getDocTopics();
+  const allCmdNames = commands.flatMap((c) => c.allNames);
+  const lines = [
+    "# fish completion for typelang and tlc",
+    "# Generated by `typelang completions fish`",
+    "",
+    "for __tl_bin in typelang tlc",
+    "  complete -c $__tl_bin -f",
+    '  complete -c $__tl_bin -n "__fish_use_subcommand" -s h -l help -d "Show help information"',
+    '  complete -c $__tl_bin -n "__fish_use_subcommand" -s v -l version -d "Show TypeLang version"',
+    ""
+  ];
+  for (const cmd of commands) {
+    const desc = escapeSingleQuote(cmd.description);
+    for (const name of cmd.allNames) {
+      lines.push(
+        `  complete -c $__tl_bin -n "__fish_use_subcommand" -a '${name}' -d '${desc}'`
+      );
+    }
+  }
+  lines.push("");
+  for (const cmd of commands) {
+    const cond = `__fish_seen_subcommand_from ${cmd.allNames.join(" ")}`;
+    lines.push(`  complete -c $__tl_bin -n "${cond}" -s h -l help -d "Show help for ${cmd.name}"`);
+    for (const opt of cmd.options) {
+      const shortArg = opt.short ? ` -s ${opt.short}` : "";
+      const desc = escapeSingleQuote(opt.description);
+      const valArg = opt.type === "boolean" ? "" : opt.choices && opt.choices.length > 0 ? ` -r -a '${opt.choices.join(" ")}'` : " -r";
+      lines.push(`  complete -c $__tl_bin -n "${cond}"${shortArg} -l ${opt.name}${valArg} -d '${desc}'`);
+    }
+    if (cmd.name === "completions") {
+      lines.push(`  complete -c $__tl_bin -n "${cond}" -a '${SUPPORTED_SHELLS.join(" ")}'`);
+    } else if (cmd.name === "help") {
+      lines.push(`  complete -c $__tl_bin -n "${cond}" -a '${allCmdNames.join(" ")}'`);
+    } else if (cmd.name === "docs") {
+      lines.push(`  complete -c $__tl_bin -n "${cond}" -a '${docTopics.join(" ")}'`);
+    } else if (FILE_ARG_COMMANDS.has(cmd.name)) {
+      lines.push(`  complete -c $__tl_bin -n "${cond}" -F`);
+    }
+  }
+  lines.push("end", "");
+  return lines.join("\n");
+}
+function generatePowerShellCompletion() {
+  const commands = getCommands();
+  const docTopics = getDocTopics();
+  const allCmdNames = commands.flatMap((c) => c.allNames);
+  const cmdEntries = commands.flatMap(
+    (cmd) => cmd.allNames.map(
+      (name) => `        [CompletionResult]::new('${name}', '${name}', [CompletionResultType]::ParameterValue, '${escapePowerShellStr(cmd.description)}')`
+    )
+  );
+  const switchCases = [];
+  for (const cmd of commands) {
+    const keys = cmd.allNames.map((n) => `'${n}'`).join(", ");
+    const flagEntries = [
+      `            @{ Name = '-h'; Desc = 'Show help for ${cmd.name}' }`,
+      `            @{ Name = '--help'; Desc = 'Show help for ${cmd.name}' }`
+    ];
+    const choiceCases = [];
+    for (const opt of cmd.options) {
+      if (opt.short) {
+        flagEntries.push(
+          `            @{ Name = '-${opt.short}'; Desc = '${escapePowerShellStr(opt.description)}' }`
+        );
+      }
+      flagEntries.push(
+        `            @{ Name = '--${opt.name}'; Desc = '${escapePowerShellStr(opt.description)}' }`
+      );
+      if (opt.choices && opt.choices.length > 0) {
+        const matchList = opt.short ? `'-${opt.short}', '--${opt.name}'` : `'--${opt.name}'`;
+        choiceCases.push(
+          `            if ($prev -in @(${matchList})) { return @(${opt.choices.map((c) => `'${c}'`).join(", ")}) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_) } }`
+        );
+      }
+    }
+    const extraPos = cmd.name === "completions" ? `            return @(${SUPPORTED_SHELLS.map((s) => `'${s}'`).join(", ")}) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_) }` : cmd.name === "help" ? `            return @(${allCmdNames.map((n) => `'${n}'`).join(", ")}) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_) }` : cmd.name === "docs" ? `            return @(${docTopics.map((t) => `'${t}'`).join(", ")}) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_) }` : "";
+    switchCases.push(
+      `        { $_ -in @(${keys}) } {`,
+      ...choiceCases,
+      `            if ($wordToComplete.StartsWith('-')) {`,
+      `                $flags = @(`,
+      ...flagEntries,
+      `                )`,
+      `                return $flags | Where-Object { $_.Name -like "$wordToComplete*" } | ForEach-Object { [CompletionResult]::new($_.Name, $_.Name, [CompletionResultType]::ParameterName, $_.Desc) }`,
+      `            }`,
+      ...extraPos ? [extraPos] : [],
+      `        }`
+    );
+  }
+  return [
+    "# PowerShell completion for typelang and tlc",
+    "# Generated by `typelang completions powershell`",
+    "using namespace System.Management.Automation",
+    "using namespace System.Management.Automation.Language",
+    "",
+    "Register-ArgumentCompleter -Native -CommandName @('typelang', 'tlc') -ScriptBlock {",
+    "    param($wordToComplete, $commandAst, $cursorPosition)",
+    "    $elements = $commandAst.CommandElements",
+    "    $count = $elements.Count",
+    "",
+    "    if ($count -le 1 -or ($count -eq 2 -and $wordToComplete -ne '')) {",
+    "        $commands = @(",
+    ...cmdEntries,
+    "        )",
+    "        $globals = @(",
+    `            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Show help information')`,
+    `            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Show help information')`,
+    `            [CompletionResult]::new('-v', '-v', [CompletionResultType]::ParameterName, 'Show TypeLang version')`,
+    `            [CompletionResult]::new('--version', '--version', [CompletionResultType]::ParameterName, 'Show TypeLang version')`,
+    "        )",
+    "        if ($wordToComplete.StartsWith('-')) {",
+    '            return $globals | Where-Object { $_.CompletionText -like "$wordToComplete*" }',
+    "        }",
+    '        return $commands | Where-Object { $_.CompletionText -like "$wordToComplete*" }',
+    "    }",
+    "",
+    "    $cmd = $elements[1].Extent.Text",
+    "    $prev = if ($count -ge 2) { $elements[$count - 1].Extent.Text } else { '' }",
+    "    if ($wordToComplete -ne '' -and $count -ge 3) { $prev = $elements[$count - 2].Extent.Text }",
+    "",
+    "    switch ($cmd) {",
+    ...switchCases,
+    "    }",
+    "}",
+    ""
+  ].join("\n");
+}
+function generateNushellCompletion() {
+  const commands = getCommands();
+  const docTopics = getDocTopics();
+  const blocks = [
+    "# Nushell completion for typelang and tlc",
+    "# Generated by `typelang completions nushell`",
+    "",
+    `def "nu-complete typelang shells" [] { [${SUPPORTED_SHELLS.map((s) => `"${s}"`).join(" ")}] }`,
+    `def "nu-complete typelang commands" [] { [${commands.map((c) => `"${c.name}"`).join(" ")}] }`,
+    `def "nu-complete typelang docs" [] { [${docTopics.map((t) => `"${escapeNushellStr(t)}"`).join(" ")}] }`,
+    ""
+  ];
+  for (const bin of ["typelang", "tlc"]) {
+    blocks.push(
+      `export extern "${bin}" [`,
+      "  --help(-h)    # Show help information",
+      "  --version(-v) # Show TypeLang version",
+      "]",
+      ""
+    );
+    for (const cmd of commands) {
+      for (const name of cmd.allNames) {
+        blocks.push(`# ${cmd.description}`);
+        blocks.push(`export extern "${bin} ${name}" [`);
+        if (cmd.name === "completions") {
+          blocks.push('  shell?: string@"nu-complete typelang shells"');
+        } else if (cmd.name === "help") {
+          blocks.push('  command?: string@"nu-complete typelang commands"');
+        } else if (cmd.name === "docs") {
+          blocks.push('  module?: string@"nu-complete typelang docs"');
+        } else if (FILE_ARG_COMMANDS.has(cmd.name)) {
+          blocks.push("  file?: path");
+        }
+        for (const opt of cmd.options) {
+          const shortPart = opt.short ? `(-${opt.short})` : "";
+          const typePart = opt.type === "boolean" ? "" : opt.type === "number" ? ": int" : ": string";
+          blocks.push(`  --${opt.name}${shortPart}${typePart} # ${opt.description}`);
+        }
+        blocks.push("  --help(-h) # Show help for command");
+        blocks.push("]");
+        blocks.push("");
+      }
+    }
+  }
+  return blocks.join("\n");
+}
+function generateElvishCompletion() {
+  const commands = getCommands();
+  const docTopics = getDocTopics();
+  const allCmdNames = commands.flatMap((c) => c.allNames);
+  const subEntries = [];
+  for (const cmd of commands) {
+    const flagLines = [
+      `    cand -h 'Show help for ${escapeElvishStr(cmd.name)}'`,
+      `    cand --help 'Show help for ${escapeElvishStr(cmd.name)}'`
+    ];
+    for (const opt of cmd.options) {
+      const desc = escapeElvishStr(opt.description);
+      if (opt.short) flagLines.push(`    cand -${opt.short} '${desc}'`);
+      flagLines.push(`    cand --${opt.name} '${desc}'`);
+    }
+    if (cmd.name === "completions") {
+      for (const s of SUPPORTED_SHELLS) flagLines.push(`    cand ${s} 'Generate ${s} completion script'`);
+    } else if (cmd.name === "help") {
+      for (const n of allCmdNames) flagLines.push(`    cand ${n} 'Show help for ${n}'`);
+    } else if (cmd.name === "docs") {
+      for (const t of docTopics) flagLines.push(`    cand '${escapeElvishStr(t)}' 'Inspect ${escapeElvishStr(t)} docs'`);
+    }
+    for (const name of cmd.allNames) {
+      subEntries.push(
+        `  &'typelang;${name}'= {|@words|`,
+        ...flagLines,
+        "  }",
+        `  &'tlc;${name}'= {|@words|`,
+        ...flagLines,
+        "  }"
+      );
+    }
+  }
+  const rootCands = [
+    `    cand -h 'Show help information'`,
+    `    cand --help 'Show help information'`,
+    `    cand -v 'Show TypeLang version'`,
+    `    cand --version 'Show TypeLang version'`,
+    ...commands.flatMap(
+      (cmd) => cmd.allNames.map((name) => `    cand ${name} '${escapeElvishStr(cmd.description)}'`)
+    )
+  ];
+  return [
+    "# Elvish completion for typelang and tlc",
+    "# Generated by `typelang completions elvish`",
+    "use builtin;",
+    "use str;",
+    "",
+    "set edit:completion:arg-completer[typelang] = {|@words|",
+    "  fn spaces {|n|",
+    '    builtin:repeat $n " " | str:join ""',
+    "  }",
+    "  fn cand {|text desc|",
+    '    edit:complex-candidate $text &display=$text" "(styled $desc dim)',
+    "  }",
+    '  var command = "typelang"',
+    "  for word $words[1..-1] {",
+    '    if (str:has-prefix $word "-") { break }',
+    '    set command = $command";"$word',
+    "  }",
+    "  var completions = [",
+    '    &"typelang"= {|@words|',
+    ...rootCands,
+    "    }",
+    ...subEntries,
+    "  ]",
+    "  if (has-key $completions $command) { $completions[$command] $@words }",
+    "}",
+    "set edit:completion:arg-completer[tlc] = $edit:completion:arg-completer[typelang]",
+    ""
+  ].join("\n");
+}
+function generateCompletionScript(shell) {
+  switch (shell) {
+    case "bash":
+      return generateBashCompletion();
+    case "zsh":
+      return generateZshCompletion();
+    case "fish":
+      return generateFishCompletion();
+    case "powershell":
+      return generatePowerShellCompletion();
+    case "nushell":
+      return generateNushellCompletion();
+    case "elvish":
+      return generateElvishCompletion();
+  }
+}
+var completionsCommand = {
+  name: "completions",
+  aliases: ["completion"],
+  description: "Generate shell completion scripts (bash, zsh, fish, powershell, nushell, elvish)",
+  usage: "typelang completions <bash|zsh|fish|powershell|nushell|elvish>",
+  examples: [
+    "typelang completions zsh >> ~/.zshrc",
+    'eval "$(typelang completions bash)"',
+    "typelang completions fish > ~/.config/fish/completions/typelang.fish",
+    "typelang completions powershell | Out-String | Invoke-Expression",
+    "typelang completions nushell > ~/.config/nushell/completions-typelang.nu",
+    "typelang completions elvish > ~/.config/elvish/lib/typelang.elv"
+  ],
+  async execute(ctx) {
+    const rawShell = ctx.args[0];
+    if (!rawShell) {
+      ctx.log(chalk23.bold("Supported shells:"));
+      ctx.log(`  ${SUPPORTED_SHELLS.join(", ")}
+`);
+      ctx.log(chalk23.bold("Setup examples:"));
+      ctx.log(`  ${chalk23.dim("bash:")}       eval "$(typelang completions bash)"`);
+      ctx.log(`  ${chalk23.dim("zsh:")}        eval "$(typelang completions zsh)"`);
+      ctx.log(`  ${chalk23.dim("fish:")}       typelang completions fish > ~/.config/fish/completions/typelang.fish`);
+      ctx.log(`  ${chalk23.dim("powershell:")} typelang completions powershell | Out-String | Invoke-Expression`);
+      ctx.log(`  ${chalk23.dim("nushell:")}    typelang completions nushell > ~/.config/nushell/completions-typelang.nu`);
+      ctx.log(`  ${chalk23.dim("elvish:")}     typelang completions elvish > ~/.config/elvish/lib/typelang.elv`);
+      return 0;
+    }
+    const shell = normalizeShellName(rawShell);
+    if (!shell) {
+      ctx.error(
+        chalk23.red(`Unsupported shell: "${rawShell}". Supported: ${SUPPORTED_SHELLS.join(", ")}.`)
+      );
+      return 1;
+    }
+    process.stdout.write(generateCompletionScript(shell));
+    return 0;
+  }
+};
+
 // src/cli/index.ts
 init_version();
 init_terminal();
-cliRegistry.register(initCommand).register(installCommand).register(updateCommand).register(removeCommand).register(outdatedCommand).register(upgradeCommand).register(useCommand).register(checkCommand).register(buildCommand).register(runCommand).register(debugCommand).register(watchCommand).register(coreCommand).register(formatCommand).register(replCommand).register(docsCommand).register(examplesCommand).register(verifyCommand).register(versionCommand).register(helpCommand);
+cliRegistry.register(initCommand).register(installCommand).register(updateCommand).register(removeCommand).register(outdatedCommand).register(upgradeCommand).register(useCommand).register(checkCommand).register(buildCommand).register(runCommand).register(debugCommand).register(watchCommand).register(coreCommand).register(formatCommand).register(replCommand).register(docsCommand).register(examplesCommand).register(verifyCommand).register(versionCommand).register(completionsCommand).register(helpCommand);
 async function runCli(argv = process.argv.slice(2), options = {}) {
   const cwd = options.cwd ?? process.cwd();
   if (argv.includes("--version") || argv.includes("-v")) {
@@ -69348,8 +70368,8 @@ async function runCli(argv = process.argv.slice(2), options = {}) {
   }
   const cmd = cliRegistry.get(commandName);
   if (!cmd) {
-    console.error(chalk23.red(`Unknown command: "${commandName}"`));
-    console.log(chalk23.dim("Run `typelang help` to see all available commands."));
+    console.error(chalk24.red(`Unknown command: "${commandName}"`));
+    console.log(chalk24.dim("Run `typelang help` to see all available commands."));
     return 1;
   }
   if (parsed.flags.help || parsed.flags.h) {
@@ -69377,27 +70397,27 @@ async function runCli(argv = process.argv.slice(2), options = {}) {
     warn: console.warn,
     exit: process.exit
   };
-  const skipPinCheck = /* @__PURE__ */ new Set(["help", "version", "upgrade", "use", "init"]);
+  const skipPinCheck = /* @__PURE__ */ new Set(["help", "version", "completions", "upgrade", "use", "init"]);
   if (!skipPinCheck.has(cmd.name)) {
     const pinCheck = checkProjectVersionMismatch(cwd, TYPELANG_VERSION);
     if (pinCheck.mismatch && pinCheck.message) {
       if (pinCheck.strict) {
-        console.error(chalk23.red(`${icons.error} ${pinCheck.message}`));
-        console.error(chalk23.dim("  (Blocked because TYPELANG_STRICT_VERSION=1 is set.)"));
+        console.error(chalk24.red(`${icons.error} ${pinCheck.message}`));
+        console.error(chalk24.dim("  (Blocked because TYPELANG_STRICT_VERSION=1 is set.)"));
         return 1;
       }
       if (!pinCheck.suppressed) {
-        console.error(chalk23.yellow(`${icons.warning} ${pinCheck.message}`));
+        console.error(chalk24.yellow(`${icons.warning} ${pinCheck.message}`));
       }
     } else if (!pinCheck.suppressed && pinCheck.message) {
-      console.error(chalk23.yellow(`${icons.warning} ${pinCheck.message}`));
+      console.error(chalk24.yellow(`${icons.warning} ${pinCheck.message}`));
     }
   }
   try {
     const exitCode = await cmd.execute(ctx);
     return typeof exitCode === "number" ? exitCode : 0;
   } catch (err) {
-    console.error(chalk23.red(`Command error: ${err.message || String(err)}`));
+    console.error(chalk24.red(`Command error: ${err.message || String(err)}`));
     return 1;
   }
 }

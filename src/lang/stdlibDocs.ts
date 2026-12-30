@@ -2498,6 +2498,64 @@ type Atomic`,
       { name: 'plotLines', signature: 'plotLines(label: string, values: number[], min: number, max: number, height: number): void', description: 'Draws a live line sparkline plot.', typeLangImpl: 'function plotLines(label: string, values: number[], min: number, max: number, height: number): void', jsImpl: '(...a) => $ImGui.plotLines(...a)', example: 'ImGui.plotLines("FPS", fpsHist, 0, 75, 44)' },
       { name: 'plotHistogram', signature: 'plotHistogram(label: string, values: number[], min: number, max: number, height: number): void', description: 'Draws a bar histogram chart.', typeLangImpl: 'function plotHistogram(label: string, values: number[], min: number, max: number, height: number): void', jsImpl: '(...a) => $ImGui.plotHistogram(...a)', example: 'ImGui.plotHistogram("Bins", bars, 0, 1, 56)' }
     ]
+  },
+  {
+    id: 'Path',
+    name: 'Path',
+    category: 'Runtime',
+    tagline: 'Portable POSIX-style path manipulation utilities',
+    description: 'Cross-platform path helpers with backslash normalization and zero OS dependencies. Works identically across browser, Node, and evaluator runtimes.',
+    typeDefinition: `module Path`,
+    typeLangSource: `module Path {
+  export let sep: string = "/"
+  export function join(a: string, b: string): string
+  export function joinAll(parts: string[]): string
+  export function normalize(p: string): string
+  export function dirname(p: string): string
+  export function basename(p: string): string
+  export function extname(p: string): string
+  export function stem(p: string): string
+  export function withExt(p: string, ext: string): string
+  export function isAbsolute(p: string): boolean
+  export function split(p: string): string[]
+}`,
+    jsSource: `const $Path = { sep: "/", join, joinAll, normalize, dirname, basename, extname, stem, withExt, isAbsolute, split };`,
+    functions: [
+      { name: 'sep', signature: 'sep: string', description: 'Canonical portable path separator ("/").', typeLangImpl: 'let sep: string = "/"', jsImpl: '"/"', example: 'Path.sep' },
+      { name: 'join', signature: 'join(a: string, b: string): string', description: 'Joins two path segments and normalizes redundant slashes and dot segments.', typeLangImpl: 'function join(a: string, b: string): string', jsImpl: '(a, b) => $Path.join(a, b)', example: 'Path.join("src", "./main.tl") // "src/main.tl"' },
+      { name: 'joinAll', signature: 'joinAll(parts: string[]): string', description: 'Joins an array of path segments and normalizes the result.', typeLangImpl: 'function joinAll(parts: string[]): string', jsImpl: '(parts) => $Path.joinAll(parts)', example: 'Path.joinAll(["src", "lang", "..", "cli"]) // "src/cli"' },
+      { name: 'normalize', signature: 'normalize(p: string): string', description: 'Converts backslashes to "/", collapses duplicate slashes, and resolves "." and "..".', typeLangImpl: 'function normalize(p: string): string', jsImpl: '(p) => $Path.normalize(p)', example: 'Path.normalize("a/b/../c//d") // "a/c/d"' },
+      { name: 'dirname', signature: 'dirname(p: string): string', description: 'Returns the parent directory of a path.', typeLangImpl: 'function dirname(p: string): string', jsImpl: '(p) => $Path.dirname(p)', example: 'Path.dirname("/app/src/main.tl") // "/app/src"' },
+      { name: 'basename', signature: 'basename(p: string): string', description: 'Returns the last segment of a path.', typeLangImpl: 'function basename(p: string): string', jsImpl: '(p) => $Path.basename(p)', example: 'Path.basename("/app/src/main.tl") // "main.tl"' },
+      { name: 'extname', signature: 'extname(p: string): string', description: 'Returns the file extension including the leading dot, or "" if none.', typeLangImpl: 'function extname(p: string): string', jsImpl: '(p) => $Path.extname(p)', example: 'Path.extname("archive.tar.gz") // ".gz"' },
+      { name: 'stem', signature: 'stem(p: string): string', description: 'Returns the basename without its file extension.', typeLangImpl: 'function stem(p: string): string', jsImpl: '(p) => $Path.stem(p)', example: 'Path.stem("/app/src/main.tl") // "main"' },
+      { name: 'withExt', signature: 'withExt(p: string, ext: string): string', description: 'Replaces (or strips if empty) the file extension of a path.', typeLangImpl: 'function withExt(p: string, ext: string): string', jsImpl: '(p, ext) => $Path.withExt(p, ext)', example: 'Path.withExt("src/main.tl", ".js") // "src/main.js"' },
+      { name: 'isAbsolute', signature: 'isAbsolute(p: string): boolean', description: 'Returns true if the path starts with "/" or a Windows drive letter.', typeLangImpl: 'function isAbsolute(p: string): boolean', jsImpl: '(p) => $Path.isAbsolute(p)', example: 'Path.isAbsolute("/usr/local/bin") // true' },
+      { name: 'split', signature: 'split(p: string): string[]', description: 'Normalizes and splits a path into non-empty segments.', typeLangImpl: 'function split(p: string): string[]', jsImpl: '(p) => $Path.split(p)', example: 'Path.split("src/lang/lexer.ts") // ["src", "lang", "lexer.ts"]' }
+    ]
+  },
+  {
+    id: 'Base64',
+    name: 'Base64',
+    category: 'Runtime',
+    tagline: 'RFC 4648 UTF-8-safe Base64 and Base64URL encoding',
+    description: 'Zero-dependency standard and URL-safe Base64 encoder, decoder, and validator with full UTF-8 support across browser, Node, and evaluator runtimes.',
+    typeDefinition: `module Base64`,
+    typeLangSource: `module Base64 {
+  export function encode(input: string): string
+  export function decode(encoded: string): string
+  export function encodeUrl(input: string): string
+  export function decodeUrl(encoded: string): string
+  export function isValid(input: string): boolean
+}`,
+    jsSource: `const $Base64 = { encode, decode, encodeUrl, decodeUrl, isValid };`,
+    functions: [
+      { name: 'encode', signature: 'encode(input: string): string', description: 'Encodes a UTF-8 string into standard Base64 with "=" padding.', typeLangImpl: 'function encode(input: string): string', jsImpl: '(s) => $Base64.encode(s)', example: 'Base64.encode("hello") // "aGVsbG8="' },
+      { name: 'decode', signature: 'decode(encoded: string): string', description: 'Decodes a standard Base64 string back into UTF-8 text; throws on invalid input.', typeLangImpl: 'function decode(encoded: string): string', jsImpl: '(s) => $Base64.decode(s)', example: 'Base64.decode("aGVsbG8=") // "hello"' },
+      { name: 'encodeUrl', signature: 'encodeUrl(input: string): string', description: 'Encodes a UTF-8 string into unpadded URL-safe Base64URL.', typeLangImpl: 'function encodeUrl(input: string): string', jsImpl: '(s) => $Base64.encodeUrl(s)', example: 'Base64.encodeUrl("a+b/c?") // "YStiL2M_"' },
+      { name: 'decodeUrl', signature: 'decodeUrl(encoded: string): string', description: 'Decodes padded or unpadded Base64URL back into UTF-8 text; throws on invalid input.', typeLangImpl: 'function decodeUrl(encoded: string): string', jsImpl: '(s) => $Base64.decodeUrl(s)', example: 'Base64.decodeUrl("YStiL2M_") // "a+b/c?"' },
+      { name: 'isValid', signature: 'isValid(input: string): boolean', description: 'Returns true if input is valid standard Base64 or Base64URL.', typeLangImpl: 'function isValid(input: string): boolean', jsImpl: '(s) => $Base64.isValid(s)', example: 'Base64.isValid("aGVsbG8=") // true' }
+    ]
   }
 ];
 

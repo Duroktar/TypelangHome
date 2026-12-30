@@ -2,6 +2,16 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.8.0] - 2026-12-30
+
+Added the `Path` and `Base64` standard library modules across the type checker, evaluator, JS code generator, and docs, and pointed website release downloads directly to GitHub Releases.
+
+- Added `Path` stdlib module (`sep`, `join`, `joinAll`, `normalize`, `dirname`, `basename`, `extname`, `stem`, `withExt`, `isAbsolute`, `split`) with portable POSIX-style normalization and zero OS dependencies.
+- Added `Base64` stdlib module (`encode`, `decode`, `encodeUrl`, `decodeUrl`, `isValid`) implementing RFC 4648 UTF-8-safe standard and URL-safe Base64.
+- Registered `Path` and `Base64` as explicit-import stdlib modules with `stdlib/path.tl`, `stdlib/base64.tl`, `stdlibDocs.ts` documentation, and Evaluator/JS codegen parity tests.
+- Added `typelang completions <bash|zsh|fish|powershell|nushell|elvish>` generating dynamic completion scripts for both `typelang` and `tlc` directly from the command registry and stdlib docs.
+- Updated Downloads, Native/WASM, and VS Code Extension pages (and manifest generators) to link directly to GitHub Releases.
+
 ## [0.7.0] - 2026-12-27
 
 Added standard input capture (`IO.readLine`, `IO.prompt`, `IO.readAll`) across all execution targets and fixed native `extern module` / `extern function` C interop on both the LLVM and C11 backends.

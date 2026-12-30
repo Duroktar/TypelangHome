@@ -296,6 +296,7 @@ test('stdlib/*.tl source files exist and parse cleanly', () => {
   const expected = [
     'option.tl', 'result.tl', 'either.tl', 'array.tl', 'string.tl',
     'map.tl', 'set.tl', 'json.tl', 'fs.tl', 'os.tl', 'net.tl', 'http.tl',
+    'path.tl', 'base64.tl',
   ];
   for (const f of expected) {
     const full = path.resolve('stdlib', f);

@@ -31,6 +31,7 @@ import { outdatedCommand } from './commands/outdated';
 import { watchCommand } from './commands/watch';
 import { versionCommand } from './commands/version';
 import { helpCommand } from './commands/help';
+import { completionsCommand } from './commands/completions';
 import { checkProjectVersionMismatch } from './version_manager';
 import { TYPELANG_VERSION } from '../lang/version';
 import { icons } from './terminal';
@@ -56,6 +57,7 @@ cliRegistry
   .register(examplesCommand)
   .register(verifyCommand)
   .register(versionCommand)
+  .register(completionsCommand)
   .register(helpCommand);
 
 export { cliRegistry };
@@ -190,7 +192,7 @@ export async function runCli(
   };
 
   // Pre-flight project version pin check (stderr-only so stdout & --json stay clean)
-  const skipPinCheck = new Set(['help', 'version', 'upgrade', 'use', 'init']);
+  const skipPinCheck = new Set(['help', 'version', 'completions', 'upgrade', 'use', 'init']);
   if (!skipPinCheck.has(cmd.name)) {
     const pinCheck = checkProjectVersionMismatch(cwd, TYPELANG_VERSION);
     if (pinCheck.mismatch && pinCheck.message) {

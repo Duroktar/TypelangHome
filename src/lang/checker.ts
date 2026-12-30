@@ -1,6 +1,7 @@
 import { getParameterDoc, renderDocComment } from './docComments';
 import { getRootBuiltinDoc, getStdLibMemberDoc, getStdLibModuleDoc } from './stdlibDocs';
 import { registerRaylibAndImGuiTypes } from './graphics_stdlib';
+import { registerPathAndBase64Types } from './extra_stdlib';
 import {
   isPreludeStdlibModule,
   isExplicitStdlibModule,
@@ -4336,6 +4337,7 @@ function buildInitialEnvTemplate(): TypeEnv {
   for (const name of Array.from(nodeEnv.vars.keys())) nodeEnv.exports.add(name);
   registerStdModule('Node', nodeEnv);
   registerRaylibAndImGuiTypes(registerStdModule);
+  registerPathAndBase64Types(registerStdModule);
 
   for (const [name] of env.vars) {
     const doc = getRootBuiltinDoc(name);

@@ -48,6 +48,8 @@ export const EXPLICIT_IMPORT_STDLIB_MODULES = [
   'Channel',
   'Thread',
   'Sync',
+  'Path',
+  'Base64',
 ] as const;
 
 export const ALL_STDLIB_MODULES = [

@@ -103,10 +103,8 @@ jobs:
           npm --prefix src/lsp ci
           npm --prefix src/vscode-ext ci
 
-      - name: Type-check & verify version sync
-        run: |
-          npm run lint
-          npm run version:check
+      - name: Type-check
+        run: npm run lint
 
       - name: Build CLI bundle and VS Code extension (.vsix)
         run: |
@@ -118,6 +116,9 @@ jobs:
 
       - name: Build compiler bundles, native Linux x64 binary, and WASM artifacts
         run: npm run build:compiler
+
+      - name: Verify version sync across sources and generated manifests
+        run: npm run version:check
 
       - name: Stage release artifacts and generate SHA256SUMS.txt
         env:

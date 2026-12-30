@@ -891,6 +891,8 @@ println(to_string(res));
           ['Node', 'let t = Node.now()'],
           ['Math', 'let x = Math.sqrt(9)'],
           ['JSON', 'let s = JSON.stringify(1)'],
+          ['Path', 'let p = Path.join("a", "b")'],
+          ['Base64', 'let b = Base64.encode("hi")'],
           ['Option', 'let x = Option.map(Some(1), fn(n) { n + 1 })'],
           ['Result', 'let x = Result.unwrap(Ok(1))'],
           ['State', 'let s = State.get()'],
@@ -962,6 +964,64 @@ println(to_string(res));
         const mainErrs = ws.diagnostics.filter(d => d.severity === 'error' && d.file?.endsWith('main.tl'));
         assert(mainErrs.some(d => d.message.includes("Standard library module 'Math' is not imported")),
           `Expected Math import in helper.tl NOT to leak into main.tl, got: ${JSON.stringify(mainErrs)}`);
+      },
+    },
+    {
+      name: 'Path and Base64 stdlib modules: Evaluator and JSCodeGenerator parity',
+      fn: () => {
+        const src = `
+          import Path
+          import Base64
+
+          let p = Path.join("src\\\\lang", "./sub/../main.tl")
+          println("sep=" + Path.sep)
+          println("join=" + p)
+          println("joinAll=" + Path.joinAll(["", "app", "src", "..", "bin", "tlc"]))
+          println("norm=" + Path.normalize("/a/b/../c//d"))
+          println("dir=" + Path.dirname(p))
+          println("base=" + Path.basename(p))
+          println("ext=" + Path.extname(p))
+          println("dotExt=" + Path.extname(".gitignore"))
+          println("stem=" + Path.stem(p))
+          println("withExt=" + Path.withExt(p, "js"))
+          println("stripExt=" + Path.withExt(p, ""))
+          println("abs=" + to_string(Path.isAbsolute("/usr/bin")) + "," + to_string(Path.isAbsolute("src/a.tl")))
+          println("split=" + Array.join(Path.split("/a/b/c.tl"), "|"))
+
+          let enc = Base64.encode("Hello, TypeLang! 🚀")
+          let url = Base64.encodeUrl("a+b/c?x=1&y=2")
+          println("enc=" + enc)
+          println("dec=" + Base64.decode(enc))
+          println("url=" + url)
+          println("udec=" + Base64.decodeUrl(url))
+          println("valid=" + to_string(Base64.isValid(enc)) + "," + to_string(Base64.isValid(url)) + "," + to_string(Base64.isValid("not!valid")))
+        `;
+
+        const ast = new Parser(new Lexer(src).tokenize()).parseProgram();
+        const checker = new TypeChecker();
+        checker.checkProgram(ast);
+        const errs = checker.diagnostics.filter(d => d.severity === 'error');
+        assert(errs.length === 0, `Expected 0 type errors, got: ${JSON.stringify(errs)}`);
+
+        const evalRes = new Evaluator().evalProgram(ast);
+        const evalOut = evalRes.stdout.join('').trim();
+
+        const jsCode = new JSCodeGenerator().generate(new Parser(new Lexer(src).tokenize()).parseProgram());
+        const jsLines: string[] = [];
+        const origLog = console.log;
+        try {
+          console.log = (...args: any[]) => jsLines.push(args.map(String).join(' '));
+          new Function(jsCode)();
+        } finally {
+          console.log = origLog;
+        }
+        const jsOut = jsLines.join('\n').trim();
+
+        assert(evalOut === jsOut, `Evaluator vs JSCodeGenerator mismatch:\nEVAL:\n${evalOut}\nJS:\n${jsOut}`);
+        assert(evalOut.includes('join=src/lang/main.tl'), `Unexpected join output: ${evalOut}`);
+        assert(evalOut.includes('dec=Hello, TypeLang! 🚀'), `UTF-8 Base64 roundtrip failed: ${evalOut}`);
+        assert(evalOut.includes('udec=a+b/c?x=1&y=2'), `Base64URL roundtrip failed: ${evalOut}`);
+        assert(evalOut.includes('valid=true,true,false'), `Base64.isValid failed: ${evalOut}`);
       },
     },
   ];

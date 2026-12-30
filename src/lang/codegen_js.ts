@@ -2,6 +2,7 @@
 import { ALL_STDLIB_MODULE_SET } from './stdlibRegistry';
 import { STDLIB_MODULES } from './stdlibDocs';
 import { getRaylibJSRuntimeLines, getImGuiJSRuntimeLines } from './graphics_runtime_js';
+import { getPathJSRuntimeLines, getBase64JSRuntimeLines } from './extra_runtime_js';
 import {
   Program,
   Statement,
@@ -1538,7 +1539,9 @@ export class JSCodeGenerator {
       'const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;',
       '',
       ...getRaylibJSRuntimeLines(),
-      ...getImGuiJSRuntimeLines()
+      ...getImGuiJSRuntimeLines(),
+      ...getPathJSRuntimeLines(),
+      ...getBase64JSRuntimeLines()
     ];
 
     return lines.join('\n');
