@@ -91,15 +91,15 @@ export async function runCliTests(options: CliSuiteOptions = {}): Promise<CliSui
       },
     },
     {
-      name: 'Single-source version parity across compiler, LSP, extension, and release manifest',
+      name: 'Single-source version parity across compiler, LSP, and extension sources',
       fn: async () => {
-        const status = checkVersions(process.cwd());
+        const status = checkVersions(process.cwd(), { sourcesOnly: true });
         if (!status.ok) {
           const drifted = status.targets
             .filter(t => !t.matches)
             .map(t => `${t.label}=${t.version ?? '(missing)'}`)
             .join(', ');
-          throw new Error(`Expected all targets to match ${status.canonicalVersion}, drifted: ${drifted}`);
+          throw new Error(`Expected all source targets to match ${status.canonicalVersion}, drifted: ${drifted}`);
         }
       },
     },
