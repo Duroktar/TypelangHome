@@ -7,9 +7,9 @@
   "license": "MIT",
   "vscodeEngine": "^1.75.0",
   "filename": "typelang-vscode-ext-0.7.0.vsix",
-  "downloadUrl": "/downloads/typelang-vscode-ext-0.7.0.vsix",
-  "sizeBytes": 827599,
-  "sha256": "c14f63963b742a10c3d03311a7376e771ee843b7deef32cfc9fd9769a31a5c59",
+  "downloadUrl": "https://github.com/Duroktar/TypelangHome/releases/download/v0.7.0/typelang-vscode-ext-0.7.0.vsix",
+  "sizeBytes": 885256,
+  "sha256": "078aa5a90e5535924d9e3a77e020a0c20f31090b4a76e68bb62e4158b645d05f",
   "builtAt": "2026-12-28T02:13:05.760Z",
   "releaseNotes": [
     {

@@ -11,8 +11,18 @@ import {
   RotateCcw,
   FileCode2,
   BookOpen,
+  ExternalLink,
 } from 'lucide-react';
 import { TYPELANG_VERSION } from '../lang/version';
+import {
+  GITHUB_RELEASES_URL,
+  GitHubReleaseSummary,
+  fetchLatestGitHubRelease,
+  fetchManifestWithFallback,
+  findReleaseAsset,
+  getReleaseAssetUrl,
+  getReleaseTagUrl,
+} from '../lang/releases';
 import { NativeCompilerSection } from './downloads/NativeCompilerSection';
 import { TargetBenchmarksSection } from './downloads/TargetBenchmarksSection';
 
@@ -55,8 +65,14 @@ interface DownloadsPageProps {
   onOpenSpec?: () => void;
 }
 
-const MANIFEST_URL = '/downloads/compiler-manifest.json';
+const MANIFEST_FILENAME = 'compiler-manifest.json';
 const PLATFORM_ORDER: CompilerPlatformId[] = ['macos', 'linux', 'windows'];
+
+const PLATFORM_ASSET_PATTERNS: Record<CompilerPlatformId, RegExp> = {
+  macos: /^typelang-[^-]+-macos\.tar\.gz$/,
+  linux: /^typelang-[^-]+-linux\.tar\.gz$/,
+  windows: /^typelang-[^-]+-windows\.zip$/,
+};
 
 const PLATFORM_META: Record<CompilerPlatformId, { label: string; shortFormat: string }> = {
   macos: { label: 'macOS', shortFormat: '.tar.gz' },
@@ -119,29 +135,92 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-function isValidArchiveBytes(bytes: Uint8Array, format: 'tar.gz' | 'zip'): boolean {
-  if (format === 'zip') {
-    return (
-      bytes.length >= 4 &&
-      bytes[0] === 0x50 &&
-      bytes[1] === 0x4b &&
-      bytes[2] === 0x03 &&
-      bytes[3] === 0x04
-    );
-  }
-  return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+function buildPlatformCommands(osId: CompilerPlatformId, filename: string) {
+  const folderName = filename.replace(/\.(tar\.gz|zip)$/, '');
+  return {
+    installCommand:
+      osId === 'windows'
+        ? `Expand-Archive .\\${filename} -DestinationPath . && .\\${folderName}\\install.ps1`
+        : `tar -xzf ${filename} && sh ./${folderName}/install.sh`,
+    checksumCommand:
+      osId === 'macos'
+        ? `shasum -a 256 ${filename}`
+        : osId === 'linux'
+          ? `sha256sum ${filename}`
+          : `Get-FileHash .\\${filename} -Algorithm SHA256`,
+    extractHint:
+      osId === 'windows'
+        ? 'Installs to %LOCALAPPDATA%\\TypeLang and adds bin\\ to your user PATH.'
+        : 'Installs to ~/.local/share/typelang and links launchers into ~/.local/bin.',
+    launcherNote:
+      osId === 'windows'
+        ? 'Includes typelang.cmd, tlc.cmd, and install.ps1'
+        : 'Includes executable typelang, tlc, and install.sh',
+  };
 }
 
-async function computeSha256Hex(bytes: Uint8Array): Promise<string | null> {
-  try {
-    if (!window.crypto?.subtle) return null;
-    const digest = await window.crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
-    return Array.from(new Uint8Array(digest))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-  } catch {
-    return null;
+function buildFallbackIncludedFiles(): CompilerReleaseManifest['includedFiles'] {
+  return [
+    { path: 'lib/typelang.cjs', description: 'Standalone compiler CLI (all npm deps inlined)' },
+    { path: 'runtime/tl_llvm_runtime.{c,h}', description: 'Native C11, LLVM opaque-ptr & WASI runtime' },
+    { path: 'runtime/tl_wasm_freestanding.c', description: 'Freestanding WebAssembly (wasm-js) runtime' },
+    { path: 'selfhost/pass*.tl', description: 'Staged self-hosted compiler source passes (0–7)' },
+    { path: 'bin/typelang, bin/tlc', description: 'OS launcher scripts (.cmd on Windows)' },
+    { path: 'install.sh / install.ps1', description: 'User-directory installer and PATH setup' },
+    { path: 'README.md', description: 'Quick-start guide and prerequisites' },
+  ];
+}
+
+function resolveCompilerManifest(
+  raw: CompilerReleaseManifest | null,
+  release: GitHubReleaseSummary | null
+): CompilerReleaseManifest | null {
+  if (!raw && !release) return null;
+
+  const version = release?.version || raw?.version || TYPELANG_VERSION;
+  const builtAt = release?.publishedAt || raw?.builtAt || '';
+  const platforms = {} as Record<CompilerPlatformId, CompilerPlatformBundle>;
+
+  for (const osId of PLATFORM_ORDER) {
+    const existing = raw?.platforms?.[osId];
+    const format: 'tar.gz' | 'zip' = osId === 'windows' ? 'zip' : 'tar.gz';
+    const expectedFilename = `typelang-${version}-${osId}.${format}`;
+    const asset = findReleaseAsset(release, expectedFilename, PLATFORM_ASSET_PATTERNS[osId]);
+    const filename = asset?.name || existing?.filename || expectedFilename;
+    const downloadUrl =
+      asset?.downloadUrl ||
+      (existing?.downloadUrl?.startsWith('https://') ? existing.downloadUrl : getReleaseAssetUrl(filename, version));
+    const commands = buildPlatformCommands(osId, filename);
+    const filenameChanged = existing && existing.filename !== filename;
+
+    platforms[osId] = {
+      id: osId,
+      label: existing?.label || PLATFORM_META[osId].label,
+      format,
+      filename,
+      downloadUrl,
+      sizeBytes: asset?.size || existing?.sizeBytes || 0,
+      sha256: asset?.sha256 || existing?.sha256 || '',
+      installCommand: filenameChanged || !existing?.installCommand ? commands.installCommand : existing.installCommand,
+      checksumCommand:
+        filenameChanged || !existing?.checksumCommand ? commands.checksumCommand : existing.checksumCommand,
+      extractHint: existing?.extractHint || commands.extractHint,
+      launcherNote: existing?.launcherNote || commands.launcherNote,
+    };
   }
+
+  return {
+    name: raw?.name || 'typelang-compiler',
+    displayName: raw?.displayName || 'TypeLang Compiler CLI',
+    version,
+    license: raw?.license || 'MIT',
+    nodeEngine: raw?.nodeEngine || 'Node.js 18+',
+    optionalNativeToolchain:
+      raw?.optionalNativeToolchain || 'clang 15+ (for --target native, wasm-wasi, wasm-js) or gcc (for --backend c)',
+    builtAt,
+    includedFiles: raw?.includedFiles?.length ? raw.includedFiles : buildFallbackIncludedFiles(),
+    platforms,
+  };
 }
 
 export const DownloadsPage: React.FC<DownloadsPageProps> = ({
@@ -154,30 +233,31 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
   const detectedOs = useMemo(() => detectClientOs(), []);
   const [selectedOs, setSelectedOs] = useState<CompilerPlatformId>(() => detectedOs || 'linux');
   const [manifest, setManifest] = useState<CompilerReleaseManifest | null>(null);
+  const [release, setRelease] = useState<GitHubReleaseSummary | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [isDownloading, setIsDownloading] = useState<boolean>(false);
   const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState<number>(0);
 
   useEffect(() => {
     let active = true;
     setLoadState('loading');
-    fetch(MANIFEST_URL, { cache: 'no-store' })
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<CompilerReleaseManifest>;
-      })
-      .then(data => {
-        if (!active) return;
-        setManifest(data);
+    const force = reloadTick > 0;
+    Promise.all([
+      fetchManifestWithFallback<CompilerReleaseManifest>(MANIFEST_FILENAME).catch(() => null),
+      fetchLatestGitHubRelease({ force }),
+    ]).then(([rawManifest, ghRelease]) => {
+      if (!active) return;
+      const resolved = resolveCompilerManifest(rawManifest, ghRelease);
+      setRelease(ghRelease);
+      if (resolved) {
+        setManifest(resolved);
         setLoadState('ready');
-      })
-      .catch(() => {
-        if (!active) return;
+      } else {
+        setManifest(null);
         setLoadState('error');
-      });
+      }
+    });
     return () => {
       active = false;
     };
@@ -185,6 +265,8 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
 
   const activeBundle = manifest?.platforms?.[selectedOs] ?? null;
   const version = manifest?.version || TYPELANG_VERSION;
+  const releasePageUrl = release?.htmlUrl || getReleaseTagUrl(version);
+  const checksumsUrl = release?.assets?.['SHA256SUMS.txt']?.downloadUrl || getReleaseAssetUrl('SHA256SUMS.txt', version);
 
   const handleCopy = async (key: string, text: string) => {
     const ok = await copyText(text);
@@ -195,81 +277,13 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
     }, 1800);
   };
 
-  const fetchVerifiedArchive = async (bundle: CompilerPlatformBundle): Promise<Uint8Array> => {
-    const verify = async (bytes: Uint8Array): Promise<boolean> => {
-      if (!isValidArchiveBytes(bytes, bundle.format)) return false;
-      if (bundle.sha256) {
-        const actualSha = await computeSha256Hex(bytes);
-        if (actualSha && actualSha !== bundle.sha256.toLowerCase()) return false;
-      }
-      return true;
-    };
-
-    const directCandidates = [bundle.downloadUrl, `/api/compiler/${bundle.id}`];
-    for (const url of directCandidates) {
-      try {
-        const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-        if (!res.ok) continue;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (await verify(bytes)) return bytes;
-      } catch {
-        // Fall through to next candidate
-      }
-    }
-
-    const b64Res = await fetch(`/api/compiler/${bundle.id}?encoding=base64`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!b64Res.ok) {
-      throw new Error(`HTTP ${b64Res.status}`);
-    }
-    const payload = (await b64Res.json()) as { base64?: string };
-    if (!payload?.base64) {
-      throw new Error('Server returned an empty archive payload.');
-    }
-    const binaryStr = window.atob(payload.base64);
-    const bytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
-    }
-    if (!(await verify(bytes))) {
-      throw new Error('Downloaded archive failed integrity verification.');
-    }
-    return bytes;
-  };
-
-  const handleDownload = async (bundleOverride?: CompilerPlatformBundle) => {
-    const bundle = bundleOverride || activeBundle;
-    if (!bundle || isDownloading) return;
-
-    setIsDownloading(true);
-    setDownloadError(null);
-    setDownloadFeedback(null);
-    try {
-      const bytes = await fetchVerifiedArchive(bundle);
-      const mimeType = bundle.format === 'zip' ? 'application/zip' : 'application/gzip';
-      const blob = new Blob([bytes as unknown as BlobPart], { type: mimeType });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = bundle.filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      setDownloadFeedback(`Downloaded and verified ${bundle.filename}`);
-      window.setTimeout(() => setDownloadFeedback(null), 3600);
-    } catch (err: any) {
-      setDownloadError(err?.message || `Unable to download ${bundle.filename}.`);
-    } finally {
-      setIsDownloading(false);
-    }
+  const notifyDownloadStarted = (bundle: CompilerPlatformBundle) => {
+    setDownloadFeedback(`Downloading ${bundle.filename} from GitHub Releases.`);
+    window.setTimeout(() => setDownloadFeedback(null), 3600);
   };
 
   const selectPlatform = (osId: CompilerPlatformId) => {
     setSelectedOs(osId);
-    setDownloadError(null);
     setDownloadFeedback(null);
   };
 
@@ -326,17 +340,27 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
           </nav>
 
           <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              onClick={() => handleDownload()}
-              disabled={!activeBundle || isDownloading}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>
-                {isDownloading ? 'Downloading…' : `Download ${PLATFORM_META[selectedOs].label}`}
-              </span>
-            </button>
+            {activeBundle ? (
+              <a
+                href={activeBundle.downloadUrl}
+                rel="noopener noreferrer"
+                onClick={() => notifyDownloadStarted(activeBundle)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>Download {PLATFORM_META[selectedOs].label}</span>
+              </a>
+            ) : (
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                <ExternalLink className="w-4 h-4 shrink-0" />
+                <span>GitHub Releases</span>
+              </a>
+            )}
           </div>
         </div>
       </header>
@@ -355,17 +379,30 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
             and user-directory install scripts.
           </p>
 
-          <p className="mt-5 text-xs font-mono text-slate-400 tabular-nums">
-            <span>v{version}</span>
-            {manifest?.builtAt && (
+          <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-slate-400 tabular-nums">
+            <a
+              href={releasePageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-slate-200 hover:text-indigo-300 transition-colors"
+            >
+              v{version}
+            </a>
+            {release?.prerelease && (
               <>
-                <span className="mx-2 text-slate-700">·</span>
-                <span>Built {formatDate(manifest.builtAt)}</span>
+                <span className="text-slate-700">·</span>
+                <span className="text-amber-300">pre-release</span>
               </>
             )}
-            <span className="mx-2 text-slate-700">·</span>
+            {manifest?.builtAt && (
+              <>
+                <span className="text-slate-700">·</span>
+                <span>{release?.publishedAt ? 'Published' : 'Built'} {formatDate(manifest.builtAt)}</span>
+              </>
+            )}
+            <span className="text-slate-700">·</span>
             <span>{manifest?.license || 'MIT'}</span>
-            <span className="mx-2 text-slate-700">·</span>
+            <span className="text-slate-700">·</span>
             <span>{manifest?.nodeEngine || 'Node.js 18+'}</span>
           </p>
         </div>
@@ -453,21 +490,31 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
             <div className="flex items-start gap-3 text-sm text-rose-300">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-400" />
               <div>
-                <p className="font-semibold text-white">Unable to load release manifest</p>
+                <p className="font-semibold text-white">Unable to load release metadata</p>
                 <p className="mt-1 text-slate-400">
-                  Check your connection and retry, or rebuild the bundles with{' '}
-                  <code className="font-mono text-slate-200">npm run build:compiler</code>.
+                  Check your connection and retry, or download directly from GitHub Releases.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setReloadTick(t => t + 1)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Retry</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition-colors duration-150 whitespace-nowrap"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>GitHub Releases</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setReloadTick(t => t + 1)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Retry</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -490,33 +537,26 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
                       <span className="mx-2 text-slate-700">·</span>
                       <span>.{activeBundle.format}</span>
                       <span className="mx-2 text-slate-700">·</span>
-                      <span>SHA-256 verified</span>
+                      <span>GitHub Release</span>
                     </p>
                     <p className="mt-3 text-sm text-slate-400">{activeBundle.launcherNote}</p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDownload(activeBundle)}
-                    disabled={isDownloading}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-700 disabled:cursor-wait text-white text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+                  <a
+                    href={activeBundle.downloadUrl}
+                    rel="noopener noreferrer"
+                    onClick={() => notifyDownloadStarted(activeBundle)}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
                   >
                     <Download className="w-4 h-4 shrink-0" />
-                    <span>{isDownloading ? 'Verifying…' : `Download for ${activeBundle.label}`}</span>
-                  </button>
+                    <span>Download for {activeBundle.label}</span>
+                  </a>
                 </div>
 
                 {downloadFeedback && (
                   <p className="mt-5 flex items-center gap-2 text-sm text-emerald-400">
                     <ShieldCheck className="w-4 h-4 shrink-0" />
                     <span>{downloadFeedback}</span>
-                  </p>
-                )}
-
-                {downloadError && (
-                  <p className="mt-5 flex items-center gap-2 text-sm text-rose-400">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{downloadError}</span>
                   </p>
                 )}
 
@@ -579,20 +619,22 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
 
                     <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-slate-950/60 border border-slate-800/80 px-4 py-2.5">
                       <code className="text-[11px] sm:text-xs font-mono text-slate-400 break-all tabular-nums">
-                        {activeBundle.sha256}
+                        {activeBundle.sha256 || 'See SHA256SUMS.txt on GitHub Releases'}
                       </code>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(`sha-${activeBundle.id}`, activeBundle.sha256)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-white transition-colors duration-150 cursor-pointer shrink-0"
-                        aria-label="Copy SHA-256 hash"
-                      >
-                        {copiedKey === `sha-${activeBundle.id}` ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
+                      {activeBundle.sha256 && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(`sha-${activeBundle.id}`, activeBundle.sha256)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-white transition-colors duration-150 cursor-pointer shrink-0"
+                          aria-label="Copy SHA-256 hash"
+                        >
+                          {copiedKey === `sha-${activeBundle.id}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -600,8 +642,26 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
 
               {/* All platforms quick list */}
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-800">
+                <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-sm font-semibold text-white">All platform archives</h3>
+                  <div className="flex items-center gap-4 text-xs">
+                    <a
+                      href={checksumsUrl}
+                      rel="noopener noreferrer"
+                      className="font-mono text-slate-400 hover:text-white transition-colors"
+                    >
+                      SHA256SUMS.txt
+                    </a>
+                    <a
+                      href={GITHUB_RELEASES_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 transition-colors"
+                    >
+                      <span>All releases</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 </div>
                 <ul className="divide-y divide-slate-800">
                   {PLATFORM_ORDER.map(osId => {
@@ -631,15 +691,15 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
                             {b.filename} · {formatBytes(b.sizeBytes)}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDownload(b)}
-                          disabled={isDownloading}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 hover:text-white transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        <a
+                          href={b.downloadUrl}
+                          rel="noopener noreferrer"
+                          onClick={() => notifyDownloadStarted(b)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 hover:text-white transition-colors duration-150 whitespace-nowrap"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>.{b.format}</span>
-                        </button>
+                        </a>
                       </li>
                     );
                   })}

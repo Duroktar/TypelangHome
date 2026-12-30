@@ -178,7 +178,7 @@ function main(): void {
     license: pkg.license || 'MIT',
     vscodeEngine: pkg.engines?.vscode || '^1.75.0',
     filename,
-    downloadUrl: `/downloads/${filename}`,
+    downloadUrl: `https://github.com/Duroktar/TypelangHome/releases/download/v${version}/${filename}`,
     sizeBytes,
     sha256,
     builtAt,

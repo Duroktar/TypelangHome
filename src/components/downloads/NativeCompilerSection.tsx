@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Copy, Check, Cpu, AlertCircle, Terminal, Settings2 } from 'lucide-react';
+import { Download, Copy, Check, Cpu, AlertCircle, Terminal, Settings2, ExternalLink } from 'lucide-react';
+import { TYPELANG_VERSION } from '../../lang/version';
+import {
+  GITHUB_RELEASES_URL,
+  GitHubReleaseSummary,
+  fetchLatestGitHubRelease,
+  fetchManifestWithFallback,
+  findReleaseAsset,
+  getReleaseAssetUrl,
+} from '../../lang/releases';
 
 export type NativeArtifactId = 'linux-x64' | 'wasm-wasi' | 'wasm-js';
 
@@ -31,7 +40,15 @@ export interface NativeReleaseManifest {
 }
 
 const NATIVE_ORDER: NativeArtifactId[] = ['linux-x64', 'wasm-wasi', 'wasm-js'];
-const NATIVE_MANIFEST_URL = '/downloads/native-manifest.json';
+const NATIVE_MANIFEST_FILENAME = 'native-manifest.json';
+
+const NATIVE_ASSET_PATTERNS: Record<NativeArtifactId, RegExp> = {
+  'linux-x64': /^typelang-native-[^-]+-linux-x64$/,
+  'wasm-wasi': /^typelang-native-[^-]+-wasm-wasi\.wasm$/,
+  'wasm-js': /^typelang-native-[^-]+-wasm-js\.wasm$/,
+};
+
+const WASM_JS_LOADER_PATTERN = /^typelang-native-[^-]+-wasm-js\.mjs$/;
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—';
@@ -66,30 +83,152 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
+function resolveNativeManifest(
+  raw: NativeReleaseManifest | null,
+  release: GitHubReleaseSummary | null
+): NativeReleaseManifest | null {
+  if (!raw && !release) return null;
+
+  const version = release?.version || raw?.version || TYPELANG_VERSION;
+  const builtAt = release?.publishedAt || raw?.builtAt || '';
+
+  const linuxFilenameDefault = `typelang-native-${version}-linux-x64`;
+  const wasiFilenameDefault = `typelang-native-${version}-wasm-wasi.wasm`;
+  const jsWasmFilenameDefault = `typelang-native-${version}-wasm-js.wasm`;
+  const jsLoaderFilenameDefault = `typelang-native-${version}-wasm-js.mjs`;
+
+  const linuxAsset = findReleaseAsset(release, linuxFilenameDefault, NATIVE_ASSET_PATTERNS['linux-x64']);
+  const wasiAsset = findReleaseAsset(release, wasiFilenameDefault, NATIVE_ASSET_PATTERNS['wasm-wasi']);
+  const jsWasmAsset = findReleaseAsset(release, jsWasmFilenameDefault, NATIVE_ASSET_PATTERNS['wasm-js']);
+  const jsLoaderAsset = findReleaseAsset(release, jsLoaderFilenameDefault, WASM_JS_LOADER_PATTERN);
+
+  if (!raw && !linuxAsset && !wasiAsset && !jsWasmAsset) return null;
+
+  const rawLinux = raw?.artifacts?.['linux-x64'];
+  const rawWasi = raw?.artifacts?.['wasm-wasi'];
+  const rawJs = raw?.artifacts?.['wasm-js'];
+
+  const linuxName = linuxAsset?.name || rawLinux?.filename || linuxFilenameDefault;
+  const wasiName = wasiAsset?.name || rawWasi?.filename || wasiFilenameDefault;
+  const jsWasmName = jsWasmAsset?.name || rawJs?.filename || jsWasmFilenameDefault;
+  const jsLoaderName = jsLoaderAsset?.name || rawJs?.loaderFilename || jsLoaderFilenameDefault;
+
+  return {
+    name: raw?.name || 'typelang-native',
+    displayName: raw?.displayName || 'TypeLang Native Compiler (Self-Hosted Pass 7)',
+    version,
+    sourceEntry: raw?.sourceEntry || 'selfhost/pass7_bootstrap.tl',
+    stage:
+      raw?.stage ||
+      'Pass 7 (self-hosted bootstrap compiler, unboxed arrays, flat records & JSON diagnostics)',
+    compiler: raw?.compiler || 'clang',
+    builtAt,
+    buildFromSourceCommand:
+      raw?.buildFromSourceCommand ||
+      'typelang build selfhost/pass7_bootstrap.tl --target native -o ~/.local/bin/typelang-native',
+    artifacts: {
+      'linux-x64': {
+        id: 'linux-x64',
+        label: rawLinux?.label || 'Linux x64 Executable',
+        targetTriple: rawLinux?.targetTriple || 'x86_64-pc-linux-gnu',
+        filename: linuxName,
+        downloadUrl:
+          linuxAsset?.downloadUrl ||
+          (rawLinux?.downloadUrl?.startsWith('https://')
+            ? rawLinux.downloadUrl
+            : getReleaseAssetUrl(linuxName, version)),
+        sizeBytes: linuxAsset?.size || rawLinux?.sizeBytes || 0,
+        sha256: linuxAsset?.sha256 || rawLinux?.sha256 || '',
+        runCommand:
+          rawLinux && rawLinux.filename === linuxName
+            ? rawLinux.runCommand
+            : `chmod +x ${linuxName} && mv ${linuxName} ~/.local/bin/typelang-native`,
+        checksumCommand:
+          rawLinux && rawLinux.filename === linuxName
+            ? rawLinux.checksumCommand
+            : `sha256sum ${linuxName}`,
+        notes:
+          rawLinux?.notes || 'Native ELF binary compiled from TypeLang via Clang opaque-ptr LLVM IR.',
+      },
+      'wasm-wasi': {
+        id: 'wasm-wasi',
+        label: rawWasi?.label || 'WASI WebAssembly Module',
+        targetTriple: rawWasi?.targetTriple || 'wasm32-wasip1',
+        filename: wasiName,
+        downloadUrl:
+          wasiAsset?.downloadUrl ||
+          (rawWasi?.downloadUrl?.startsWith('https://')
+            ? rawWasi.downloadUrl
+            : getReleaseAssetUrl(wasiName, version)),
+        sizeBytes: wasiAsset?.size || rawWasi?.sizeBytes || 0,
+        sha256: wasiAsset?.sha256 || rawWasi?.sha256 || '',
+        runCommand:
+          rawWasi && rawWasi.filename === wasiName
+            ? rawWasi.runCommand
+            : `wasmtime run ${wasiName}`,
+        checksumCommand:
+          rawWasi && rawWasi.filename === wasiName
+            ? rawWasi.checksumCommand
+            : `sha256sum ${wasiName}`,
+        notes:
+          rawWasi?.notes ||
+          'Cross-platform WASI preview1 binary runnable in wasmtime, wasmer, or Node WASI.',
+      },
+      'wasm-js': {
+        id: 'wasm-js',
+        label: rawJs?.label || 'Freestanding WASM (Browser/Node)',
+        targetTriple: rawJs?.targetTriple || 'wasm32-unknown-unknown',
+        filename: jsWasmName,
+        downloadUrl:
+          jsWasmAsset?.downloadUrl ||
+          (rawJs?.downloadUrl?.startsWith('https://')
+            ? rawJs.downloadUrl
+            : getReleaseAssetUrl(jsWasmName, version)),
+        loaderFilename: jsLoaderName,
+        loaderUrl:
+          jsLoaderAsset?.downloadUrl ||
+          (rawJs?.loaderUrl?.startsWith('https://')
+            ? rawJs.loaderUrl
+            : getReleaseAssetUrl(jsLoaderName, version)),
+        sizeBytes: jsWasmAsset?.size || rawJs?.sizeBytes || 0,
+        sha256: jsWasmAsset?.sha256 || rawJs?.sha256 || '',
+        runCommand:
+          rawJs && rawJs.filename === jsWasmName && rawJs.loaderFilename === jsLoaderName
+            ? rawJs.runCommand
+            : `node -e "import('./${jsLoaderName}').then(m => m.runMain(require('fs').readFileSync('./${jsWasmName}')))"`,
+        checksumCommand:
+          rawJs && rawJs.filename === jsWasmName
+            ? rawJs.checksumCommand
+            : `sha256sum ${jsWasmName}`,
+        notes:
+          rawJs?.notes ||
+          'Zero-WASI freestanding module with companion ES module host loader (.mjs).',
+      },
+    },
+  };
+}
+
 export const NativeCompilerSection: React.FC = () => {
   const [manifest, setManifest] = useState<NativeReleaseManifest | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch(NATIVE_MANIFEST_URL, { cache: 'no-store' })
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<NativeReleaseManifest>;
-      })
-      .then(data => {
-        if (!active) return;
-        setManifest(data);
+    Promise.all([
+      fetchManifestWithFallback<NativeReleaseManifest>(NATIVE_MANIFEST_FILENAME).catch(() => null),
+      fetchLatestGitHubRelease(),
+    ]).then(([rawManifest, ghRelease]) => {
+      if (!active) return;
+      const resolved = resolveNativeManifest(rawManifest, ghRelease);
+      if (resolved) {
+        setManifest(resolved);
         setLoadState('ready');
-      })
-      .catch(() => {
-        if (!active) return;
+      } else {
         setLoadState('error');
-      });
+      }
+    });
     return () => {
       active = false;
     };
@@ -103,56 +242,9 @@ export const NativeCompilerSection: React.FC = () => {
     }, 1800);
   };
 
-  const downloadFile = async (apiId: string, directUrl: string, filename: string) => {
-    setDownloadingId(apiId);
-    setError(null);
-    setFeedback(null);
-    try {
-      let bytes: Uint8Array | null = null;
-      for (const url of [directUrl, `/api/compiler/native/${apiId}`]) {
-        try {
-          const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-          if (res.ok) {
-            bytes = new Uint8Array(await res.arrayBuffer());
-            break;
-          }
-        } catch {
-          // Try next URL
-        }
-      }
-      if (!bytes) {
-        const res = await fetch(`/api/compiler/native/${apiId}?encoding=base64`, {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { base64?: string };
-        if (!data?.base64) throw new Error('Empty payload returned by server.');
-        const bin = window.atob(data.base64);
-        bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      }
-      const mime = filename.endsWith('.wasm')
-        ? 'application/wasm'
-        : filename.endsWith('.mjs')
-          ? 'text/javascript'
-          : 'application/octet-stream';
-      const blob = new Blob([bytes as unknown as BlobPart], { type: mime });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      setFeedback(`Downloaded ${filename}`);
-      window.setTimeout(() => setFeedback(null), 3200);
-    } catch (err: any) {
-      setError(err?.message || `Unable to download ${filename}.`);
-    } finally {
-      setDownloadingId(null);
-    }
+  const notifyDownload = (filename: string) => {
+    setFeedback(`Downloading ${filename} from GitHub Releases.`);
+    window.setTimeout(() => setFeedback(null), 3200);
   };
 
   return (
@@ -190,13 +282,20 @@ export const NativeCompilerSection: React.FC = () => {
       )}
 
       {loadState === 'error' && (
-        <div className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-6 flex items-center gap-3 text-sm text-slate-400">
-          <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
-          <span>
-            Native compiler manifest not found. Run{' '}
-            <code className="font-mono text-slate-200">npm run build:compiler</code> with Clang
-            installed to generate it.
-          </span>
+        <div className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-6 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-400">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
+            <span>Unable to load native compiler release metadata.</span>
+          </div>
+          <a
+            href={GITHUB_RELEASES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-indigo-400 hover:text-indigo-300 font-medium whitespace-nowrap"
+          >
+            <span>Open GitHub Releases</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
         </div>
       )}
 
@@ -204,9 +303,6 @@ export const NativeCompilerSection: React.FC = () => {
         <>
           {feedback && (
             <p className="mt-4 text-sm text-emerald-400 font-medium">{feedback}</p>
-          )}
-          {error && (
-            <p className="mt-4 text-sm text-rose-400 font-medium">{error}</p>
           )}
 
           <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -233,28 +329,26 @@ export const NativeCompilerSection: React.FC = () => {
                   </p>
 
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => downloadFile(art.id, art.downloadUrl, art.filename)}
-                      disabled={downloadingId !== null}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    <a
+                      href={art.downloadUrl}
+                      rel="noopener noreferrer"
+                      onClick={() => notifyDownload(art.filename)}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>{downloadingId === art.id ? 'Downloading…' : 'Download binary'}</span>
-                    </button>
+                      <span>Download binary</span>
+                    </a>
 
                     {art.loaderFilename && art.loaderUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadFile('wasm-js-loader', art.loaderUrl!, art.loaderFilename!)
-                        }
-                        disabled={downloadingId !== null}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
+                      <a
+                        href={art.loaderUrl}
+                        rel="noopener noreferrer"
+                        onClick={() => notifyDownload(art.loaderFilename!)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 hover:text-white transition-colors"
                       >
                         <Download className="w-3.5 h-3.5 shrink-0" />
                         <span>.mjs loader</span>
-                      </button>
+                      </a>
                     )}
                   </div>
 

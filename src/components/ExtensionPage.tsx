@@ -13,8 +13,18 @@ import {
   AlertCircle,
   ArrowRight,
   Monitor,
+  ExternalLink,
 } from 'lucide-react';
 import { TYPELANG_VERSION } from '../lang/version';
+import {
+  GITHUB_RELEASES_URL,
+  GitHubReleaseSummary,
+  fetchLatestGitHubRelease,
+  fetchManifestWithFallback,
+  findReleaseAsset,
+  getReleaseAssetUrl,
+  getReleaseTagUrl,
+} from '../lang/releases';
 
 interface ReleaseNoteGroup {
   version: string;
@@ -47,7 +57,8 @@ interface ExtensionPageProps {
   onOpenSpec?: () => void;
 }
 
-const MANIFEST_URL = '/downloads/extension-manifest.json';
+const MANIFEST_FILENAME = 'extension-manifest.json';
+const VSIX_ASSET_PATTERN = /^typelang-vscode-ext-.+\.vsix$/;
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—';
@@ -93,6 +104,39 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
+function resolveExtensionManifest(
+  raw: ExtensionReleaseManifest | null,
+  release: GitHubReleaseSummary | null
+): ExtensionReleaseManifest | null {
+  if (!raw && !release) return null;
+
+  const version = release?.version || raw?.version || TYPELANG_VERSION;
+  const expectedFilename = `typelang-vscode-ext-${version}.vsix`;
+  const asset = findReleaseAsset(release, expectedFilename, VSIX_ASSET_PATTERN);
+  if (!raw && !asset) return null;
+
+  const filename = asset?.name || raw?.filename || expectedFilename;
+  const downloadUrl =
+    asset?.downloadUrl ||
+    (raw?.downloadUrl?.startsWith('https://') ? raw.downloadUrl : getReleaseAssetUrl(filename, version));
+
+  return {
+    name: raw?.name || 'typelang-vscode-ext',
+    displayName: raw?.displayName || 'TypeLang',
+    publisher: raw?.publisher || 'typelang',
+    version,
+    description: raw?.description || 'VS Code extension for the TypeLang programming language.',
+    license: raw?.license || 'MIT',
+    vscodeEngine: raw?.vscodeEngine || '^1.75.0',
+    filename,
+    downloadUrl,
+    sizeBytes: asset?.size || raw?.sizeBytes || 0,
+    sha256: asset?.sha256 || raw?.sha256 || '',
+    builtAt: release?.publishedAt || raw?.builtAt || '',
+    releaseNotes: raw?.releaseNotes || [],
+  };
+}
+
 export const ExtensionPage: React.FC<ExtensionPageProps> = ({
   onNavigateHome,
   onNavigatePlayground,
@@ -101,30 +145,29 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
   onOpenSpec,
 }) => {
   const [manifest, setManifest] = useState<ExtensionReleaseManifest | null>(null);
+  const [release, setRelease] = useState<GitHubReleaseSummary | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [installMethod, setInstallMethod] = useState<'cli' | 'ui' | 'verify'>('cli');
   const [verifyPlatform, setVerifyPlatform] = useState<'unix' | 'windows'>('unix');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [downloadFeedback, setDownloadFeedback] = useState<boolean>(false);
-  const [isDownloading, setIsDownloading] = useState<boolean>(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch(MANIFEST_URL, { cache: 'no-store' })
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<ExtensionReleaseManifest>;
-      })
-      .then(data => {
-        if (!active) return;
-        setManifest(data);
+    Promise.all([
+      fetchManifestWithFallback<ExtensionReleaseManifest>(MANIFEST_FILENAME).catch(() => null),
+      fetchLatestGitHubRelease(),
+    ]).then(([rawManifest, ghRelease]) => {
+      if (!active) return;
+      setRelease(ghRelease);
+      const resolved = resolveExtensionManifest(rawManifest, ghRelease);
+      if (resolved) {
+        setManifest(resolved);
         setLoadState('ready');
-      })
-      .catch(() => {
-        if (!active) return;
+      } else {
         setLoadState('error');
-      });
+      }
+    });
     return () => {
       active = false;
     };
@@ -139,103 +182,14 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
     }, 1800);
   };
 
-  const isValidZipBytes = (bytes: Uint8Array): boolean =>
-    bytes.length >= 4 &&
-    bytes[0] === 0x50 &&
-    bytes[1] === 0x4b &&
-    bytes[2] === 0x03 &&
-    bytes[3] === 0x04;
-
-  const computeSha256Hex = async (bytes: Uint8Array): Promise<string | null> => {
-    try {
-      if (!window.crypto?.subtle) return null;
-      const digest = await window.crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
-      return Array.from(new Uint8Array(digest))
-        .map(b => b.toString(16).padStart(2, '0'))
-        .join('');
-    } catch {
-      return null;
-    }
-  };
-
-  const fetchVerifiedVsixBytes = async (expectedSha256?: string): Promise<Uint8Array> => {
-    const verify = async (bytes: Uint8Array): Promise<boolean> => {
-      if (!isValidZipBytes(bytes)) return false;
-      if (expectedSha256) {
-        const actualSha = await computeSha256Hex(bytes);
-        if (actualSha && actualSha !== expectedSha256.toLowerCase()) return false;
-      }
-      return true;
-    };
-
-    // 1. Try direct same-origin binary fetch (avoids anchor-navigation cookie checks)
-    const directCandidates = [
-      manifest?.downloadUrl || `/downloads/${filename}`,
-      '/api/extension/vsix',
-    ];
-    for (const url of directCandidates) {
-      try {
-        const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-        if (!res.ok) continue;
-        const buf = await res.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        if (await verify(bytes)) return bytes;
-      } catch {
-        // Fall through to next candidate
-      }
-    }
-
-    // 2. Fallback to JSON base64 API route in case a reverse proxy intercepts binary attachments
-    const b64Res = await fetch('/api/extension/vsix?encoding=base64', {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!b64Res.ok) {
-      throw new Error(`HTTP ${b64Res.status}`);
-    }
-    const payload = (await b64Res.json()) as { base64?: string };
-    if (!payload?.base64) {
-      throw new Error('Server returned an empty package payload.');
-    }
-    const binaryStr = window.atob(payload.base64);
-    const bytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
-    }
-    if (!(await verify(bytes))) {
-      throw new Error('Downloaded archive failed integrity verification.');
-    }
-    return bytes;
-  };
-
-  const handleDownload = async (e?: React.MouseEvent) => {
-    if (e) e.preventDefault();
-    if (!manifest || isDownloading) return;
-    setIsDownloading(true);
-    setDownloadError(null);
-    setDownloadFeedback(false);
-    try {
-      const bytes = await fetchVerifiedVsixBytes(manifest.sha256);
-      const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = manifest.filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      setDownloadFeedback(true);
-      window.setTimeout(() => setDownloadFeedback(false), 3200);
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Unable to download the verified .vsix archive.');
-    } finally {
-      setIsDownloading(false);
-    }
+  const notifyDownloadStarted = () => {
+    setDownloadFeedback(true);
+    window.setTimeout(() => setDownloadFeedback(false), 3200);
   };
 
   const version = manifest?.version || TYPELANG_VERSION;
   const filename = manifest?.filename || `typelang-vscode-ext-${version}.vsix`;
+  const releasePageUrl = release?.htmlUrl || getReleaseTagUrl(version);
   const cliInstallCmd = `code --install-extension ${filename}`;
   const vscodiumInstallCmd = `codium --install-extension ${filename}`;
   const unixShaCmd = `shasum -a 256 ${filename}\n# or on Linux:\nsha256sum ${filename}`;
@@ -303,24 +257,25 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
 
           <div className="flex items-center shrink-0">
             {manifest ? (
-              <button
-                type="button"
-                onClick={handleDownload}
-                disabled={isDownloading}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-700 disabled:cursor-wait text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span>{isDownloading ? 'Downloading…' : 'Download .vsix'}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 text-slate-400 text-sm font-semibold whitespace-nowrap shrink-0 cursor-not-allowed"
+              <a
+                href={manifest.downloadUrl}
+                rel="noopener noreferrer"
+                onClick={notifyDownloadStarted}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>Download .vsix</span>
-              </button>
+              </a>
+            ) : (
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                <ExternalLink className="w-4 h-4 shrink-0" />
+                <span>GitHub Releases</span>
+              </a>
             )}
           </div>
         </div>
@@ -358,26 +313,27 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
                 {manifest ? (
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    disabled={isDownloading}
-                    className="inline-flex items-center gap-2.5 px-6 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-700 disabled:cursor-wait text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+                  <a
+                    href={manifest.downloadUrl}
+                    rel="noopener noreferrer"
+                    onClick={notifyDownloadStarted}
+                    className="inline-flex items-center gap-2.5 px-6 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
                   >
                     <Download className="w-4 h-4 shrink-0" />
-                    <span>{isDownloading ? 'Verifying & downloading…' : `Download ${filename}`}</span>
-                  </button>
+                    <span>Download {filename}</span>
+                  </a>
                 ) : loadState === 'loading' ? (
                   <div className="h-11 w-64 rounded-lg bg-slate-800/80 animate-pulse" aria-label="Loading release metadata" />
                 ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex items-center gap-2.5 px-6 py-3 rounded-lg bg-slate-800 text-slate-400 text-sm font-semibold whitespace-nowrap shrink-0 cursor-not-allowed"
+                  <a
+                    href={GITHUB_RELEASES_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2.5 px-6 py-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>Package Unavailable</span>
-                  </button>
+                    <ExternalLink className="w-4 h-4 shrink-0" />
+                    <span>View on GitHub Releases</span>
+                  </a>
                 )}
 
                 <button
@@ -392,13 +348,7 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
 
               {downloadFeedback && manifest && (
                 <p role="status" className="text-sm text-emerald-400">
-                  Verified and downloaded <span className="font-mono">{manifest.filename}</span> ({formatBytes(manifest.sizeBytes)}).
-                </p>
-              )}
-
-              {downloadError && (
-                <p role="alert" className="text-sm text-rose-400">
-                  {downloadError}
+                  Downloading <span className="font-mono">{manifest.filename}</span> ({formatBytes(manifest.sizeBytes)}) from GitHub Releases.
                 </p>
               )}
 
@@ -409,9 +359,18 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
                 >
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-medium text-white">Release manifest not found</p>
+                    <p className="font-medium text-white">Unable to load release metadata</p>
                     <p className="mt-1 text-slate-400">
-                      Run <code className="font-mono text-slate-200">npm run build:vsix</code> to generate the local <code className="font-mono text-slate-200">.vsix</code> package and metadata manifest.
+                      Check your connection or download directly from{' '}
+                      <a
+                        href={GITHUB_RELEASES_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                      >
+                        GitHub Releases
+                      </a>
+                      .
                     </p>
                   </div>
                 </div>
@@ -422,9 +381,21 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
                 {manifest?.builtAt && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">Built {formatDate(manifest.builtAt)}</span>
+                    <span className="tabular-nums">
+                      {release?.publishedAt ? 'Published' : 'Built'} {formatDate(manifest.builtAt)}
+                    </span>
                   </>
                 )}
+                <span aria-hidden="true">·</span>
+                <a
+                  href={releasePageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors"
+                >
+                  <span>GitHub Release</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
               </div>
             </div>
 
@@ -808,6 +779,14 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
                 Language Spec
               </button>
             )}
+            <a
+              href={GITHUB_RELEASES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-white transition-colors"
+            >
+              Releases
+            </a>
           </div>
         </div>
       </footer>
