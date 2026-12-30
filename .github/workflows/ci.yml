@@ -65,6 +65,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
+            src/lsp/package-lock.json
             src/vscode-ext/package-lock.json
 
       - name: Install Clang, LLD, and GCC
@@ -88,9 +89,10 @@ jobs:
           mv ~/.local/wasi-sdk-${WASI_SDK_FULL}-x86_64-linux ~/.local/wasi-sdk
           rm -f /tmp/wasi-sdk.tar.gz
 
-      - name: Install root and VS Code extension dependencies
+      - name: Install root, LSP, and VS Code extension dependencies
         run: |
           npm ci
+          npm --prefix src/lsp ci
           npm --prefix src/vscode-ext ci
 
       - name: Build CLI and VS Code extension (.vsix + DAP adapter)
