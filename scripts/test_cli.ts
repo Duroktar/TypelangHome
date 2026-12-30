@@ -5,10 +5,17 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import http from 'http';
+import crypto from 'crypto';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { runCli, cliRegistry } from '../src/cli/index';
 import { Command, CommandContext } from '../src/cli/types';
-import { parseManifestText, parseLockfile, stringifyLockfile } from '../src/lang/manifest';
+import {
+  parseManifestText,
+  parseLockfile,
+  stringifyLockfile,
+  upsertTypeLangVersionInManifestText,
+} from '../src/lang/manifest';
 import { executeBrowserCliCommand } from '../src/lang/browser_cli';
 import { VirtualSystemHost } from '../src/lang/vfs';
 import { sha256Text } from '../src/lang/sha256';
@@ -2198,6 +2205,386 @@ println(describeRes(Ok(None)));
         if (outC !== expected) {
           throw new Error(`C11 parity mismatch.\nExpected:\n${expected}\nActual:\n${outC}`);
         }
+      },
+    },
+    {
+      name: 'cli: upgrade/use command registration & detached update alias',
+      fn: async () => {
+        if (cliRegistry.get('upgrade')?.name !== 'upgrade') {
+          throw new Error('Expected `upgrade` to resolve to upgrade command');
+        }
+        if (cliRegistry.get('self-update')?.name !== 'upgrade') {
+          throw new Error('Expected `self-update` alias to resolve to upgrade command');
+        }
+        if (cliRegistry.get('update')?.name !== 'update') {
+          throw new Error('Expected `update` to remain registered for dependencies');
+        }
+        if (cliRegistry.get('up')?.name !== 'update') {
+          throw new Error('Expected `up` alias to remain on update command');
+        }
+        if (cliRegistry.get('use')?.name !== 'use' || cliRegistry.get('versions')?.name !== 'use') {
+          throw new Error('Expected `use` and `versions` alias to resolve to use command');
+        }
+      },
+    },
+    {
+      name: 'cli: upgrade & use (releases API, manifest fallback, SHA-256, additive artifacts, migration, switch, prune)',
+      fn: async () => {
+        const sandbox = path.join(tmpDir, 'ver-mgr-e2e');
+        const tlHome = path.join(sandbox, 'home');
+        const binDir = path.join(sandbox, 'bin');
+        const fixtureDir = path.join(sandbox, 'fixtures');
+        fs.mkdirSync(fixtureDir, { recursive: true });
+
+        // Helper to build a tiny valid .tar.gz bundle for a mock version
+        const makeMockTarGz = (ver: string): { path: string; bytes: Buffer; sha256: string } => {
+          const stage = path.join(fixtureDir, `stage-${ver}`);
+          const folder = `typelang-${ver}-linux`;
+          const root = path.join(stage, folder);
+          fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
+          fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+          fs.mkdirSync(path.join(root, 'runtime'), { recursive: true });
+          fs.writeFileSync(
+            path.join(root, 'lib', 'typelang.cjs'),
+            `console.log('Version: ${ver}');\n`,
+            'utf8'
+          );
+          const launcher = `#!/usr/bin/env sh\nnode "$(dirname "$0")/../lib/typelang.cjs" "$@"\n`;
+          fs.writeFileSync(path.join(root, 'bin', 'typelang'), launcher, { mode: 0o755 });
+          fs.writeFileSync(path.join(root, 'bin', 'tlc'), launcher, { mode: 0o755 });
+          fs.writeFileSync(path.join(root, 'README.md'), `# Mock v${ver}\n`, 'utf8');
+          const outTar = path.join(fixtureDir, `${folder}.tar.gz`);
+          execFileSync('tar', ['-czf', outTar, '-C', stage, folder]);
+          const bytes = fs.readFileSync(outTar);
+          const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+          return { path: outTar, bytes, sha256 };
+        };
+
+        const pkg080 = makeMockTarGz('0.8.0');
+        const pkg090 = makeMockTarGz('0.9.0');
+        const nativeBytes = Buffer.from('#!/usr/bin/env sh\necho native-0.8.0\n', 'utf8');
+        const nativeSha = crypto.createHash('sha256').update(nativeBytes).digest('hex');
+        const wasiBytes = Buffer.from('mock-wasi-binary');
+        const wasiSha = crypto.createHash('sha256').update(wasiBytes).digest('hex');
+        const wasmJsBytes = Buffer.from('mock-wasm-js-binary');
+        const wasmJsSha = crypto.createHash('sha256').update(wasmJsBytes).digest('hex');
+        const loaderBytes = Buffer.from('export function runMain() {}\n');
+        const loaderSha = crypto.createHash('sha256').update(loaderBytes).digest('hex');
+
+        let mode: 'releases' | 'fallback' | 'bad-sha' = 'releases';
+        let baseUrl = '';
+
+        const server = http.createServer((req, res) => {
+          const urlPath = (req.url || '').split('?')[0];
+
+          if (urlPath === '/api/repos/Duroktar/TypelangHome/releases') {
+            if (mode === 'fallback') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end('[]');
+              return;
+            }
+            const badSha = mode === 'bad-sha';
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify([
+              {
+                tag_name: 'v0.9.0',
+                published_at: '2026-12-20T00:00:00Z',
+                body: 'Release 0.9.0 notes',
+                assets: [
+                  {
+                    name: 'typelang-0.9.0-linux.tar.gz',
+                    browser_download_url: `${baseUrl}/dl/typelang-0.9.0-linux.tar.gz`,
+                    size: pkg090.bytes.length,
+                    digest: `sha256:${badSha ? '0'.repeat(64) : pkg090.sha256}`,
+                  },
+                ],
+              },
+              {
+                tag_name: 'v0.8.0',
+                published_at: '2026-12-10T00:00:00Z',
+                body: 'Release 0.8.0 notes',
+                assets: [
+                  {
+                    name: 'typelang-0.8.0-linux.tar.gz',
+                    browser_download_url: `${baseUrl}/dl/typelang-0.8.0-linux.tar.gz`,
+                    size: pkg080.bytes.length,
+                    digest: `sha256:${pkg080.sha256}`,
+                  },
+                  {
+                    name: 'typelang-native-0.8.0-linux-x64',
+                    browser_download_url: `${baseUrl}/dl/typelang-native-0.8.0-linux-x64`,
+                    size: nativeBytes.length,
+                    digest: `sha256:${nativeSha}`,
+                  },
+                  {
+                    name: 'typelang-native-0.8.0-wasm-wasi.wasm',
+                    browser_download_url: `${baseUrl}/dl/typelang-native-0.8.0-wasm-wasi.wasm`,
+                    size: wasiBytes.length,
+                    digest: `sha256:${wasiSha}`,
+                  },
+                  {
+                    name: 'typelang-native-0.8.0-wasm-js.wasm',
+                    browser_download_url: `${baseUrl}/dl/typelang-native-0.8.0-wasm-js.wasm`,
+                    size: wasmJsBytes.length,
+                    digest: `sha256:${wasmJsSha}`,
+                  },
+                  {
+                    name: 'typelang-native-0.8.0-wasm-js.mjs',
+                    browser_download_url: `${baseUrl}/dl/typelang-native-0.8.0-wasm-js.mjs`,
+                    size: loaderBytes.length,
+                    digest: `sha256:${loaderSha}`,
+                  },
+                ],
+              },
+            ]));
+            return;
+          }
+
+          if (urlPath === '/raw/compiler-manifest.json') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+              version: '0.8.0',
+              platforms: {
+                linux: {
+                  id: 'linux',
+                  format: 'tar.gz',
+                  filename: 'typelang-0.8.0-linux.tar.gz',
+                  sizeBytes: pkg080.bytes.length,
+                  sha256: pkg080.sha256,
+                },
+              },
+            }));
+            return;
+          }
+          if (urlPath === '/raw/native-manifest.json') {
+            res.writeHead(404);
+            res.end('not found');
+            return;
+          }
+          if (urlPath === '/dl/typelang-0.8.0-linux.tar.gz' || urlPath === '/raw/typelang-0.8.0-linux.tar.gz') {
+            res.writeHead(200, { 'Content-Type': 'application/gzip' });
+            res.end(pkg080.bytes);
+            return;
+          }
+          if (urlPath === '/dl/typelang-0.9.0-linux.tar.gz') {
+            res.writeHead(200, { 'Content-Type': 'application/gzip' });
+            res.end(pkg090.bytes);
+            return;
+          }
+          if (urlPath === '/dl/typelang-native-0.8.0-linux-x64') {
+            res.writeHead(200);
+            res.end(nativeBytes);
+            return;
+          }
+          if (urlPath === '/dl/typelang-native-0.8.0-wasm-wasi.wasm') {
+            res.writeHead(200);
+            res.end(wasiBytes);
+            return;
+          }
+          if (urlPath === '/dl/typelang-native-0.8.0-wasm-js.wasm') {
+            res.writeHead(200);
+            res.end(wasmJsBytes);
+            return;
+          }
+          if (urlPath === '/dl/typelang-native-0.8.0-wasm-js.mjs') {
+            res.writeHead(200);
+            res.end(loaderBytes);
+            return;
+          }
+          res.writeHead(404);
+          res.end('nope');
+        });
+
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        const addr = server.address() as any;
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+
+        const savedEnv = {
+          TYPELANG_HOME: process.env.TYPELANG_HOME,
+          TYPELANG_BIN_DIR: process.env.TYPELANG_BIN_DIR,
+          TYPELANG_RELEASE_API_BASE: process.env.TYPELANG_RELEASE_API_BASE,
+          TYPELANG_RAW_BASE: process.env.TYPELANG_RAW_BASE,
+        };
+        process.env.TYPELANG_HOME = tlHome;
+        process.env.TYPELANG_BIN_DIR = binDir;
+        process.env.TYPELANG_RELEASE_API_BASE = `${baseUrl}/api`;
+        process.env.TYPELANG_RAW_BASE = `${baseUrl}/raw`;
+
+        try {
+          // Seed a legacy flat install to verify migration preserves it
+          fs.mkdirSync(path.join(tlHome, 'lib'), { recursive: true });
+          fs.mkdirSync(path.join(tlHome, 'bin'), { recursive: true });
+          fs.writeFileSync(path.join(tlHome, 'lib', 'typelang.cjs'), `console.log('Version: 0.6.0');\n`, 'utf8');
+
+          // 1. Check via GitHub Releases API
+          const checkRel = await captureOutput(() => runCli(['upgrade', '--check', '--json'], { cwd: sandbox }));
+          if (checkRel.code !== 0) throw new Error(`upgrade --check failed: ${checkRel.stderr}`);
+          const checkJson = JSON.parse(checkRel.stdout);
+          if (checkJson.source !== 'github-release' || checkJson.latestVersion !== '0.9.0') {
+            throw new Error(`Unexpected release check payload: ${checkRel.stdout}`);
+          }
+
+          // 2. Check manifest fallback when releases API returns []
+          mode = 'fallback';
+          const checkFb = await captureOutput(() => runCli(['upgrade', '--check', '--json'], { cwd: sandbox }));
+          if (checkFb.code !== 0) throw new Error(`fallback check failed: ${checkFb.stderr}`);
+          const fbJson = JSON.parse(checkFb.stdout);
+          if (fbJson.source !== 'manifest' || fbJson.latestVersion !== '0.8.0') {
+            throw new Error(`Unexpected fallback check payload: ${checkFb.stdout}`);
+          }
+
+          // 3. Install 0.8.0 CLI bundle (also migrates flat 0.6.0)
+          mode = 'releases';
+          const inst080 = await captureOutput(() => runCli(['upgrade', '0.8.0', '--json'], { cwd: sandbox }));
+          if (inst080.code !== 0) throw new Error(`upgrade 0.8.0 failed: ${inst080.stdout} ${inst080.stderr}`);
+          const inst080Json = JSON.parse(inst080.stdout);
+          if (inst080Json.migratedFrom !== '0.6.0') {
+            throw new Error(`Expected flat install migration from 0.6.0, got ${inst080Json.migratedFrom}`);
+          }
+          if (!fs.existsSync(path.join(tlHome, 'versions', '0.6.0', 'lib', 'typelang.cjs'))) {
+            throw new Error('Migrated v0.6.0 was not preserved');
+          }
+
+          // 4. Additive --native --wasm install reuses cached cli bundle
+          const addArts = await captureOutput(() => runCli(['upgrade', '0.8.0', '--native', '--wasm', '--json'], { cwd: sandbox }));
+          if (addArts.code !== 0) throw new Error(`additive upgrade failed: ${addArts.stdout} ${addArts.stderr}`);
+          const addJson = JSON.parse(addArts.stdout);
+          if (!addJson.skippedArtifacts.includes('cli')) {
+            throw new Error(`Expected cli to be reused from cache: ${addArts.stdout}`);
+          }
+          if (!fs.existsSync(path.join(binDir, 'typelang-native'))) {
+            throw new Error('Expected typelang-native symlink in binDir');
+          }
+          if (!fs.existsSync(path.join(tlHome, 'versions', '0.8.0', 'native', 'typelang-native-wasm-js.mjs'))) {
+            throw new Error('Expected wasm-js loader to be installed');
+          }
+
+          // 5. Reject bad SHA-256 without disturbing active v0.8.0
+          mode = 'bad-sha';
+          const badRes = await captureOutput(() => runCli(['upgrade', '0.9.0', '--json'], { cwd: sandbox }));
+          if (badRes.code === 0 || !badRes.stdout.includes('SHA-256')) {
+            throw new Error(`Expected SHA-256 failure for corrupted 0.9.0, got code=${badRes.code} out=${badRes.stdout}`);
+          }
+          if (fs.existsSync(path.join(tlHome, 'versions', '0.9.0'))) {
+            throw new Error('Corrupted 0.9.0 should not be promoted into versions/');
+          }
+
+          // 6. Install valid 0.9.0 & verify typelang-native unlink on switch
+          mode = 'releases';
+          const inst090 = await captureOutput(() => runCli(['upgrade', '0.9.0', '--json'], { cwd: sandbox }));
+          if (inst090.code !== 0) throw new Error(`upgrade 0.9.0 failed: ${inst090.stdout}`);
+          if (fs.existsSync(path.join(binDir, 'typelang-native'))) {
+            throw new Error('typelang-native link should be removed when switching to version without native binary');
+          }
+
+          // 7. Refuse removing active version 0.9.0
+          const rmActive = await captureOutput(() => runCli(['use', '--remove', '0.9.0'], { cwd: sandbox }));
+          if (rmActive.code === 0) throw new Error('Expected removing active version to fail');
+
+          // 8. Switch back to 0.8.0 (native re-links) and prune keeping 1
+          const sw080 = await captureOutput(() => runCli(['use', '0.8.0', '--json'], { cwd: sandbox }));
+          if (sw080.code !== 0) throw new Error(`use 0.8.0 failed: ${sw080.stdout}`);
+          if (!JSON.parse(sw080.stdout).nativeLinked) {
+            throw new Error('Expected nativeLinked=true when switching back to 0.8.0');
+          }
+
+          const pruneRes = await captureOutput(() => runCli(['use', '--prune', '--keep', '1', '--json'], { cwd: sandbox }));
+          if (pruneRes.code !== 0) throw new Error(`prune failed: ${pruneRes.stdout}`);
+          const pruneJson = JSON.parse(pruneRes.stdout);
+          if (!pruneJson.removed.includes('0.6.0') || !pruneJson.removed.includes('0.9.0')) {
+            throw new Error(`Expected 0.6.0 and 0.9.0 pruned, got: ${pruneRes.stdout}`);
+          }
+          if (!fs.existsSync(path.join(tlHome, 'versions', '0.8.0'))) {
+            throw new Error('Active version 0.8.0 must survive prune');
+          }
+        } finally {
+          for (const [k, v] of Object.entries(savedEnv)) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+          }
+          await new Promise<void>(resolve => server.close(() => resolve()));
+        }
+      },
+    },
+    {
+      name: 'cli: project version pinning (dotfile, manifest, comments, mismatch stderr, strict mode)',
+      fn: async () => {
+        const proj = path.join(tmpDir, 'pin-project');
+        fs.mkdirSync(proj, { recursive: true });
+
+        // 1. Comment-preserving TOML & JSONC updaters
+        const tomlRaw = `# header comment\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\n`;
+        const tomlUpd = upsertTypeLangVersionInManifestText(tomlRaw, 'toml', 'v0.6.0');
+        if (!tomlUpd.includes('# header comment') || !tomlUpd.includes('typelang = "0.6.0"')) {
+          throw new Error(`TOML pin insert failed:\n${tomlUpd}`);
+        }
+        const tomlUpd2 = upsertTypeLangVersionInManifestText(tomlUpd, 'toml', '0.7.0');
+        if (!tomlUpd2.includes('typelang = "0.7.0"') || tomlUpd2.includes('0.6.0')) {
+          throw new Error(`TOML pin update failed:\n${tomlUpd2}`);
+        }
+
+        const jsoncRaw = `// keep me\n{\n  "name": "demo",\n  "version": "0.1.0",\n  "paths": {}\n}\n`;
+        const jsoncUpd = upsertTypeLangVersionInManifestText(jsoncRaw, 'jsonc', '0.6.0');
+        if (!jsoncUpd.includes('// keep me') || parseManifestText(jsoncUpd, 'jsonc').typelang !== '0.6.0') {
+          throw new Error(`JSONC pin insert failed:\n${jsoncUpd}`);
+        }
+
+        // 2. `typelang init --yes` stamps current TYPELANG_VERSION
+        const initRes = await captureOutput(() => runCli(['init', '--yes', '--name', 'pin-demo'], { cwd: proj }));
+        if (initRes.code !== 0) throw new Error(`init failed: ${initRes.stderr}`);
+        const initManifest = parseManifestText(fs.readFileSync(path.join(proj, 'typelang.toml'), 'utf8'), 'toml');
+        if (initManifest.typelang !== TYPELANG_VERSION) {
+          throw new Error(`Expected init to stamp typelang=${TYPELANG_VERSION}, got ${initManifest.typelang}`);
+        }
+
+        // 3. Pin mismatch emits warning on stderr while leaving stdout clean
+        const updatedToml = upsertTypeLangVersionInManifestText(
+          fs.readFileSync(path.join(proj, 'typelang.toml'), 'utf8'),
+          'toml',
+          '0.1.0'
+        );
+        fs.writeFileSync(path.join(proj, 'typelang.toml'), updatedToml, 'utf8');
+        const checkFile = path.join(proj, 'src', 'greet.tl');
+        const warnRun = await captureOutput(() => runCli(['check', checkFile, '--json'], { cwd: proj }));
+        if (warnRun.code !== 0) throw new Error(`check should still succeed without strict mode: ${warnRun.stderr}`);
+        if (!warnRun.stderr.includes('v0.1.0')) {
+          throw new Error(`Expected stderr warning mentioning v0.1.0, got: ${warnRun.stderr}`);
+        }
+        // Verify stdout stays pure JSON
+        JSON.parse(warnRun.stdout);
+
+        // 4. Dotfile takes precedence over manifest and warns about conflict
+        fs.writeFileSync(path.join(proj, '.typelang-version'), '# local override\n0.2.0\n', 'utf8');
+        const conflictRun = await captureOutput(() => runCli(['check', checkFile], { cwd: proj }));
+        if (!conflictRun.stderr.includes('v0.2.0') || !conflictRun.stderr.includes('conflict')) {
+          throw new Error(`Expected dotfile precedence + conflict warning, got: ${conflictRun.stderr}`);
+        }
+
+        // 5. TYPELANG_STRICT_VERSION=1 fails with exit code 1
+        process.env.TYPELANG_STRICT_VERSION = '1';
+        try {
+          const strictRun = await captureOutput(() => runCli(['check', checkFile], { cwd: proj }));
+          if (strictRun.code !== 1) throw new Error(`Expected strict mismatch exit code 1, got ${strictRun.code}`);
+        } finally {
+          delete process.env.TYPELANG_STRICT_VERSION;
+        }
+
+        // 6. TYPELANG_NO_VERSION_WARN=1 suppresses warning
+        process.env.TYPELANG_NO_VERSION_WARN = '1';
+        try {
+          const quietRun = await captureOutput(() => runCli(['check', checkFile], { cwd: proj }));
+          if (quietRun.stderr.includes('v0.2.0')) {
+            throw new Error(`Expected warning to be suppressed, got: ${quietRun.stderr}`);
+          }
+        } finally {
+          delete process.env.TYPELANG_NO_VERSION_WARN;
+        }
+
+        // 7. `use --pin` writes manifest / dotfile cleanly
+        const pinOnly = await captureOutput(() => runCli(['use', '--pin', '--manifest', '--json'], { cwd: proj }));
+        if (pinOnly.code !== 0) throw new Error(`use --pin --manifest failed: ${pinOnly.stdout} ${pinOnly.stderr}`);
+        const reParsed = parseManifestText(fs.readFileSync(path.join(proj, 'typelang.toml'), 'utf8'), 'toml');
+        if (!reParsed.typelang) throw new Error('Expected typelang field written to typelang.toml');
       },
     },
   ];

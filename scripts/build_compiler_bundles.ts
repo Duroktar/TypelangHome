@@ -225,20 +225,60 @@ set -e
 SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$0")" >/dev/null 2>&1 && pwd)"
 INSTALL_HOME="\${TYPELANG_HOME:-$HOME/.local/share/typelang}"
 BIN_DIR="\${TYPELANG_BIN_DIR:-$HOME/.local/bin}"
+VERSION="${version}"
+VERSION_DIR="$INSTALL_HOME/versions/$VERSION"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Warning: Node.js 18+ was not found on your PATH." >&2
   echo "TypeLang requires Node.js 18 or newer to run: https://nodejs.org/" >&2
 fi
 
-echo "Installing TypeLang v${version} to $INSTALL_HOME ..."
-rm -rf "$INSTALL_HOME"
-mkdir -p "$INSTALL_HOME" "$BIN_DIR"
-cp -R "$SCRIPT_DIR/bin" "$SCRIPT_DIR/lib" "$SCRIPT_DIR/runtime" "$SCRIPT_DIR/README.md" "$INSTALL_HOME/"
-chmod 0755 "$INSTALL_HOME/bin/typelang" "$INSTALL_HOME/bin/tlc"
+echo "Installing TypeLang v$VERSION to $VERSION_DIR ..."
+mkdir -p "$INSTALL_HOME/versions" "$BIN_DIR"
 
-ln -sf "$INSTALL_HOME/bin/typelang" "$BIN_DIR/typelang"
-ln -sf "$INSTALL_HOME/bin/tlc" "$BIN_DIR/tlc"
+# Preserve existing flat install as a versioned rollback entry if present
+if [ -f "$INSTALL_HOME/lib/typelang.cjs" ] && [ ! -e "$INSTALL_HOME/current" ]; then
+  OLD_VER="$(node "$INSTALL_HOME/lib/typelang.cjs" --version 2>/dev/null | sed -n 's/.*Version:[[:space:]]*v\\?\\([0-9][0-9.]*\\).*/\\1/p' | head -n 1 || true)"
+  if [ -z "$OLD_VER" ]; then OLD_VER="0.0.0"; fi
+  OLD_DIR="$INSTALL_HOME/versions/$OLD_VER"
+  mkdir -p "$OLD_DIR"
+  for item in bin lib runtime selfhost README.md; do
+    if [ -e "$INSTALL_HOME/$item" ] && [ ! -e "$OLD_DIR/$item" ]; then
+      mv "$INSTALL_HOME/$item" "$OLD_DIR/$item"
+    fi
+  done
+  echo "Preserved previous install as v$OLD_VER in $OLD_DIR"
+fi
+
+rm -rf "$VERSION_DIR"
+mkdir -p "$VERSION_DIR"
+cp -R "$SCRIPT_DIR/bin" "$SCRIPT_DIR/lib" "$SCRIPT_DIR/runtime" "$SCRIPT_DIR/README.md" "$VERSION_DIR/"
+if [ -d "$SCRIPT_DIR/selfhost" ]; then
+  cp -R "$SCRIPT_DIR/selfhost" "$VERSION_DIR/"
+fi
+chmod 0755 "$VERSION_DIR/bin/typelang" "$VERSION_DIR/bin/tlc"
+
+NOW_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '')"
+cat > "$VERSION_DIR/install.json" <<EOF
+{
+  "version": "$VERSION",
+  "installedAt": "$NOW_ISO",
+  "source": "local",
+  "artifacts": ["cli"],
+  "digests": {}
+}
+EOF
+
+ln -sfn "$VERSION_DIR" "$INSTALL_HOME/current"
+ln -sf "$INSTALL_HOME/current/bin/typelang" "$BIN_DIR/typelang"
+ln -sf "$INSTALL_HOME/current/bin/tlc" "$BIN_DIR/tlc"
+
+cat > "$INSTALL_HOME/state.json" <<EOF
+{
+  "activeVersion": "$VERSION",
+  "repo": "Duroktar/TypelangHome"
+}
+EOF
 
 echo "Installed launchers:"
 echo "  $BIN_DIR/typelang"
@@ -276,21 +316,70 @@ function makeWindowsInstallScript(version: string): string {
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $InstallHome = if ($env:TYPELANG_HOME) { $env:TYPELANG_HOME } else { Join-Path $env:LOCALAPPDATA 'TypeLang' }
-$BinDir = Join-Path $InstallHome 'bin'
+$VersionsDir = Join-Path $InstallHome 'versions'
+$VersionDir = Join-Path $VersionsDir '${version}'
+$CurrentLink = Join-Path $InstallHome 'current'
+$BinDir = if ($env:TYPELANG_BIN_DIR) { $env:TYPELANG_BIN_DIR } else { Join-Path $InstallHome 'bin' }
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   Write-Warning 'Node.js 18+ was not found on your PATH. Install Node.js from https://nodejs.org/ to run TypeLang.'
 }
 
-Write-Host "Installing TypeLang v${version} to $InstallHome ..."
-if (Test-Path $InstallHome) {
-  Remove-Item -Path $InstallHome -Recurse -Force
-}
-New-Item -ItemType Directory -Path $InstallHome -Force | Out-Null
+Write-Host "Installing TypeLang v${version} to $VersionDir ..."
+New-Item -ItemType Directory -Path $VersionsDir -Force | Out-Null
+New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 
-foreach ($item in @('bin', 'lib', 'runtime', 'README.md')) {
-  Copy-Item -Path (Join-Path $ScriptDir $item) -Destination (Join-Path $InstallHome $item) -Recurse -Force
+# Preserve existing flat install if present
+$FlatCli = Join-Path $InstallHome 'lib\\typelang.cjs'
+if ((Test-Path $FlatCli) -and -not (Test-Path $CurrentLink)) {
+  $OldDir = Join-Path $VersionsDir '0.0.0'
+  New-Item -ItemType Directory -Path $OldDir -Force | Out-Null
+  foreach ($item in @('bin', 'lib', 'runtime', 'selfhost', 'README.md')) {
+    $src = Join-Path $InstallHome $item
+    if ((Test-Path $src) -and ($item -ne 'bin')) {
+      Move-Item -Path $src -Destination (Join-Path $OldDir $item) -Force
+    }
+  }
 }
+
+if (Test-Path $VersionDir) {
+  Remove-Item -Path $VersionDir -Recurse -Force
+}
+New-Item -ItemType Directory -Path $VersionDir -Force | Out-Null
+
+foreach ($item in @('bin', 'lib', 'runtime', 'selfhost', 'README.md')) {
+  $src = Join-Path $ScriptDir $item
+  if (Test-Path $src) {
+    Copy-Item -Path $src -Destination (Join-Path $VersionDir $item) -Recurse -Force
+  }
+}
+
+$Record = @{
+  version = '${version}'
+  installedAt = (Get-Date).ToUniversalTime().ToString('o')
+  source = 'local'
+  artifacts = @('cli')
+  digests = @{}
+} | ConvertTo-Json -Depth 4
+Set-Content -Path (Join-Path $VersionDir 'install.json') -Value $Record -Encoding UTF8
+
+if (Test-Path $CurrentLink) {
+  Remove-Item -Path $CurrentLink -Recurse -Force
+}
+try {
+  New-Item -ItemType Junction -Path $CurrentLink -Target $VersionDir | Out-Null
+} catch {
+  Copy-Item -Path $VersionDir -Destination $CurrentLink -Recurse -Force
+}
+
+Copy-Item -Path (Join-Path $CurrentLink 'bin\\typelang.cmd') -Destination (Join-Path $BinDir 'typelang.cmd') -Force
+Copy-Item -Path (Join-Path $CurrentLink 'bin\\tlc.cmd') -Destination (Join-Path $BinDir 'tlc.cmd') -Force
+
+$State = @{
+  activeVersion = '${version}'
+  repo = 'Duroktar/TypelangHome'
+} | ConvertTo-Json -Depth 3
+Set-Content -Path (Join-Path $InstallHome 'state.json') -Value $State -Encoding UTF8
 
 $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $PathEntries = @()

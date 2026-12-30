@@ -918,11 +918,11 @@ var init_parser = __esm({
           }
         }
         const firstToken = this.peek();
-        let path16 = [];
+        let path19 = [];
         if (firstToken.type === "STRING") {
-          path16 = [this.advance().value];
+          path19 = [this.advance().value];
         } else {
-          path16 = [this.consumeIdentOrKeyword("Expected module name in import")];
+          path19 = [this.consumeIdentOrKeyword("Expected module name in import")];
         }
         while (this.match("SYMBOL", ".")) {
           if (this.check("SYMBOL", "{")) {
@@ -945,12 +945,12 @@ var init_parser = __esm({
             this.match("SYMBOL", ";");
             return {
               kind: "s_import",
-              modulePath: path16,
+              modulePath: path19,
               specifiers,
               loc: tok.loc
             };
           }
-          path16.push(this.consumeIdentOrKeyword("Expected submodule identifier"));
+          path19.push(this.consumeIdentOrKeyword("Expected submodule identifier"));
         }
         let alias;
         if (this.match("KEYWORD", "as")) {
@@ -959,7 +959,7 @@ var init_parser = __esm({
         this.match("SYMBOL", ";");
         return {
           kind: "s_import",
-          modulePath: path16,
+          modulePath: path19,
           alias,
           loc: tok.loc
         };
@@ -1098,8 +1098,10 @@ var init_parser = __esm({
         }
         this.consume("SYMBOL", ")", "Expected ')' after parameters");
         let returnType = { kind: "base", name: "void" };
+        let returnTypeInferred = true;
         if (this.match("SYMBOL", ":")) {
           returnType = this.parseTypeAST();
+          returnTypeInferred = false;
         }
         this.consume("SYMBOL", "{", "Expected '{' for function body");
         const body = this.parseBlockBody();
@@ -1118,6 +1120,7 @@ var init_parser = __esm({
           typeParams,
           params,
           returnType,
+          ...returnTypeInferred ? { returnTypeInferred: true } : {},
           body,
           whereBindings,
           isExported,
@@ -4746,6 +4749,104 @@ type Atomic`,
             example: "let ok = Sync.compareAndSwap(hits, 0, 1)"
           }
         ]
+      },
+      {
+        id: "Raylib",
+        name: "Raylib",
+        category: "Runtime",
+        tagline: "2D Graphics, Game Loop, Input, Collisions & Audio",
+        description: "Easy-to-use Raylib-inspired graphics standard library for building interactive 2D games, simulations, and visualizations directly on an auto-managed HiDPI canvas in the browser (with headless CLI stubs).",
+        typeDefinition: `module Raylib`,
+        typeLangSource: `module Raylib {
+  export function initWindow(width: number, height: number, title: string): void
+  export function runLoop(updateFn: () => void): void
+  export function beginDrawing(): void
+  export function endDrawing(): void
+  export function clearBackground(col: string): void
+  export function drawCircle(cx: number, cy: number, r: number, col: string): void
+  export function drawRectangle(x: number, y: number, w: number, h: number, col: string): void
+  export function drawText(text: string, x: number, y: number, fontSize: number, col: string): void
+  export function isKeyDown(key: number): boolean
+  export function getMouseX(): number
+  export function getMouseY(): number
+}`,
+        jsSource: `const $Raylib = { initWindow, runLoop, beginDrawing, endDrawing, clearBackground, drawCircle, drawRectangle, drawText, isKeyDown, getMouseX, getMouseY };`,
+        functions: [
+          { name: "initWindow", signature: "initWindow(width: number, height: number, title: string): void", description: "Creates a HiDPI drawing window with chrome and binds keyboard/mouse input.", typeLangImpl: "function initWindow(width: number, height: number, title: string): void", jsImpl: "(w, h, title) => $Raylib.initWindow(w, h, title)", example: 'Raylib.initWindow(680, 400, "My Game")' },
+          { name: "closeWindow", signature: "closeWindow(): void", description: "Stops the active loop and tears down input listeners.", typeLangImpl: "function closeWindow(): void", jsImpl: "() => $Raylib.closeWindow()", example: "Raylib.closeWindow()" },
+          { name: "setTargetFPS", signature: "setTargetFPS(fps: number): void", description: "Sets the target frame rate hint for the window.", typeLangImpl: "function setTargetFPS(fps: number): void", jsImpl: "(fps) => $Raylib.setTargetFPS(fps)", example: "Raylib.setTargetFPS(60)" },
+          { name: "runLoop", signature: "runLoop(updateFn: () => void): void", description: "Starts a managed requestAnimationFrame loop that automatically stops on reload.", typeLangImpl: "function runLoop(updateFn: () => void): void", jsImpl: "(fn) => $Raylib.runLoop(fn)", example: "Raylib.runLoop(fn() { Raylib.beginDrawing(); Raylib.clearBackground(Raylib.DARKSLATE); Raylib.endDrawing(); })" },
+          { name: "beginDrawing", signature: "beginDrawing(): void", description: "Begins a new frame and updates delta time, FPS, and mouse deltas.", typeLangImpl: "function beginDrawing(): void", jsImpl: "() => $Raylib.beginDrawing()", example: "Raylib.beginDrawing()" },
+          { name: "endDrawing", signature: "endDrawing(): void", description: "Finalizes the frame and flushes per-frame pressed/released input queues.", typeLangImpl: "function endDrawing(): void", jsImpl: "() => $Raylib.endDrawing()", example: "Raylib.endDrawing()" },
+          { name: "clearBackground", signature: "clearBackground(col: string): void", description: "Clears the entire canvas with the specified color.", typeLangImpl: "function clearBackground(col: string): void", jsImpl: "(col) => $Raylib.clearBackground(col)", example: "Raylib.clearBackground(Raylib.DARKSLATE)" },
+          { name: "getFrameTime", signature: "getFrameTime(): number", description: "Returns clamped delta time in seconds for the last frame.", typeLangImpl: "function getFrameTime(): number", jsImpl: "() => $Raylib.getFrameTime()", example: "let dt = Raylib.getFrameTime()" },
+          { name: "getFPS", signature: "getFPS(): number", description: "Returns the smoothed current frames per second.", typeLangImpl: "function getFPS(): number", jsImpl: "() => $Raylib.getFPS()", example: "let fps = Raylib.getFPS()" },
+          { name: "color", signature: "color(r: number, g: number, b: number, a: number): string", description: "Creates an RGBA color string from 0-255 channels.", typeLangImpl: "function color(r: number, g: number, b: number, a: number): string", jsImpl: "(r, g, b, a) => $Raylib.color(r, g, b, a)", example: "Raylib.color(99, 102, 241, 200)" },
+          { name: "rgb", signature: "rgb(r: number, g: number, b: number): string", description: "Creates an opaque RGB color string from 0-255 channels.", typeLangImpl: "function rgb(r: number, g: number, b: number): string", jsImpl: "(r, g, b) => $Raylib.rgb(r, g, b)", example: "Raylib.rgb(34, 211, 238)" },
+          { name: "fade", signature: "fade(col: string, alpha: number): string", description: "Returns a color with updated opacity in [0, 1].", typeLangImpl: "function fade(col: string, alpha: number): string", jsImpl: "(c, a) => $Raylib.fade(c, a)", example: "Raylib.fade(Raylib.CYAN, 0.35)" },
+          { name: "drawLine", signature: "drawLine(x1: number, y1: number, x2: number, y2: number, col: string): void", description: "Draws a 1px line segment between two points.", typeLangImpl: "function drawLine(x1: number, y1: number, x2: number, y2: number, col: string): void", jsImpl: "(...a) => $Raylib.drawLine(...a)", example: "Raylib.drawLine(0, 0, 100, 100, Raylib.CYAN)" },
+          { name: "drawLineEx", signature: "drawLineEx(x1: number, y1: number, x2: number, y2: number, thick: number, col: string): void", description: "Draws a rounded-cap line with custom stroke width.", typeLangImpl: "function drawLineEx(x1: number, y1: number, x2: number, y2: number, thick: number, col: string): void", jsImpl: "(...a) => $Raylib.drawLineEx(...a)", example: "Raylib.drawLineEx(10, 10, 120, 80, 3, Raylib.INDIGO)" },
+          { name: "drawRectangle", signature: "drawRectangle(x: number, y: number, w: number, h: number, col: string): void", description: "Draws a filled rectangle.", typeLangImpl: "function drawRectangle(x: number, y: number, w: number, h: number, col: string): void", jsImpl: "(...a) => $Raylib.drawRectangle(...a)", example: "Raylib.drawRectangle(20, 20, 120, 60, Raylib.INDIGO)" },
+          { name: "drawRectangleRounded", signature: "drawRectangleRounded(x: number, y: number, w: number, h: number, roundness: number, col: string): void", description: "Draws a filled rounded rectangle.", typeLangImpl: "function drawRectangleRounded(x: number, y: number, w: number, h: number, roundness: number, col: string): void", jsImpl: "(...a) => $Raylib.drawRectangleRounded(...a)", example: "Raylib.drawRectangleRounded(20, 20, 120, 40, 0.4, Raylib.INDIGO)" },
+          { name: "drawRectangleGradientV", signature: "drawRectangleGradientV(x: number, y: number, w: number, h: number, topCol: string, bottomCol: string): void", description: "Draws a vertically shaded gradient rectangle.", typeLangImpl: "function drawRectangleGradientV(x: number, y: number, w: number, h: number, topCol: string, bottomCol: string): void", jsImpl: "(...a) => $Raylib.drawRectangleGradientV(...a)", example: 'Raylib.drawRectangleGradientV(0, 0, 680, 400, "#090f20", "#111b36")' },
+          { name: "drawCircle", signature: "drawCircle(cx: number, cy: number, r: number, col: string): void", description: "Draws a filled circle.", typeLangImpl: "function drawCircle(cx: number, cy: number, r: number, col: string): void", jsImpl: "(...a) => $Raylib.drawCircle(...a)", example: "Raylib.drawCircle(200, 150, 24, Raylib.EMERALD)" },
+          { name: "drawCircleGradient", signature: "drawCircleGradient(cx: number, cy: number, r: number, innerCol: string, outerCol: string): void", description: "Draws a radial glow/gradient circle.", typeLangImpl: "function drawCircleGradient(cx: number, cy: number, r: number, innerCol: string, outerCol: string): void", jsImpl: "(...a) => $Raylib.drawCircleGradient(...a)", example: "Raylib.drawCircleGradient(200, 150, 48, Raylib.fade(Raylib.CYAN, 0.4), Raylib.BLANK)" },
+          { name: "drawPoly", signature: "drawPoly(cx: number, cy: number, sides: number, r: number, rotDeg: number, col: string): void", description: "Draws a regular filled polygon.", typeLangImpl: "function drawPoly(cx: number, cy: number, sides: number, r: number, rotDeg: number, col: string): void", jsImpl: "(...a) => $Raylib.drawPoly(...a)", example: "Raylib.drawPoly(320, 200, 6, 30, 0, Raylib.GOLD)" },
+          { name: "drawGrid", signature: "drawGrid(slices: number, spacing: number, col: string): void", description: "Draws a 2D reference grid across the viewport.", typeLangImpl: "function drawGrid(slices: number, spacing: number, col: string): void", jsImpl: "(...a) => $Raylib.drawGrid(...a)", example: 'Raylib.drawGrid(20, 32, "rgba(148,163,184,0.12)")' },
+          { name: "drawText", signature: "drawText(text: string, x: number, y: number, fontSize: number, col: string): void", description: "Draws crisp monospace text at the given position.", typeLangImpl: "function drawText(text: string, x: number, y: number, fontSize: number, col: string): void", jsImpl: "(...a) => $Raylib.drawText(...a)", example: 'Raylib.drawText("Hello Raylib!", 20, 20, 18, Raylib.RAYWHITE)' },
+          { name: "drawFPS", signature: "drawFPS(x: number, y: number): void", description: "Draws a color-coded FPS readout.", typeLangImpl: "function drawFPS(x: number, y: number): void", jsImpl: "(x, y) => $Raylib.drawFPS(x, y)", example: "Raylib.drawFPS(16, 16)" },
+          { name: "isKeyDown", signature: "isKeyDown(key: number): boolean", description: "Returns true while the specified key code is held.", typeLangImpl: "function isKeyDown(key: number): boolean", jsImpl: "(k) => $Raylib.isKeyDown(k)", example: "if (Raylib.isKeyDown(Raylib.KEY_D)) { x = x + 4 }" },
+          { name: "isKeyPressed", signature: "isKeyPressed(key: number): boolean", description: "Returns true on the frame a key was pressed.", typeLangImpl: "function isKeyPressed(key: number): boolean", jsImpl: "(k) => $Raylib.isKeyPressed(k)", example: "if (Raylib.isKeyPressed(Raylib.KEY_SPACE)) { jump() }" },
+          { name: "getMouseX", signature: "getMouseX(): number", description: "Returns cursor X position in canvas coordinates.", typeLangImpl: "function getMouseX(): number", jsImpl: "() => $Raylib.getMouseX()", example: "let mx = Raylib.getMouseX()" },
+          { name: "getMouseY", signature: "getMouseY(): number", description: "Returns cursor Y position in canvas coordinates.", typeLangImpl: "function getMouseY(): number", jsImpl: "() => $Raylib.getMouseY()", example: "let my = Raylib.getMouseY()" },
+          { name: "checkCollisionCircleRec", signature: "checkCollisionCircleRec(cx: number, cy: number, r: number, rx: number, ry: number, rw: number, rh: number): boolean", description: "Checks overlap between a circle and an axis-aligned rectangle.", typeLangImpl: "function checkCollisionCircleRec(cx: number, cy: number, r: number, rx: number, ry: number, rw: number, rh: number): boolean", jsImpl: "(...a) => $Raylib.checkCollisionCircleRec(...a)", example: "Raylib.checkCollisionCircleRec(bx, by, br, px, py, pw, ph)" },
+          { name: "playSound", signature: "playSound(freq: number, duration: number, waveType: string, volume: number): void", description: "Plays a synthesized Web Audio tone for game SFX.", typeLangImpl: "function playSound(freq: number, duration: number, waveType: string, volume: number): void", jsImpl: "(...a) => $Raylib.playSound(...a)", example: 'Raylib.playSound(440, 0.06, "triangle", 0.05)' }
+        ]
+      },
+      {
+        id: "ImGui",
+        name: "ImGui",
+        category: "Runtime",
+        tagline: "Immediate-Mode GUI (Dear ImGui style) for Tools & HUDs",
+        description: "Canvas-rendered immediate-mode UI library inspired by Dear ImGui. Supports draggable floating windows, collapsible panels, tabs, sliders, drag floats, combos, text inputs, color swatches, progress bars, and live plots. Attaches directly to Raylib or runs standalone.",
+        typeDefinition: `module ImGui`,
+        typeLangSource: `module ImGui {
+  export function init(width: number, height: number, title: string): void
+  export function newFrame(): void
+  export function begin(title: string, x: number, y: number, w: number, h: number): boolean
+  export function end(): void
+  export function render(): void
+  export function button(label: string): boolean
+  export function checkbox(label: string, checked: boolean): boolean
+  export function sliderFloat(label: string, value: number, min: number, max: number): number
+  export function sliderInt(label: string, value: number, min: number, max: number): number
+  export function plotLines(label: string, values: number[], min: number, max: number, height: number): void
+}`,
+        jsSource: `const $ImGui = { init, newFrame, begin, end, render, button, checkbox, sliderFloat, sliderInt, plotLines };`,
+        functions: [
+          { name: "init", signature: "init(width: number, height: number, title: string): void", description: "Initializes a standalone ImGui window backed by Raylib.", typeLangImpl: "function init(width: number, height: number, title: string): void", jsImpl: "(w, h, t) => $ImGui.init(w, h, t)", example: 'ImGui.init(720, 440, "Tool Studio")' },
+          { name: "runLoop", signature: "runLoop(drawFn: () => void): void", description: "Runs an immediate-mode loop with automatic beginDrawing/newFrame/render/endDrawing.", typeLangImpl: "function runLoop(drawFn: () => void): void", jsImpl: "(fn) => $ImGui.runLoop(fn)", example: 'ImGui.runLoop(fn() { if (ImGui.begin("Panel", 20, 20, 260, 200)) { ImGui.text("Hello!") }; ImGui.end() })' },
+          { name: "newFrame", signature: "newFrame(): void", description: "Begins an ImGui pass inside an existing Raylib frame.", typeLangImpl: "function newFrame(): void", jsImpl: "() => $ImGui.newFrame()", example: "ImGui.newFrame()" },
+          { name: "begin", signature: "begin(title: string, x: number, y: number, w: number, h: number): boolean", description: "Starts a draggable, collapsible window; returns true if expanded.", typeLangImpl: "function begin(title: string, x: number, y: number, w: number, h: number): boolean", jsImpl: "(...a) => $ImGui.begin(...a)", example: 'if (ImGui.begin("Inspector", 16, 16, 250, 320)) { ... }' },
+          { name: "end", signature: "end(): void", description: "Closes the current ImGui window.", typeLangImpl: "function end(): void", jsImpl: "() => $ImGui.end()", example: "ImGui.end()" },
+          { name: "render", signature: "render(): void", description: "Flushes deferred combo dropdowns and color picker overlays.", typeLangImpl: "function render(): void", jsImpl: "() => $ImGui.render()", example: "ImGui.render()" },
+          { name: "setTheme", signature: "setTheme(name: string): void", description: 'Switches theme between "dark", "indigo", "classic", and "light".', typeLangImpl: "function setTheme(name: string): void", jsImpl: "(n) => $ImGui.setTheme(n)", example: 'ImGui.setTheme("indigo")' },
+          { name: "text", signature: "text(label: string): void", description: "Draws a line of text inside the current window.", typeLangImpl: "function text(label: string): void", jsImpl: "(s) => $ImGui.text(s)", example: 'ImGui.text("Hello ImGui")' },
+          { name: "textColored", signature: "textColored(label: string, col: string): void", description: "Draws colored text.", typeLangImpl: "function textColored(label: string, col: string): void", jsImpl: "(s, c) => $ImGui.textColored(s, c)", example: 'ImGui.textColored("Status: OK", "#34d399")' },
+          { name: "button", signature: "button(label: string): boolean", description: "Draws a clickable button and returns true on the click frame.", typeLangImpl: "function button(label: string): boolean", jsImpl: "(l) => $ImGui.button(l)", example: 'if (ImGui.button("Spawn")) { spawn() }' },
+          { name: "checkbox", signature: "checkbox(label: string, checked: boolean): boolean", description: "Draws a toggle checkbox and returns the updated boolean.", typeLangImpl: "function checkbox(label: string, checked: boolean): boolean", jsImpl: "(l, c) => $ImGui.checkbox(l, c)", example: 'paused = ImGui.checkbox("Paused", paused)' },
+          { name: "sliderFloat", signature: "sliderFloat(label: string, value: number, min: number, max: number): number", description: "Draws a floating-point slider and returns the updated value.", typeLangImpl: "function sliderFloat(label: string, value: number, min: number, max: number): number", jsImpl: "(...a) => $ImGui.sliderFloat(...a)", example: 'speed = ImGui.sliderFloat("Speed", speed, 0.1, 5.0)' },
+          { name: "sliderInt", signature: "sliderInt(label: string, value: number, min: number, max: number): number", description: "Draws an integer slider and returns the updated integer.", typeLangImpl: "function sliderInt(label: string, value: number, min: number, max: number): number", jsImpl: "(...a) => $ImGui.sliderInt(...a)", example: 'count = ImGui.sliderInt("Count", count, 1, 50)' },
+          { name: "dragFloat", signature: "dragFloat(label: string, value: number, speed: number, min: number, max: number): number", description: "Draws a horizontal drag-to-scrub numeric box.", typeLangImpl: "function dragFloat(label: string, value: number, speed: number, min: number, max: number): number", jsImpl: "(...a) => $ImGui.dragFloat(...a)", example: 'fov = ImGui.dragFloat("FOV", fov, 0.1, 20, 120)' },
+          { name: "inputText", signature: "inputText(label: string, text: string): string", description: "Draws an editable single-line text input returning the updated string.", typeLangImpl: "function inputText(label: string, text: string): string", jsImpl: "(l, t) => $ImGui.inputText(l, t)", example: 'title = ImGui.inputText("Title", title)' },
+          { name: "combo", signature: "combo(label: string, currentIdx: number, items: string[]): number", description: "Draws a dropdown selector returning the selected index.", typeLangImpl: "function combo(label: string, currentIdx: number, items: string[]): number", jsImpl: "(...a) => $ImGui.combo(...a)", example: 'mode = ImGui.combo("Mode", mode, ["A", "B", "C"])' },
+          { name: "colorEdit", signature: "colorEdit(label: string, colorHex: string): string", description: "Draws a color swatch with a quick palette picker.", typeLangImpl: "function colorEdit(label: string, colorHex: string): string", jsImpl: "(l, c) => $ImGui.colorEdit(l, c)", example: 'accent = ImGui.colorEdit("Accent", accent)' },
+          { name: "collapsingHeader", signature: "collapsingHeader(label: string, defaultOpen: boolean): boolean", description: "Draws a collapsible section header returning whether it is open.", typeLangImpl: "function collapsingHeader(label: string, defaultOpen: boolean): boolean", jsImpl: "(l, o) => $ImGui.collapsingHeader(l, o)", example: 'if (ImGui.collapsingHeader("Stats", true)) { ... }' },
+          { name: "tabBar", signature: "tabBar(id: string, tabs: string[], activeIdx: number): number", description: "Draws a horizontal tab selector returning the active tab index.", typeLangImpl: "function tabBar(id: string, tabs: string[], activeIdx: number): number", jsImpl: "(...a) => $ImGui.tabBar(...a)", example: 'tab = ImGui.tabBar("tabs", ["General", "Style"], tab)' },
+          { name: "progressBar", signature: "progressBar(fraction: number, label: string): void", description: "Draws a filled progress bar in [0, 1].", typeLangImpl: "function progressBar(fraction: number, label: string): void", jsImpl: "(f, l) => $ImGui.progressBar(f, l)", example: 'ImGui.progressBar(0.65, "Loading 65%")' },
+          { name: "plotLines", signature: "plotLines(label: string, values: number[], min: number, max: number, height: number): void", description: "Draws a live line sparkline plot.", typeLangImpl: "function plotLines(label: string, values: number[], min: number, max: number, height: number): void", jsImpl: "(...a) => $ImGui.plotLines(...a)", example: 'ImGui.plotLines("FPS", fpsHist, 0, 75, 44)' },
+          { name: "plotHistogram", signature: "plotHistogram(label: string, values: number[], min: number, max: number, height: number): void", description: "Draws a bar histogram chart.", typeLangImpl: "function plotHistogram(label: string, values: number[], min: number, max: number, height: number): void", jsImpl: "(...a) => $ImGui.plotHistogram(...a)", example: 'ImGui.plotHistogram("Bins", bars, 0, 1, 56)' }
+        ]
       }
     ];
     ROOT_BUILTIN_DOC_COMMENTS = {
@@ -4795,89 +4896,6 @@ type Atomic`,
  * @param handle The timer handle to cancel.
  */`
     };
-  }
-});
-
-// src/lang/stdlibRegistry.ts
-function isPreludeStdlibModule(name) {
-  return PRELUDE_STDLIB_MODULE_SET.has(name);
-}
-function isExplicitStdlibModule(name) {
-  return EXPLICIT_IMPORT_STDLIB_MODULE_SET.has(name);
-}
-function getExplicitImportOwner(symbolName) {
-  if (EXPLICIT_IMPORT_STDLIB_MODULE_SET.has(symbolName)) {
-    return symbolName;
-  }
-  return EXPLICIT_STDLIB_CTORS.get(symbolName) ?? EXPLICIT_STDLIB_TYPES.get(symbolName);
-}
-var PRELUDE_STDLIB_MODULES, EXPLICIT_IMPORT_STDLIB_MODULES, ALL_STDLIB_MODULES, PRELUDE_STDLIB_MODULE_SET, EXPLICIT_IMPORT_STDLIB_MODULE_SET, ALL_STDLIB_MODULE_SET, EXPLICIT_STDLIB_TYPES, EXPLICIT_STDLIB_CTORS;
-var init_stdlibRegistry = __esm({
-  "src/lang/stdlibRegistry.ts"() {
-    PRELUDE_STDLIB_MODULES = [
-      "Array",
-      "String",
-      "Map",
-      "Set"
-    ];
-    EXPLICIT_IMPORT_STDLIB_MODULES = [
-      "Math",
-      "JSON",
-      "Option",
-      "Result",
-      "Either",
-      "Validation",
-      "Reader",
-      "Writer",
-      "State",
-      "Setoid",
-      "Ord",
-      "Semigroup",
-      "SemiGroup",
-      "Monoid",
-      "Group",
-      "Functor",
-      "Contravariant",
-      "Applicative",
-      "Bifunctor",
-      "Profunctor",
-      "Foldable",
-      "OS",
-      "FS",
-      "Net",
-      "HTTP",
-      "DOM",
-      "Node",
-      "IO",
-      "Task",
-      "Async",
-      "Channel",
-      "Thread",
-      "Sync"
-    ];
-    ALL_STDLIB_MODULES = [
-      ...PRELUDE_STDLIB_MODULES,
-      ...EXPLICIT_IMPORT_STDLIB_MODULES
-    ];
-    PRELUDE_STDLIB_MODULE_SET = new Set(PRELUDE_STDLIB_MODULES);
-    EXPLICIT_IMPORT_STDLIB_MODULE_SET = new Set(EXPLICIT_IMPORT_STDLIB_MODULES);
-    ALL_STDLIB_MODULE_SET = new Set(ALL_STDLIB_MODULES);
-    EXPLICIT_STDLIB_TYPES = /* @__PURE__ */ new Map([
-      ["Either", "Either"],
-      ["Future", "Async"],
-      ["Channel", "Channel"],
-      ["ThreadHandle", "Thread"],
-      ["Mutex", "Sync"],
-      ["Atomic", "Sync"],
-      ["HttpServer", "HTTP"],
-      ["HttpRequest", "HTTP"],
-      ["HttpResponse", "HTTP"],
-      ["HttpServerResponse", "HTTP"]
-    ]);
-    EXPLICIT_STDLIB_CTORS = /* @__PURE__ */ new Map([
-      ["Left", "Either"],
-      ["Right", "Either"]
-    ]);
   }
 });
 
@@ -5067,6 +5085,571 @@ var init_types = __esm({
     PRIM_STRING = { kind: "prim", name: "string" };
     PRIM_VOID = { kind: "prim", name: "void" };
     varCounter = 0;
+  }
+});
+
+// src/lang/graphics_stdlib.ts
+function registerRaylibAndImGuiTypes(registerStdModule) {
+  const rl = mkEmptyTypeEnv();
+  const colors = [
+    "RAYWHITE",
+    "WHITE",
+    "BLACK",
+    "BLANK",
+    "RED",
+    "MAROON",
+    "ORANGE",
+    "GOLD",
+    "YELLOW",
+    "LIME",
+    "GREEN",
+    "DARKGREEN",
+    "SKYBLUE",
+    "BLUE",
+    "DARKBLUE",
+    "PURPLE",
+    "VIOLET",
+    "DARKPURPLE",
+    "PINK",
+    "MAGENTA",
+    "LIGHTGRAY",
+    "GRAY",
+    "DARKGRAY",
+    "BROWN",
+    "BEIGE",
+    "SLATE",
+    "DARKSLATE",
+    "INDIGO",
+    "CYAN",
+    "EMERALD"
+  ];
+  for (const c of colors) rl.vars.set(c, PRIM_STRING);
+  const keyConsts = [
+    "KEY_SPACE",
+    "KEY_ENTER",
+    "KEY_ESCAPE",
+    "KEY_BACKSPACE",
+    "KEY_TAB",
+    "KEY_RIGHT",
+    "KEY_LEFT",
+    "KEY_DOWN",
+    "KEY_UP",
+    "KEY_SHIFT",
+    "KEY_CTRL",
+    "KEY_W",
+    "KEY_A",
+    "KEY_S",
+    "KEY_D",
+    "KEY_Q",
+    "KEY_E",
+    "KEY_R",
+    "KEY_Z",
+    "KEY_X",
+    "KEY_C",
+    "KEY_P",
+    "MOUSE_LEFT",
+    "MOUSE_RIGHT",
+    "MOUSE_MIDDLE"
+  ];
+  for (const k of keyConsts) rl.vars.set(k, PRIM_NUMBER);
+  rl.vars.set("color", fnType([["r", PRIM_NUMBER], ["g", PRIM_NUMBER], ["b", PRIM_NUMBER], ["a", PRIM_NUMBER]], PRIM_STRING));
+  rl.vars.set("rgb", fnType([["r", PRIM_NUMBER], ["g", PRIM_NUMBER], ["b", PRIM_NUMBER]], PRIM_STRING));
+  rl.vars.set("hexColor", fnType([["hex", PRIM_STRING]], PRIM_STRING));
+  rl.vars.set("fade", fnType([["col", PRIM_STRING], ["alpha", PRIM_NUMBER]], PRIM_STRING));
+  rl.vars.set("initWindow", fnType([["width", PRIM_NUMBER], ["height", PRIM_NUMBER], ["title", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("closeWindow", fnType([], PRIM_VOID));
+  rl.vars.set("isWindowReady", fnType([], PRIM_BOOLEAN));
+  rl.vars.set("windowShouldClose", fnType([], PRIM_BOOLEAN));
+  rl.vars.set("setTargetFPS", fnType([["fps", PRIM_NUMBER]], PRIM_VOID));
+  rl.vars.set("getScreenWidth", fnType([], PRIM_NUMBER));
+  rl.vars.set("getScreenHeight", fnType([], PRIM_NUMBER));
+  rl.vars.set("getFrameTime", fnType([], PRIM_NUMBER));
+  rl.vars.set("getFPS", fnType([], PRIM_NUMBER));
+  rl.vars.set("getTime", fnType([], PRIM_NUMBER));
+  rl.vars.set("getCanvas", { kind: "poly", quantifiers: ["a"], type: fnType([], freshTypeVar("a")) });
+  rl.vars.set("getContext", { kind: "poly", quantifiers: ["a"], type: fnType([], freshTypeVar("a")) });
+  rl.vars.set("beginDrawing", fnType([], PRIM_VOID));
+  rl.vars.set("endDrawing", fnType([], PRIM_VOID));
+  rl.vars.set("clearBackground", fnType([["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("runLoop", fnType([["updateFn", fnType([], PRIM_VOID)]], PRIM_VOID));
+  rl.vars.set("beginMode2D", fnType([
+    ["offsetX", PRIM_NUMBER],
+    ["offsetY", PRIM_NUMBER],
+    ["targetX", PRIM_NUMBER],
+    ["targetY", PRIM_NUMBER],
+    ["rotation", PRIM_NUMBER],
+    ["zoom", PRIM_NUMBER]
+  ], PRIM_VOID));
+  rl.vars.set("endMode2D", fnType([], PRIM_VOID));
+  rl.vars.set("drawPixel", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawLine", fnType([["x1", PRIM_NUMBER], ["y1", PRIM_NUMBER], ["x2", PRIM_NUMBER], ["y2", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawLineEx", fnType([["x1", PRIM_NUMBER], ["y1", PRIM_NUMBER], ["x2", PRIM_NUMBER], ["y2", PRIM_NUMBER], ["thick", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRectangle", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRectangleLines", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRectangleRounded", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER], ["roundness", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRectangleRoundedLines", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER], ["roundness", PRIM_NUMBER], ["thick", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRectangleGradientV", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER], ["topCol", PRIM_STRING], ["bottomCol", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRectangleGradientH", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER], ["leftCol", PRIM_STRING], ["rightCol", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawCircle", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["r", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawCircleLines", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["r", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawCircleGradient", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["r", PRIM_NUMBER], ["innerCol", PRIM_STRING], ["outerCol", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawEllipse", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["rx", PRIM_NUMBER], ["ry", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawRing", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["innerR", PRIM_NUMBER], ["outerR", PRIM_NUMBER], ["startDeg", PRIM_NUMBER], ["endDeg", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawTriangle", fnType([["x1", PRIM_NUMBER], ["y1", PRIM_NUMBER], ["x2", PRIM_NUMBER], ["y2", PRIM_NUMBER], ["x3", PRIM_NUMBER], ["y3", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawTriangleLines", fnType([["x1", PRIM_NUMBER], ["y1", PRIM_NUMBER], ["x2", PRIM_NUMBER], ["y2", PRIM_NUMBER], ["x3", PRIM_NUMBER], ["y3", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawPoly", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["sides", PRIM_NUMBER], ["r", PRIM_NUMBER], ["rotDeg", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawPolyLines", fnType([["cx", PRIM_NUMBER], ["cy", PRIM_NUMBER], ["sides", PRIM_NUMBER], ["r", PRIM_NUMBER], ["rotDeg", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawGrid", fnType([["slices", PRIM_NUMBER], ["spacing", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawText", fnType([["text", PRIM_STRING], ["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["fontSize", PRIM_NUMBER], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("drawTextEx", fnType([["text", PRIM_STRING], ["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["fontSize", PRIM_NUMBER], ["fontFamily", PRIM_STRING], ["col", PRIM_STRING]], PRIM_VOID));
+  rl.vars.set("measureText", fnType([["text", PRIM_STRING], ["fontSize", PRIM_NUMBER]], PRIM_NUMBER));
+  rl.vars.set("drawFPS", fnType([["x", PRIM_NUMBER], ["y", PRIM_NUMBER]], PRIM_VOID));
+  rl.vars.set("isKeyDown", fnType([["key", PRIM_NUMBER]], PRIM_BOOLEAN));
+  rl.vars.set("isKeyPressed", fnType([["key", PRIM_NUMBER]], PRIM_BOOLEAN));
+  rl.vars.set("isKeyReleased", fnType([["key", PRIM_NUMBER]], PRIM_BOOLEAN));
+  rl.vars.set("getKeyPressed", fnType([], PRIM_NUMBER));
+  rl.vars.set("getCharPressed", fnType([], PRIM_STRING));
+  rl.vars.set("isMouseButtonDown", fnType([["button", PRIM_NUMBER]], PRIM_BOOLEAN));
+  rl.vars.set("isMouseButtonPressed", fnType([["button", PRIM_NUMBER]], PRIM_BOOLEAN));
+  rl.vars.set("isMouseButtonReleased", fnType([["button", PRIM_NUMBER]], PRIM_BOOLEAN));
+  rl.vars.set("getMouseX", fnType([], PRIM_NUMBER));
+  rl.vars.set("getMouseY", fnType([], PRIM_NUMBER));
+  rl.vars.set("getMouseDeltaX", fnType([], PRIM_NUMBER));
+  rl.vars.set("getMouseDeltaY", fnType([], PRIM_NUMBER));
+  rl.vars.set("getMouseWheelMove", fnType([], PRIM_NUMBER));
+  rl.vars.set("checkCollisionRecs", fnType([
+    ["x1", PRIM_NUMBER],
+    ["y1", PRIM_NUMBER],
+    ["w1", PRIM_NUMBER],
+    ["h1", PRIM_NUMBER],
+    ["x2", PRIM_NUMBER],
+    ["y2", PRIM_NUMBER],
+    ["w2", PRIM_NUMBER],
+    ["h2", PRIM_NUMBER]
+  ], PRIM_BOOLEAN));
+  rl.vars.set("checkCollisionCircles", fnType([
+    ["x1", PRIM_NUMBER],
+    ["y1", PRIM_NUMBER],
+    ["r1", PRIM_NUMBER],
+    ["x2", PRIM_NUMBER],
+    ["y2", PRIM_NUMBER],
+    ["r2", PRIM_NUMBER]
+  ], PRIM_BOOLEAN));
+  rl.vars.set("checkCollisionCircleRec", fnType([
+    ["cx", PRIM_NUMBER],
+    ["cy", PRIM_NUMBER],
+    ["r", PRIM_NUMBER],
+    ["rx", PRIM_NUMBER],
+    ["ry", PRIM_NUMBER],
+    ["rw", PRIM_NUMBER],
+    ["rh", PRIM_NUMBER]
+  ], PRIM_BOOLEAN));
+  rl.vars.set("checkCollisionPointRec", fnType([
+    ["px", PRIM_NUMBER],
+    ["py", PRIM_NUMBER],
+    ["rx", PRIM_NUMBER],
+    ["ry", PRIM_NUMBER],
+    ["rw", PRIM_NUMBER],
+    ["rh", PRIM_NUMBER]
+  ], PRIM_BOOLEAN));
+  rl.vars.set("checkCollisionPointCircle", fnType([
+    ["px", PRIM_NUMBER],
+    ["py", PRIM_NUMBER],
+    ["cx", PRIM_NUMBER],
+    ["cy", PRIM_NUMBER],
+    ["r", PRIM_NUMBER]
+  ], PRIM_BOOLEAN));
+  rl.vars.set("playSound", fnType([["freq", PRIM_NUMBER], ["duration", PRIM_NUMBER], ["waveType", PRIM_STRING], ["volume", PRIM_NUMBER]], PRIM_VOID));
+  for (const name of rl.vars.keys()) rl.exports.add(name);
+  registerStdModule("Raylib", rl);
+  const ig = mkEmptyTypeEnv();
+  ig.vars.set("init", fnType([["width", PRIM_NUMBER], ["height", PRIM_NUMBER], ["title", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("newFrame", fnType([], PRIM_VOID));
+  ig.vars.set("begin", fnType([["title", PRIM_STRING], ["x", PRIM_NUMBER], ["y", PRIM_NUMBER], ["w", PRIM_NUMBER], ["h", PRIM_NUMBER]], PRIM_BOOLEAN));
+  ig.vars.set("end", fnType([], PRIM_VOID));
+  ig.vars.set("render", fnType([], PRIM_VOID));
+  ig.vars.set("runLoop", fnType([["drawFn", fnType([], PRIM_VOID)]], PRIM_VOID));
+  ig.vars.set("setTheme", fnType([["name", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("getTheme", fnType([], PRIM_STRING));
+  ig.vars.set("wantCaptureMouse", fnType([], PRIM_BOOLEAN));
+  ig.vars.set("wantCaptureKeyboard", fnType([], PRIM_BOOLEAN));
+  ig.vars.set("isItemHovered", fnType([], PRIM_BOOLEAN));
+  ig.vars.set("sameLine", fnType([["gap", PRIM_NUMBER]], PRIM_VOID));
+  ig.vars.set("spacing", fnType([["px", PRIM_NUMBER]], PRIM_VOID));
+  ig.vars.set("indent", fnType([["px", PRIM_NUMBER]], PRIM_VOID));
+  ig.vars.set("unindent", fnType([["px", PRIM_NUMBER]], PRIM_VOID));
+  ig.vars.set("columns", fnType([["count", PRIM_NUMBER]], PRIM_VOID));
+  ig.vars.set("nextColumn", fnType([], PRIM_VOID));
+  ig.vars.set("separator", fnType([], PRIM_VOID));
+  ig.vars.set("text", fnType([["label", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("textColored", fnType([["label", PRIM_STRING], ["col", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("textDisabled", fnType([["label", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("textWrapped", fnType([["label", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("bulletText", fnType([["label", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("labelText", fnType([["label", PRIM_STRING], ["value", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("progressBar", fnType([["fraction", PRIM_NUMBER], ["label", PRIM_STRING]], PRIM_VOID));
+  ig.vars.set("button", fnType([["label", PRIM_STRING]], PRIM_BOOLEAN));
+  ig.vars.set("smallButton", fnType([["label", PRIM_STRING]], PRIM_BOOLEAN));
+  ig.vars.set("coloredButton", fnType([["label", PRIM_STRING], ["col", PRIM_STRING]], PRIM_BOOLEAN));
+  ig.vars.set("checkbox", fnType([["label", PRIM_STRING], ["checked", PRIM_BOOLEAN]], PRIM_BOOLEAN));
+  ig.vars.set("radioButton", fnType([["label", PRIM_STRING], ["active", PRIM_BOOLEAN]], PRIM_BOOLEAN));
+  ig.vars.set("sliderFloat", fnType([["label", PRIM_STRING], ["value", PRIM_NUMBER], ["min", PRIM_NUMBER], ["max", PRIM_NUMBER]], PRIM_NUMBER));
+  ig.vars.set("sliderInt", fnType([["label", PRIM_STRING], ["value", PRIM_NUMBER], ["min", PRIM_NUMBER], ["max", PRIM_NUMBER]], PRIM_NUMBER));
+  ig.vars.set("dragFloat", fnType([["label", PRIM_STRING], ["value", PRIM_NUMBER], ["speed", PRIM_NUMBER], ["min", PRIM_NUMBER], ["max", PRIM_NUMBER]], PRIM_NUMBER));
+  ig.vars.set("inputText", fnType([["label", PRIM_STRING], ["text", PRIM_STRING]], PRIM_STRING));
+  ig.vars.set("combo", fnType([["label", PRIM_STRING], ["currentIdx", PRIM_NUMBER], ["items", STR_ARRAY]], PRIM_NUMBER));
+  ig.vars.set("colorEdit", fnType([["label", PRIM_STRING], ["colorHex", PRIM_STRING]], PRIM_STRING));
+  ig.vars.set("collapsingHeader", fnType([["label", PRIM_STRING], ["defaultOpen", PRIM_BOOLEAN]], PRIM_BOOLEAN));
+  ig.vars.set("tabBar", fnType([["id", PRIM_STRING], ["tabs", STR_ARRAY], ["activeIdx", PRIM_NUMBER]], PRIM_NUMBER));
+  ig.vars.set("plotLines", fnType([["label", PRIM_STRING], ["values", NUM_ARRAY], ["min", PRIM_NUMBER], ["max", PRIM_NUMBER], ["height", PRIM_NUMBER]], PRIM_VOID));
+  ig.vars.set("plotHistogram", fnType([["label", PRIM_STRING], ["values", NUM_ARRAY], ["min", PRIM_NUMBER], ["max", PRIM_NUMBER], ["height", PRIM_NUMBER]], PRIM_VOID));
+  for (const name of ig.vars.keys()) ig.exports.add(name);
+  registerStdModule("ImGui", ig);
+}
+function registerRaylibAndImGuiRuntime(registerStdModule, stdout) {
+  let width = 800;
+  let height = 450;
+  let ready = false;
+  let themeName = "indigo";
+  const clampByte = (v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0)));
+  const mkColor = (r, g, b, a = 255) => {
+    const al = Math.max(0, Math.min(1, Number(a) / 255));
+    return al >= 0.999 ? `rgb(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)})` : `rgba(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)}, ${al.toFixed(3)})`;
+  };
+  const rl = mkEmptyRuntimeEnv();
+  const colorMap = {
+    RAYWHITE: "#f5f5f5",
+    WHITE: "#ffffff",
+    BLACK: "#000000",
+    BLANK: "rgba(0,0,0,0)",
+    RED: "#e62937",
+    MAROON: "#be2137",
+    ORANGE: "#ffa100",
+    GOLD: "#ffcc00",
+    YELLOW: "#fdf900",
+    LIME: "#00e430",
+    GREEN: "#009e2f",
+    DARKGREEN: "#00752c",
+    SKYBLUE: "#66bfff",
+    BLUE: "#0079f1",
+    DARKBLUE: "#0052ac",
+    PURPLE: "#c87aff",
+    VIOLET: "#873cbe",
+    DARKPURPLE: "#701f7e",
+    PINK: "#ff6dc2",
+    MAGENTA: "#ff00ff",
+    LIGHTGRAY: "#c8c8c8",
+    GRAY: "#828282",
+    DARKGRAY: "#505050",
+    BROWN: "#7f6a4f",
+    BEIGE: "#d3b083",
+    SLATE: "#1e293b",
+    DARKSLATE: "#0f172a",
+    INDIGO: "#6366f1",
+    CYAN: "#22d3ee",
+    EMERALD: "#34d399"
+  };
+  for (const [k, v] of Object.entries(colorMap)) rl.vars.set(k, v);
+  const keyMap = {
+    KEY_SPACE: 32,
+    KEY_ENTER: 257,
+    KEY_ESCAPE: 256,
+    KEY_BACKSPACE: 259,
+    KEY_TAB: 258,
+    KEY_RIGHT: 262,
+    KEY_LEFT: 263,
+    KEY_DOWN: 264,
+    KEY_UP: 265,
+    KEY_SHIFT: 340,
+    KEY_CTRL: 341,
+    KEY_W: 87,
+    KEY_A: 65,
+    KEY_S: 83,
+    KEY_D: 68,
+    KEY_Q: 81,
+    KEY_E: 69,
+    KEY_R: 82,
+    KEY_Z: 90,
+    KEY_X: 88,
+    KEY_C: 67,
+    KEY_P: 80,
+    MOUSE_LEFT: 0,
+    MOUSE_RIGHT: 2,
+    MOUSE_MIDDLE: 1
+  };
+  for (const [k, v] of Object.entries(keyMap)) rl.vars.set(k, v);
+  const noop = () => null;
+  rl.vars.set("color", (r, g, b, a = 255) => mkColor(r, g, b, a));
+  rl.vars.set("rgb", (r, g, b) => mkColor(r, g, b, 255));
+  rl.vars.set("hexColor", (h) => String(h || "#ffffff"));
+  rl.vars.set("fade", (c, _a) => String(c || "#ffffff"));
+  rl.vars.set("initWindow", (w, h, title) => {
+    width = Number(w) || 800;
+    height = Number(h) || 450;
+    ready = true;
+    stdout.push(`[Raylib] initWindow(${width}, ${height}, "${String(title ?? "TypeLang")}")
+`);
+    return null;
+  });
+  rl.vars.set("closeWindow", () => {
+    ready = false;
+    return null;
+  });
+  rl.vars.set("isWindowReady", () => ready);
+  rl.vars.set("windowShouldClose", () => true);
+  rl.vars.set("setTargetFPS", noop);
+  rl.vars.set("getScreenWidth", () => width);
+  rl.vars.set("getScreenHeight", () => height);
+  rl.vars.set("getFrameTime", () => 1 / 60);
+  rl.vars.set("getFPS", () => 60);
+  rl.vars.set("getTime", () => 0);
+  rl.vars.set("getCanvas", noop);
+  rl.vars.set("getContext", noop);
+  rl.vars.set("beginDrawing", noop);
+  rl.vars.set("endDrawing", noop);
+  rl.vars.set("clearBackground", noop);
+  rl.vars.set("runLoop", (fn) => {
+    if (typeof fn === "function") fn();
+    return null;
+  });
+  rl.vars.set("beginMode2D", noop);
+  rl.vars.set("endMode2D", noop);
+  for (const fnName of [
+    "drawPixel",
+    "drawLine",
+    "drawLineEx",
+    "drawRectangle",
+    "drawRectangleLines",
+    "drawRectangleRounded",
+    "drawRectangleRoundedLines",
+    "drawRectangleGradientV",
+    "drawRectangleGradientH",
+    "drawCircle",
+    "drawCircleLines",
+    "drawCircleGradient",
+    "drawEllipse",
+    "drawRing",
+    "drawTriangle",
+    "drawTriangleLines",
+    "drawPoly",
+    "drawPolyLines",
+    "drawGrid",
+    "drawText",
+    "drawTextEx",
+    "drawFPS",
+    "playSound"
+  ]) {
+    rl.vars.set(fnName, noop);
+  }
+  rl.vars.set("measureText", (s, sz) => String(s || "").length * (Number(sz) || 14) * 0.6);
+  for (const fnName of [
+    "isKeyDown",
+    "isKeyPressed",
+    "isKeyReleased",
+    "isMouseButtonDown",
+    "isMouseButtonPressed",
+    "isMouseButtonReleased"
+  ]) {
+    rl.vars.set(fnName, () => false);
+  }
+  rl.vars.set("getKeyPressed", () => 0);
+  rl.vars.set("getCharPressed", () => "");
+  rl.vars.set("getMouseX", () => 0);
+  rl.vars.set("getMouseY", () => 0);
+  rl.vars.set("getMouseDeltaX", () => 0);
+  rl.vars.set("getMouseDeltaY", () => 0);
+  rl.vars.set("getMouseWheelMove", () => 0);
+  rl.vars.set("checkCollisionRecs", (x1, y1, w1, h1, x2, y2, w2, h2) => x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2);
+  rl.vars.set("checkCollisionCircles", (x1, y1, r1, x2, y2, r2) => {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    return dx * dx + dy * dy <= (r1 + r2) * (r1 + r2);
+  });
+  rl.vars.set("checkCollisionCircleRec", (cx, cy, r, rx, ry, rw, rh) => {
+    const nx = Math.max(rx, Math.min(cx, rx + rw));
+    const ny = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - nx;
+    const dy = cy - ny;
+    return dx * dx + dy * dy <= r * r;
+  });
+  rl.vars.set("checkCollisionPointRec", (px, py, rx, ry, rw, rh) => px >= rx && px <= rx + rw && py >= ry && py <= ry + rh);
+  rl.vars.set("checkCollisionPointCircle", (px, py, cx, cy, r) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    return dx * dx + dy * dy <= r * r;
+  });
+  for (const name of rl.vars.keys()) rl.exports.add(name);
+  registerStdModule("Raylib", rl);
+  const ig = mkEmptyRuntimeEnv();
+  ig.vars.set("init", (w, h, title) => {
+    width = Number(w) || 800;
+    height = Number(h) || 500;
+    ready = true;
+    stdout.push(`[ImGui] init(${width}, ${height}, "${String(title ?? "TypeLang ImGui")}")
+`);
+    return null;
+  });
+  ig.vars.set("newFrame", noop);
+  ig.vars.set("begin", () => true);
+  ig.vars.set("end", noop);
+  ig.vars.set("render", noop);
+  ig.vars.set("runLoop", (fn) => {
+    if (typeof fn === "function") fn();
+    return null;
+  });
+  ig.vars.set("setTheme", (t) => {
+    themeName = String(t || "indigo");
+    return null;
+  });
+  ig.vars.set("getTheme", () => themeName);
+  ig.vars.set("wantCaptureMouse", () => false);
+  ig.vars.set("wantCaptureKeyboard", () => false);
+  ig.vars.set("isItemHovered", () => false);
+  for (const fnName of [
+    "sameLine",
+    "spacing",
+    "indent",
+    "unindent",
+    "columns",
+    "nextColumn",
+    "separator",
+    "text",
+    "textColored",
+    "textDisabled",
+    "textWrapped",
+    "bulletText",
+    "labelText",
+    "progressBar",
+    "plotLines",
+    "plotHistogram"
+  ]) {
+    ig.vars.set(fnName, noop);
+  }
+  ig.vars.set("button", () => false);
+  ig.vars.set("smallButton", () => false);
+  ig.vars.set("coloredButton", () => false);
+  ig.vars.set("checkbox", (_l, checked) => Boolean(checked));
+  ig.vars.set("radioButton", () => false);
+  ig.vars.set("sliderFloat", (_l, v) => Number(v) || 0);
+  ig.vars.set("sliderInt", (_l, v) => Math.round(Number(v) || 0));
+  ig.vars.set("dragFloat", (_l, v) => Number(v) || 0);
+  ig.vars.set("inputText", (_l, t) => String(t ?? ""));
+  ig.vars.set("combo", (_l, idx) => Math.round(Number(idx) || 0));
+  ig.vars.set("colorEdit", (_l, c) => String(c ?? "#6366f1"));
+  ig.vars.set("collapsingHeader", (_l, defOpen) => Boolean(defOpen));
+  ig.vars.set("tabBar", (_id, _tabs, idx) => Math.round(Number(idx) || 0));
+  for (const name of ig.vars.keys()) ig.exports.add(name);
+  registerStdModule("ImGui", ig);
+}
+var fnType, NUM_ARRAY, STR_ARRAY, mkEmptyTypeEnv, mkEmptyRuntimeEnv;
+var init_graphics_stdlib = __esm({
+  "src/lang/graphics_stdlib.ts"() {
+    init_types();
+    fnType = (params, returnType) => ({
+      kind: "fun",
+      params: params.map(([name, type]) => ({ name, type })),
+      returnType
+    });
+    NUM_ARRAY = { kind: "tup", elements: [PRIM_NUMBER] };
+    STR_ARRAY = { kind: "tup", elements: [PRIM_STRING] };
+    mkEmptyTypeEnv = () => ({
+      vars: /* @__PURE__ */ new Map(),
+      mutVars: /* @__PURE__ */ new Set(),
+      gadts: /* @__PURE__ */ new Map(),
+      typeAliases: /* @__PURE__ */ new Map(),
+      modules: /* @__PURE__ */ new Map(),
+      exports: /* @__PURE__ */ new Set()
+    });
+    mkEmptyRuntimeEnv = () => ({
+      vars: /* @__PURE__ */ new Map(),
+      modules: /* @__PURE__ */ new Map(),
+      exports: /* @__PURE__ */ new Set()
+    });
+  }
+});
+
+// src/lang/stdlibRegistry.ts
+function isPreludeStdlibModule(name) {
+  return PRELUDE_STDLIB_MODULE_SET.has(name);
+}
+function isExplicitStdlibModule(name) {
+  return EXPLICIT_IMPORT_STDLIB_MODULE_SET.has(name);
+}
+function getExplicitImportOwner(symbolName) {
+  if (EXPLICIT_IMPORT_STDLIB_MODULE_SET.has(symbolName)) {
+    return symbolName;
+  }
+  return EXPLICIT_STDLIB_CTORS.get(symbolName) ?? EXPLICIT_STDLIB_TYPES.get(symbolName);
+}
+var PRELUDE_STDLIB_MODULES, EXPLICIT_IMPORT_STDLIB_MODULES, ALL_STDLIB_MODULES, PRELUDE_STDLIB_MODULE_SET, EXPLICIT_IMPORT_STDLIB_MODULE_SET, ALL_STDLIB_MODULE_SET, EXPLICIT_STDLIB_TYPES, EXPLICIT_STDLIB_CTORS;
+var init_stdlibRegistry = __esm({
+  "src/lang/stdlibRegistry.ts"() {
+    PRELUDE_STDLIB_MODULES = [
+      "Array",
+      "String",
+      "Map",
+      "Set"
+    ];
+    EXPLICIT_IMPORT_STDLIB_MODULES = [
+      "Math",
+      "JSON",
+      "Option",
+      "Result",
+      "Either",
+      "Validation",
+      "Reader",
+      "Writer",
+      "State",
+      "Setoid",
+      "Ord",
+      "Semigroup",
+      "SemiGroup",
+      "Monoid",
+      "Group",
+      "Functor",
+      "Contravariant",
+      "Applicative",
+      "Bifunctor",
+      "Profunctor",
+      "Foldable",
+      "OS",
+      "FS",
+      "Net",
+      "HTTP",
+      "DOM",
+      "Raylib",
+      "ImGui",
+      "Node",
+      "IO",
+      "Task",
+      "Async",
+      "Channel",
+      "Thread",
+      "Sync"
+    ];
+    ALL_STDLIB_MODULES = [
+      ...PRELUDE_STDLIB_MODULES,
+      ...EXPLICIT_IMPORT_STDLIB_MODULES
+    ];
+    PRELUDE_STDLIB_MODULE_SET = new Set(PRELUDE_STDLIB_MODULES);
+    EXPLICIT_IMPORT_STDLIB_MODULE_SET = new Set(EXPLICIT_IMPORT_STDLIB_MODULES);
+    ALL_STDLIB_MODULE_SET = new Set(ALL_STDLIB_MODULES);
+    EXPLICIT_STDLIB_TYPES = /* @__PURE__ */ new Map([
+      ["Either", "Either"],
+      ["Future", "Async"],
+      ["Channel", "Channel"],
+      ["ThreadHandle", "Thread"],
+      ["Mutex", "Sync"],
+      ["Atomic", "Sync"],
+      ["HttpServer", "HTTP"],
+      ["HttpRequest", "HTTP"],
+      ["HttpResponse", "HTTP"],
+      ["HttpServerResponse", "HTTP"]
+    ]);
+    EXPLICIT_STDLIB_CTORS = /* @__PURE__ */ new Map([
+      ["Left", "Either"],
+      ["Right", "Either"]
+    ]);
   }
 });
 
@@ -9012,6 +9595,7 @@ function buildInitialEnvTemplate() {
   });
   for (const name of Array.from(nodeEnv.vars.keys())) nodeEnv.exports.add(name);
   registerStdModule("Node", nodeEnv);
+  registerRaylibAndImGuiTypes(registerStdModule);
   for (const [name] of env.vars) {
     const doc = getRootBuiltinDoc(name);
     if (doc) env.docs?.set(name, doc);
@@ -9042,6 +9626,7 @@ var init_checker = __esm({
   "src/lang/checker.ts"() {
     init_docComments();
     init_stdlibDocs();
+    init_graphics_stdlib();
     init_stdlibRegistry();
     init_ast();
     init_types();
@@ -9158,21 +9743,21 @@ var init_checker = __esm({
                 const args = stmt.decl.typeParams.map((tp) => ctorTypeMap.get(getTypeParamName(tp)) || createTypeVarForParam(tp));
                 returnType = { kind: "cons", name: stmt.decl.name, args };
               }
-              let fnType;
+              let fnType2;
               if (ctor.params.length === 0) {
-                fnType = returnType;
+                fnType2 = returnType;
               } else {
-                fnType = { kind: "fun", params, returnType };
+                fnType2 = { kind: "fun", params, returnType };
               }
               if (allQuantifiers.length > 0) {
-                fnType = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType };
+                fnType2 = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType2 };
               }
-              env.vars.set(ctor.name, fnType);
+              env.vars.set(ctor.name, fnType2);
               if (ctor.loc) env.defLocs?.set(ctor.name, ctor.loc);
               if (stmt.isExported) env.exports.add(ctor.name);
               this.registerSymbol({
                 name: ctor.name,
-                type: fnType,
+                type: fnType2,
                 kind: "constructor",
                 loc: ctor.loc,
                 containerName: stmt.decl.name,
@@ -9571,7 +10156,7 @@ var init_checker = __esm({
                 doc: getParameterDoc(stmt.docComment, p.name) || `Parameter \`${p.name}\` of function \`${stmt.name}\``
               });
             }
-            const returnType = this.astToType(stmt.returnType, env, typeVarMap);
+            const returnType = stmt.returnTypeInferred ? freshTypeVar("ret") : this.astToType(stmt.returnType, env, typeVarMap);
             let funType = { kind: "fun", params: params.map((p) => ({ name: p.name, type: p.type })), returnType };
             if (quantifiers.length > 0) {
               funType = { kind: "poly", quantifiers, quantifierKinds, type: funType };
@@ -9596,7 +10181,16 @@ var init_checker = __esm({
             if (stmt.whereBindings && stmt.whereBindings.length > 0) {
               this.checkStatementList(stmt.whereBindings, localEnv);
             }
-            this.checkExpr(stmt.body, returnType, localEnv);
+            if (stmt.returnTypeInferred) {
+              const bodyType = this.synthExpr(stmt.body, localEnv);
+              const resolvedRet = prune(returnType);
+              if (resolvedRet.kind !== "var" && bodyType.kind === "prim" && bodyType.name === "void") {
+              } else {
+                this.unify(bodyType, returnType, stmt.loc);
+              }
+            } else {
+              this.checkExpr(stmt.body, returnType, localEnv);
+            }
             break;
           }
           case "s_gadt": {
@@ -9637,16 +10231,16 @@ var init_checker = __esm({
                 const args = stmt.decl.typeParams.map((tp) => ctorTypeMap.get(getTypeParamName(tp)) || createTypeVarForParam(tp));
                 returnType = { kind: "cons", name: stmt.decl.name, args };
               }
-              let fnType;
+              let fnType2;
               if (ctor.params.length === 0) {
-                fnType = returnType;
+                fnType2 = returnType;
               } else {
-                fnType = { kind: "fun", params, returnType };
+                fnType2 = { kind: "fun", params, returnType };
               }
               if (allQuantifiers.length > 0) {
-                fnType = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType };
+                fnType2 = { kind: "poly", quantifiers: allQuantifiers, quantifierKinds, type: fnType2 };
               }
-              env.vars.set(ctor.name, fnType);
+              env.vars.set(ctor.name, fnType2);
               if (stmt.isExported) env.exports.add(ctor.name);
             }
             break;
@@ -9733,15 +10327,15 @@ var init_checker = __esm({
               });
             }
             const returnType = this.astToType(stmt.returnType, env, typeVarMap);
-            let fnType = { kind: "fun", params, returnType };
+            let fnType2 = { kind: "fun", params, returnType };
             if (quantifiers.length > 0) {
-              fnType = { kind: "poly", quantifiers, quantifierKinds, type: fnType };
+              fnType2 = { kind: "poly", quantifiers, quantifierKinds, type: fnType2 };
             }
-            env.vars.set(stmt.name, fnType);
+            env.vars.set(stmt.name, fnType2);
             if (stmt.isExported) env.exports.add(stmt.name);
             this.registerSymbol({
               name: stmt.name,
-              type: fnType,
+              type: fnType2,
               kind: "function",
               isExported: stmt.isExported,
               loc: stmt.loc,
@@ -9867,17 +10461,17 @@ var init_checker = __esm({
                 });
               }
               const returnType = this.astToType(fn.returnType, modEnv, typeVarMap);
-              let fnType = { kind: "fun", params, returnType };
+              let fnType2 = { kind: "fun", params, returnType };
               if (quantifiers.length > 0) {
-                fnType = { kind: "poly", quantifiers, quantifierKinds, type: fnType };
+                fnType2 = { kind: "poly", quantifiers, quantifierKinds, type: fnType2 };
               }
-              modEnv.vars.set(fn.name, fnType);
+              modEnv.vars.set(fn.name, fnType2);
               modEnv.exports.add(fn.name);
               if (fn.loc) modEnv.defLocs?.set(fn.name, fn.loc);
               if (fn.docComment) modEnv.docs?.set(fn.name, fn.docComment);
               this.registerSymbol({
                 name: fn.name,
-                type: fnType,
+                type: fnType2,
                 kind: "function",
                 containerName: stmt.name,
                 loc: fn.loc,
@@ -11399,19 +11993,84 @@ var init_checker = __esm({
         }
       }
       checkExhaustiveness(arms, hasRest, scrutineeType, env, loc) {
-        let gadtDecl;
-        if (scrutineeType.kind === "cons") {
+        const lookupGadtDecl = (t) => {
+          const pruned = prune(t);
+          if (pruned.kind !== "cons") return void 0;
           let gEnv = env;
           while (gEnv) {
-            if (gEnv.gadts.has(scrutineeType.name)) {
-              gadtDecl = gEnv.gadts.get(scrutineeType.name);
-              break;
+            if (gEnv.gadts.has(pruned.name)) {
+              return gEnv.gadts.get(pruned.name);
             }
             gEnv = gEnv.parent;
           }
-        }
+          return void 0;
+        };
+        const instantiateCtorParamTypes = (decl, ctor, scrutineeT) => {
+          const pruned = prune(scrutineeT);
+          const tMap = /* @__PURE__ */ new Map();
+          decl.typeParams.forEach((tp, idx) => {
+            const name = getTypeParamName(tp);
+            if (pruned.kind === "cons" && pruned.args[idx]) {
+              tMap.set(name, pruned.args[idx]);
+            } else {
+              tMap.set(name, createTypeVarForParam(tp));
+            }
+          });
+          for (const tp of ctor.typeParams || []) {
+            const name = getTypeParamName(tp);
+            if (!tMap.has(name)) tMap.set(name, createTypeVarForParam(tp));
+          }
+          return ctor.params.map((p) => this.astToType(p.type, env, tMap));
+        };
+        const unwrapAs = (p) => p.kind === "p_as" ? unwrapAs(p.pattern) : p;
+        const isPatternMatrixExhaustive = (rows, types, depth = 0) => {
+          if (depth > 8) return false;
+          if (rows.length === 0) return false;
+          if (types.length === 0) return true;
+          if (rows.some((r) => r.every((p) => this.isIrrefutablePattern(p)))) return true;
+          const t0 = prune(types[0]);
+          const restTypes = types.slice(1);
+          const wildRows = rows.filter((r) => this.isIrrefutablePattern(r[0])).map((r) => r.slice(1));
+          const decl = lookupGadtDecl(t0);
+          if (decl) {
+            return decl.constructors.every((c) => {
+              const ctorRows = [];
+              for (const r of rows) {
+                const head = unwrapAs(r[0]);
+                if (head.kind === "p_ctor" && head.name === c.name) {
+                  const args = head.args || [];
+                  if (args.length === c.params.length) {
+                    ctorRows.push([...args, ...r.slice(1)]);
+                  }
+                } else if (this.isIrrefutablePattern(head)) {
+                  const wildArgs = c.params.map(() => ({ kind: "p_wildcard" }));
+                  ctorRows.push([...wildArgs, ...r.slice(1)]);
+                }
+              }
+              const paramTypes = instantiateCtorParamTypes(decl, c, t0);
+              return isPatternMatrixExhaustive(ctorRows, [...paramTypes, ...restTypes], depth + 1);
+            });
+          }
+          if (t0.kind === "prim" && t0.name === "boolean") {
+            return [true, false].every((b) => {
+              const bRows = [];
+              for (const r of rows) {
+                const head = unwrapAs(r[0]);
+                if (head.kind === "p_literal" && head.value === b) {
+                  bRows.push(r.slice(1));
+                } else if (this.isIrrefutablePattern(head)) {
+                  bRows.push(r.slice(1));
+                }
+              }
+              return isPatternMatrixExhaustive(bRows, restTypes, depth + 1);
+            });
+          }
+          return isPatternMatrixExhaustive(wildRows, restTypes, depth + 1);
+        };
+        const gadtDecl = lookupGadtDecl(scrutineeType);
         let coveredAll = false;
         const coveredCtors = /* @__PURE__ */ new Set();
+        const ctorArgRows = /* @__PURE__ */ new Map();
         const coveredBools = /* @__PURE__ */ new Set();
         const coveredLiterals = /* @__PURE__ */ new Set();
         for (const arm of arms) {
@@ -11428,13 +12087,12 @@ var init_checker = __esm({
             continue;
           }
           const isUnguarded = !arm.guard;
-          const basePat = arm.pattern.kind === "p_as" ? arm.pattern.pattern : arm.pattern;
+          const basePat = unwrapAs(arm.pattern);
           if (isUnguarded && this.isIrrefutablePattern(arm.pattern)) {
             coveredAll = true;
             continue;
           }
           if (basePat.kind === "p_ctor") {
-            const isWholeCtorArm = isUnguarded && basePat.args.every((a) => this.isIrrefutablePattern(a));
             if (coveredCtors.has(basePat.name)) {
               this.addWarning(
                 `Unreachable match arm: constructor '${basePat.name}' is already covered by an earlier arm.`,
@@ -11443,10 +12101,24 @@ var init_checker = __esm({
               );
               continue;
             }
-            if (isWholeCtorArm) {
-              coveredCtors.add(basePat.name);
-              if (gadtDecl && gadtDecl.constructors.every((c) => coveredCtors.has(c.name))) {
-                coveredAll = true;
+            if (isUnguarded) {
+              const isWholeCtorArm = basePat.args.every((a) => this.isIrrefutablePattern(a));
+              const list = ctorArgRows.get(basePat.name) || [];
+              list.push(basePat.args);
+              ctorArgRows.set(basePat.name, list);
+              let ctorNowExhaustive = isWholeCtorArm;
+              if (!ctorNowExhaustive && gadtDecl) {
+                const cDecl = gadtDecl.constructors.find((c) => c.name === basePat.name);
+                if (cDecl && basePat.args.length === cDecl.params.length) {
+                  const paramTypes = instantiateCtorParamTypes(gadtDecl, cDecl, scrutineeType);
+                  ctorNowExhaustive = isPatternMatrixExhaustive(list, paramTypes);
+                }
+              }
+              if (ctorNowExhaustive) {
+                coveredCtors.add(basePat.name);
+                if (gadtDecl && gadtDecl.constructors.every((c) => coveredCtors.has(c.name))) {
+                  coveredAll = true;
+                }
               }
             }
             continue;
@@ -12629,6 +13301,13 @@ function parseManifestText(text, format, fileLabel = format === "toml" ? "typela
   }
   const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "app";
   const version = typeof raw.version === "string" && raw.version.trim() ? raw.version.trim() : "0.1.0";
+  let typelang;
+  if (raw.typelang !== void 0) {
+    if (typeof raw.typelang !== "string" || !raw.typelang.trim()) {
+      throw new Error(`${fileLabel}: "typelang" must be a non-empty version string.`);
+    }
+    typelang = raw.typelang.trim();
+  }
   const entry = typeof raw.entry === "string" && raw.entry.trim() ? raw.entry.trim() : void 0;
   const vendor = typeof raw.vendor === "boolean" ? raw.vendor : void 0;
   let paths;
@@ -12675,7 +13354,7 @@ function parseManifestText(text, format, fileLabel = format === "toml" ? "typela
       }
     }
   }
-  return { name, version, entry, vendor, paths, dependencies };
+  return { name, version, typelang, entry, vendor, paths, dependencies };
 }
 function stringifyTomlManifest(manifest, includeComments = false) {
   const lines = [];
@@ -12686,6 +13365,9 @@ function stringifyTomlManifest(manifest, includeComments = false) {
   }
   lines.push(`name = ${formatTomlString(manifest.name)}`);
   lines.push(`version = ${formatTomlString(manifest.version)}`);
+  if (manifest.typelang) {
+    lines.push(`typelang = ${formatTomlString(manifest.typelang)}`);
+  }
   if (manifest.entry) {
     lines.push(`entry = ${formatTomlString(manifest.entry)}`);
   }
@@ -12719,6 +13401,7 @@ function stringifyJsoncManifest(manifest, includeComments = false) {
     name: manifest.name,
     version: manifest.version
   };
+  if (manifest.typelang) out.typelang = manifest.typelang;
   if (manifest.entry) out.entry = manifest.entry;
   if (manifest.vendor !== void 0) out.vendor = manifest.vendor;
   out.paths = manifest.paths ?? {};
@@ -12733,6 +13416,120 @@ function stringifyJsoncManifest(manifest, includeComments = false) {
     jsonBody,
     ""
   ].join("\n");
+}
+function upsertTypeLangVersionInManifestText(rawText, format, pinnedVersion) {
+  const cleanVersion = pinnedVersion.trim().replace(/^v/i, "");
+  const norm = rawText.replace(/\r\n/g, "\n");
+  if (format === "toml") {
+    const formattedLine = `typelang = ${formatTomlString(cleanVersion)}`;
+    const lines = norm.split("\n");
+    const firstSectionIdx = lines.findIndex((l) => /^\s*\[/.test(l));
+    const headerEnd = firstSectionIdx === -1 ? lines.length : firstSectionIdx;
+    for (let i2 = 0; i2 < headerEnd; i2++) {
+      if (/^\s*typelang\s*=/.test(lines[i2])) {
+        const commentMatch = lines[i2].match(/\s*(#.*)$/);
+        const trailing = commentMatch ? ` ${commentMatch[1]}` : "";
+        lines[i2] = `${formattedLine}${trailing}`;
+        return lines.join("\n").replace(/\n*$/, "\n");
+      }
+    }
+    const versionIdx = lines.slice(0, headerEnd).findIndex((l) => /^\s*version\s*=/.test(l));
+    if (versionIdx !== -1) {
+      lines.splice(versionIdx + 1, 0, formattedLine);
+    } else {
+      let insertAt = headerEnd;
+      while (insertAt > 0 && lines[insertAt - 1].trim() === "") {
+        insertAt--;
+      }
+      lines.splice(insertAt, 0, formattedLine);
+    }
+    return lines.join("\n").replace(/\n*$/, "\n");
+  }
+  parseManifestText(norm, "jsonc");
+  const formattedEntry = `"typelang": ${JSON.stringify(cleanVersion)}`;
+  const skipString = (start) => {
+    let p = start + 1;
+    while (p < norm.length) {
+      if (norm[p] === "\\") {
+        p += 2;
+        continue;
+      }
+      if (norm[p] === '"') return p + 1;
+      p++;
+    }
+    return p;
+  };
+  let i = 0;
+  let depth = 0;
+  let rootOpenIdx = -1;
+  let versionPropEnd = -1;
+  let existingRange = null;
+  while (i < norm.length) {
+    const ch = norm[i];
+    if (ch === "/" && norm[i + 1] === "/") {
+      const nl = norm.indexOf("\n", i);
+      i = nl === -1 ? norm.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && norm[i + 1] === "*") {
+      const cl = norm.indexOf("*/", i + 2);
+      i = cl === -1 ? norm.length : cl + 2;
+      continue;
+    }
+    if (ch === '"') {
+      const endStr = skipString(i);
+      const rawKey = norm.slice(i, endStr);
+      if (depth === 1 && (rawKey === '"typelang"' || rawKey === '"version"')) {
+        let k = endStr;
+        while (k < norm.length && /[\s]/.test(norm[k])) k++;
+        if (norm[k] === ":") {
+          k++;
+          while (k < norm.length && /[\s]/.test(norm[k])) k++;
+          if (norm[k] === '"') {
+            const valEnd = skipString(k);
+            if (rawKey === '"typelang"') {
+              existingRange = { start: i, end: valEnd };
+              break;
+            } else {
+              versionPropEnd = valEnd;
+              i = valEnd;
+              continue;
+            }
+          }
+        }
+      }
+      i = endStr;
+      continue;
+    }
+    if (ch === "{") {
+      depth++;
+      if (depth === 1 && rootOpenIdx === -1) rootOpenIdx = i;
+    } else if (ch === "}") {
+      depth--;
+    }
+    i++;
+  }
+  if (existingRange) {
+    return norm.slice(0, existingRange.start) + formattedEntry + norm.slice(existingRange.end);
+  }
+  if (versionPropEnd !== -1) {
+    let commaPos = versionPropEnd;
+    while (commaPos < norm.length && /[ \t]/.test(norm[commaPos])) commaPos++;
+    if (norm[commaPos] === ",") {
+      const afterComma = commaPos + 1;
+      return norm.slice(0, afterComma) + `
+  ${formattedEntry},` + norm.slice(afterComma);
+    }
+    return norm.slice(0, versionPropEnd) + `,
+  ${formattedEntry}` + norm.slice(versionPropEnd);
+  }
+  if (rootOpenIdx !== -1) {
+    return norm.slice(0, rootOpenIdx + 1) + `
+  ${formattedEntry},` + norm.slice(rootOpenIdx + 1);
+  }
+  const parsed = parseManifestText(norm, "jsonc");
+  parsed.typelang = cleanVersion;
+  return stringifyJsoncManifest(parsed, false);
 }
 function upsertDependencyInManifestText(rawText, format, alias, spec) {
   if (format === "toml") {
@@ -13403,12 +14200,13 @@ function collectReachableCanonicals(manifest, lockfile) {
   }
   return reachable;
 }
-var MANIFEST_FILENAMES, LOCKFILE_FILENAME, KNOWN_GIT_HOSTS;
+var MANIFEST_FILENAMES, LOCKFILE_FILENAME, TYPELANG_VERSION_FILENAME, KNOWN_GIT_HOSTS;
 var init_manifest = __esm({
   "src/lang/manifest.ts"() {
     init_sha256();
     MANIFEST_FILENAMES = ["typelang.toml", "typelang.jsonc", "typelang.json"];
     LOCKFILE_FILENAME = "typelang.lock";
+    TYPELANG_VERSION_FILENAME = ".typelang-version";
     KNOWN_GIT_HOSTS = /* @__PURE__ */ new Set([
       "github.com",
       "gist.github.com",
@@ -14671,7 +15469,7 @@ function parseUrlPure(rawUrl) {
   let protocol = "";
   let host = "";
   let port = 0;
-  let path16 = "/";
+  let path19 = "/";
   let query = "";
   const protoIdx = s.indexOf("://");
   if (protoIdx >= 0) {
@@ -14691,9 +15489,9 @@ function parseUrlPure(rawUrl) {
   let authority = s;
   if (slashIdx >= 0) {
     authority = s.slice(0, slashIdx);
-    path16 = s.slice(slashIdx) || "/";
+    path19 = s.slice(slashIdx) || "/";
   } else {
-    path16 = "/";
+    path19 = "/";
   }
   const atIdx = authority.lastIndexOf("@");
   if (atIdx >= 0) {
@@ -14725,7 +15523,7 @@ function parseUrlPure(rawUrl) {
     if (protocol === "https" || protocol === "wss") port = 443;
     else if (protocol === "http" || protocol === "ws") port = 80;
   }
-  return { protocol, host, port, path: path16, query };
+  return { protocol, host, port, path: path19, query };
 }
 function isUnreservedByte(b) {
   return b >= 65 && b <= 90 || // A-Z
@@ -15694,14 +16492,14 @@ function readStdinLineSync() {
     g.__tlStdin = g.__tlStdin.slice(idx + 1);
     return s;
   }
-  const fs10 = getRuntimeNodeFs();
-  if (!fs10 || typeof fs10.readSync !== "function") return "";
+  const fs11 = getRuntimeNodeFs();
+  if (!fs11 || typeof fs11.readSync !== "function") return "";
   const buf = new Uint8Array(1);
   const bytes = [];
   while (true) {
     let n = 0;
     try {
-      n = fs10.readSync(0, buf, 0, 1, null);
+      n = fs11.readSync(0, buf, 0, 1, null);
     } catch (e) {
       if (e && e.code === "EINTR") continue;
       break;
@@ -15743,15 +16541,15 @@ function readStdinAllSync() {
     g.__tlStdin = "";
     return s;
   }
-  const fs10 = getRuntimeNodeFs();
-  if (!fs10 || typeof fs10.readSync !== "function") return "";
+  const fs11 = getRuntimeNodeFs();
+  if (!fs11 || typeof fs11.readSync !== "function") return "";
   const chunk = new Uint8Array(4096);
   const parts = [];
   let total = 0;
   while (true) {
     let n = 0;
     try {
-      n = fs10.readSync(0, chunk, 0, chunk.length, null);
+      n = fs11.readSync(0, chunk, 0, chunk.length, null);
     } catch (e) {
       if (e && e.code === "EINTR") continue;
       break;
@@ -15821,9 +16619,9 @@ var init_runtime_adapter = __esm({
           },
           cpuCount: () => {
             try {
-              const os2 = getBuiltinModuleSafe2("os");
-              if (os2 && typeof os2.cpus === "function") {
-                return Math.max(1, os2.cpus().length);
+              const os3 = getBuiltinModuleSafe2("os");
+              if (os3 && typeof os3.cpus === "function") {
+                return Math.max(1, os3.cpus().length);
               }
             } catch {
             }
@@ -16151,9 +16949,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   env.vars.set("read_file", (filePath) => {
     try {
-      const fs10 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
-      if (fs10 && fs10.existsSync(String(filePath))) {
-        return fs10.readFileSync(String(filePath), "utf-8");
+      const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
+      if (fs11 && fs11.existsSync(String(filePath))) {
+        return fs11.readFileSync(String(filePath), "utf-8");
       }
     } catch {
     }
@@ -16161,9 +16959,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   env.vars.set("write_file", (filePath, content) => {
     try {
-      const fs10 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
-      if (fs10) {
-        fs10.writeFileSync(String(filePath), String(content), "utf-8");
+      const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
+      if (fs11) {
+        fs11.writeFileSync(String(filePath), String(content), "utf-8");
         return true;
       }
     } catch {
@@ -17118,25 +17916,25 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   fsEnv.vars.set("writeFile", env.vars.get("write_file"));
   fsEnv.vars.set("exists", (p) => {
     try {
-      const fs10 = getNodeFs();
-      return fs10 ? Boolean(fs10.existsSync(String(p))) : false;
+      const fs11 = getNodeFs();
+      return fs11 ? Boolean(fs11.existsSync(String(p))) : false;
     } catch {
       return false;
     }
   });
   fsEnv.vars.set("readDir", (p) => {
     try {
-      const fs10 = getNodeFs();
-      return fs10 ? fs10.readdirSync(String(p)) : [];
+      const fs11 = getNodeFs();
+      return fs11 ? fs11.readdirSync(String(p)) : [];
     } catch {
       return [];
     }
   });
   fsEnv.vars.set("mkdir", (p) => {
     try {
-      const fs10 = getNodeFs();
-      if (!fs10) return false;
-      fs10.mkdirSync(String(p), { recursive: true });
+      const fs11 = getNodeFs();
+      if (!fs11) return false;
+      fs11.mkdirSync(String(p), { recursive: true });
       return true;
     } catch {
       return false;
@@ -17144,9 +17942,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   fsEnv.vars.set("remove", (p) => {
     try {
-      const fs10 = getNodeFs();
-      if (!fs10) return false;
-      fs10.rmSync(String(p), { force: true, recursive: false });
+      const fs11 = getNodeFs();
+      if (!fs11) return false;
+      fs11.rmSync(String(p), { force: true, recursive: false });
       return true;
     } catch {
       return false;
@@ -17274,8 +18072,8 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   asyncEnv.vars.set("resolve", (v) => hostRuntime.async.resolve(v));
   asyncEnv.vars.set("await", (f) => hostRuntime.async.await(f));
   asyncEnv.vars.set("blockOn", (f) => hostRuntime.async.blockOn(f));
-  asyncEnv.vars.set("all", (fs10) => hostRuntime.async.all(Array.isArray(fs10) ? fs10 : []));
-  asyncEnv.vars.set("race", (fs10) => hostRuntime.async.race(Array.isArray(fs10) ? fs10 : []));
+  asyncEnv.vars.set("all", (fs11) => hostRuntime.async.all(Array.isArray(fs11) ? fs11 : []));
+  asyncEnv.vars.set("race", (fs11) => hostRuntime.async.race(Array.isArray(fs11) ? fs11 : []));
   asyncEnv.vars.set("sleep", (ms) => hostRuntime.async.sleep(Number(ms) || 0));
   asyncEnv.vars.set("yieldNow", () => hostRuntime.async.yieldNow());
   for (const name of asyncEnv.vars.keys()) asyncEnv.exports.add(name);
@@ -17581,11 +18379,11 @@ function createInitialRuntimeEnv(stdout, options = {}) {
     }
     return "";
   });
-  nodeEnv.vars.set("readFile", (path16) => {
-    return `// Mock file content for ${path16}`;
+  nodeEnv.vars.set("readFile", (path19) => {
+    return `// Mock file content for ${path19}`;
   });
-  nodeEnv.vars.set("writeFile", (path16, content) => {
-    stdout.push(`[File System] Wrote ${String(content).length} bytes to ${path16}
+  nodeEnv.vars.set("writeFile", (path19, content) => {
+    stdout.push(`[File System] Wrote ${String(content).length} bytes to ${path19}
 `);
     return null;
   });
@@ -17596,15 +18394,15 @@ function createInitialRuntimeEnv(stdout, options = {}) {
       name: "TypeLangExpressServer"
     };
   });
-  nodeEnv.vars.set("get", (app, path16, handler) => {
+  nodeEnv.vars.set("get", (app, path19, handler) => {
     if (app && app._routes) {
-      app._routes.push({ method: "GET", path: String(path16), handler });
+      app._routes.push({ method: "GET", path: String(path19), handler });
     }
     return null;
   });
-  nodeEnv.vars.set("post", (app, path16, handler) => {
+  nodeEnv.vars.set("post", (app, path19, handler) => {
     if (app && app._routes) {
-      app._routes.push({ method: "POST", path: String(path16), handler });
+      app._routes.push({ method: "POST", path: String(path19), handler });
     }
     return null;
   });
@@ -17648,6 +18446,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   nodeEnv.vars.set("now", () => Date.now());
   for (const name of nodeEnv.vars.keys()) nodeEnv.exports.add(name);
   registerStdModule("Node", nodeEnv);
+  registerRaylibAndImGuiRuntime(registerStdModule, stdout);
   return env;
 }
 function formatValue(val, visited = /* @__PURE__ */ new Set()) {
@@ -17684,6 +18483,7 @@ var init_evaluator = __esm({
     init_ast();
     init_net_bridge();
     init_stdlibRegistry();
+    init_graphics_stdlib();
     init_runtime_adapter();
     BreakSignal = class {
     };
@@ -19795,7 +20595,7 @@ var init_core_lower = __esm({
           name: p.name,
           type: this.lowerTypeAST(p.type)
         }));
-        const returnType = this.lowerTypeAST(fn.returnType);
+        const returnType = fn.returnTypeInferred ? { kind: "t_var", name: "any" } : this.lowerTypeAST(fn.returnType);
         const localScope = new Set(params.map((p) => p.name));
         let body = fn.body ? this.lowerExpr(fn.body, localScope, resEnv) : { kind: "e_lit", value: 0 };
         if (fn.whereBindings && fn.whereBindings.length > 0) {
@@ -19858,6 +20658,7 @@ var init_core_lower = __esm({
             param: "_unit",
             paramType: { kind: "t_primitive", name: "void" },
             returnType: retType,
+            isGroupEnd: true,
             body
           };
         }
@@ -19869,6 +20670,7 @@ var init_core_lower = __esm({
             param: p.name,
             paramType: this.lowerTypeAST(p.type),
             returnType: i === params.length - 1 ? retType : void 0,
+            ...i === params.length - 1 ? { isGroupEnd: true } : {},
             body: current
           };
         }
@@ -20039,10 +20841,12 @@ var init_core_lower = __esm({
                 }
                 const qualifiedFn = { kind: "e_var", name: `${modPrefix}_${field}` };
                 if (args.length === 0) {
-                  return { kind: "e_app", fn: qualifiedFn, arg: { kind: "e_lit", value: null } };
+                  return { kind: "e_app", fn: qualifiedFn, arg: { kind: "e_lit", value: null }, isCallEnd: true };
                 }
                 let app2 = qualifiedFn;
-                for (const a of args) app2 = { kind: "e_app", fn: app2, arg: a };
+                for (let i = 0; i < args.length; i++) {
+                  app2 = { kind: "e_app", fn: app2, arg: args[i], ...i === args.length - 1 ? { isCallEnd: true } : {} };
+                }
                 return app2;
               }
               const obj = this.lowerExpr(expr.callee.object, scope, resEnv);
@@ -20054,11 +20858,11 @@ var init_core_lower = __esm({
             }
             const callee = this.lowerExpr(expr.callee, scope, resEnv);
             if (args.length === 0) {
-              return { kind: "e_app", fn: callee, arg: { kind: "e_lit", value: null } };
+              return { kind: "e_app", fn: callee, arg: { kind: "e_lit", value: null }, isCallEnd: true };
             }
             let app = callee;
-            for (const arg of args) {
-              app = { kind: "e_app", fn: app, arg };
+            for (let i = 0; i < args.length; i++) {
+              app = { kind: "e_app", fn: app, arg: args[i], ...i === args.length - 1 ? { isCallEnd: true } : {} };
             }
             return app;
           }
@@ -20071,10 +20875,12 @@ var init_core_lower = __esm({
               }
               const qualifiedFn = { kind: "e_var", name: `${modPrefix}_${expr.method}` };
               if (args.length === 0) {
-                return { kind: "e_app", fn: qualifiedFn, arg: { kind: "e_lit", value: null } };
+                return { kind: "e_app", fn: qualifiedFn, arg: { kind: "e_lit", value: null }, isCallEnd: true };
               }
               let app = qualifiedFn;
-              for (const a of args) app = { kind: "e_app", fn: app, arg: a };
+              for (let i = 0; i < args.length; i++) {
+                app = { kind: "e_app", fn: app, arg: args[i], ...i === args.length - 1 ? { isCallEnd: true } : {} };
+              }
               return app;
             }
             const obj = this.lowerExpr(expr.object, scope, resEnv);
@@ -20174,6 +20980,7 @@ var init_core_lower = __esm({
                 param: "_unit",
                 paramType: { kind: "t_primitive", name: "void" },
                 returnType: retType,
+                isGroupEnd: true,
                 body
               };
             }
@@ -20185,6 +20992,7 @@ var init_core_lower = __esm({
                 param: p.name,
                 paramType: p.type ? this.lowerTypeAST(p.type) : void 0,
                 returnType: i === params.length - 1 ? retType : void 0,
+                ...i === params.length - 1 ? { isGroupEnd: true } : {},
                 body: current
               };
             }
@@ -20732,7 +21540,7 @@ var init_core_codegen_llvm = __esm({
           decl.params.forEach((p, idx) => paramTypeMap.set(p.name, paramInfos[idx]));
           const retInfo = this.coreTypeToLLVM(decl.returnType ?? decl.type);
           const isOmittedReturn = !decl.returnType || decl.returnType.kind === "t_var" && decl.returnType.name === "any";
-          const refinedRet = isOmittedReturn && decl.body ? this.inferExprLLVMType(decl.body, paramTypeMap) : retInfo;
+          const refinedRet = isOmittedReturn && decl.body ? this.inferFunctionReturnType(decl.body, paramTypeMap) : retInfo;
           this.funcSigs.set(decl.name, {
             name: decl.name,
             retType: refinedRet.type,
@@ -21446,6 +22254,53 @@ var init_core_codegen_llvm = __esm({
             return { type: "ptr", kind: "any" };
         }
       }
+      inferFunctionReturnType(body, varTypes) {
+        const returns = [];
+        const visit = (e, env) => {
+          if (!e || e.kind === "e_lam") return;
+          if (e.kind === "e_prim" && e.op === "return") {
+            if (e.args[0]) {
+              returns.push(this.inferExprLLVMType(e.args[0], env));
+            }
+            return;
+          }
+          if (e.kind === "e_let") {
+            visit(e.val, env);
+            const nextEnv = new Map(env);
+            if (!e.name.startsWith("_seq_") && !e.name.startsWith("_top_") && !e.name.startsWith("_t")) {
+              nextEnv.set(e.name, e.varType ? this.coreTypeToLLVM(e.varType) : this.inferExprLLVMType(e.val, env));
+            }
+            visit(e.body, nextEnv);
+            return;
+          }
+          if (e.kind === "e_prim" && e.op === "if") {
+            if (e.args[1]) visit(e.args[1], env);
+            if (e.args[2]) visit(e.args[2], env);
+            return;
+          }
+          if (e.kind === "e_case") {
+            for (const arm of e.arms) {
+              visit(arm.body, env);
+            }
+            return;
+          }
+          if (e.kind === "e_prim" && (e.op === "while" || e.op === "for" || e.op === "do_while")) {
+            for (const a of e.args) visit(a, env);
+          }
+        };
+        visit(body, varTypes);
+        if (returns.length > 0) {
+          const first = returns[0];
+          if (returns.every((r) => r.type === first.type && r.kind === first.kind)) {
+            return first;
+          }
+          if (returns.every((r) => r.type === first.type)) {
+            return { type: first.type, kind: first.type === "ptr" ? "any" : first.kind };
+          }
+          return { type: "ptr", kind: "any" };
+        }
+        return this.inferExprLLVMType(body, varTypes);
+      }
       inferExprLLVMType(expr, varTypes) {
         switch (expr.kind) {
           case "e_lit":
@@ -21467,6 +22322,9 @@ var init_core_codegen_llvm = __esm({
             if (expr.name.startsWith("Tuple")) return { type: "ptr", kind: "array" };
             return { type: "ptr", kind: "adt" };
           case "e_let": {
+            if (expr.val.kind === "e_prim" && expr.val.op === "return" && expr.val.args[0]) {
+              return this.inferExprLLVMType(expr.val.args[0], varTypes);
+            }
             const nextTypes = new Map(varTypes);
             if (!expr.name.startsWith("_seq_") && !expr.name.startsWith("_top_") && !expr.name.startsWith("_t")) {
               const valType = expr.varType ? this.coreTypeToLLVM(expr.varType) : this.inferExprLLVMType(expr.val, varTypes);
@@ -22125,6 +22983,12 @@ var init_core_codegen_llvm = __esm({
               const targetSym = this.getOrEmitExternThunk(expr.name);
               const closReg = this.nextReg();
               lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${targetSym})`);
+              return { reg: closReg, type: "ptr", kind: "closure" };
+            }
+            const builtinRefSym = this.getOrEmitBuiltinThunk(expr.name);
+            if (builtinRefSym) {
+              const closReg = this.nextReg();
+              lines.push(`  ${closReg} = call ptr @_tl_make_fn_ref(ptr @${builtinRefSym})`);
               return { reg: closReg, type: "ptr", kind: "closure" };
             }
             return { reg: "0.0", type: "double", kind: "number" };
@@ -23165,7 +24029,9 @@ var init_core_codegen_llvm = __esm({
         while (curr.kind === "e_lam") {
           params.push({ name: curr.param, type: curr.paramType });
           if (curr.returnType) retCoreType = curr.returnType;
+          const stop = Boolean(curr.isGroupEnd);
           curr = curr.body;
+          if (stop) break;
         }
         const body = curr;
         const bound = new Set(params.map((p) => p.name));
@@ -23366,6 +24232,63 @@ var init_core_codegen_llvm = __esm({
             val = { reg: resReg, type: sig.retType, kind: sig.retKind };
           }
           const boxed = this.boxValue(val, tLines);
+          tLines.push(`  ret ptr ${boxed.reg}`);
+        }
+        tLines.push("}");
+        this.helperDecls.push(tLines.join("\n"), "");
+        this.regCounter = savedReg;
+        return thunkName;
+      }
+      getOrEmitBuiltinThunk(name) {
+        const specs = {
+          IO_readLine: { sym: "IO_readLine", params: [], paramKinds: [], ret: "ptr", retKind: "string" },
+          IO_readAll: { sym: "IO_readAll", params: [], paramKinds: [], ret: "ptr", retKind: "string" },
+          IO_prompt: { sym: "IO_prompt", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          IO_eprintln: { sym: "IO_eprintln", params: ["ptr"], paramKinds: ["string"], ret: "void", retKind: "number" },
+          String_trim: { sym: "String_trim", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          String_toUpperCase: { sym: "String_toUpperCase", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          String_toLowerCase: { sym: "String_toLowerCase", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          String_isEmpty: { sym: "String_isEmpty", params: ["ptr"], paramKinds: ["string"], ret: "i1", retKind: "bool" },
+          Math_abs: { sym: "Math_abs", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_sqrt: { sym: "Math_sqrt", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_floor: { sym: "Math_floor", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_ceil: { sym: "Math_ceil", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_round: { sym: "Math_round", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Some: { sym: "Option_Some", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Option_Some: { sym: "Option_Some", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Ok: { sym: "Result_Ok", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Result_Ok: { sym: "Result_Ok", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Err: { sym: "Result_Err", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Result_Err: { sym: "Result_Err", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Left: { sym: "Either_Left", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Either_Left: { sym: "Either_Left", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Right: { sym: "Either_Right", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Either_Right: { sym: "Either_Right", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" }
+        };
+        const spec = specs[name];
+        if (!spec) return null;
+        const cacheKey = `__builtin:${name}`;
+        const existing = this.fnThunks.get(cacheKey);
+        if (existing) return existing;
+        const thunkName = `.builtin_thunk.${this.sanitizeIdent(name)}`;
+        this.fnThunks.set(cacheKey, thunkName);
+        const savedReg = this.regCounter;
+        this.regCounter = 1;
+        const tLines = [];
+        const paramDecls = spec.params.map((_, i) => `ptr %raw.${i}`);
+        tLines.push(`define internal ptr @${thunkName}(${paramDecls.join(", ")}) {`);
+        tLines.push("entry:");
+        const callArgs = [];
+        for (let i = 0; i < spec.params.length; i++) {
+          callArgs.push(this.marshalToExternArg({ reg: `%raw.${i}`, type: "ptr", kind: "any" }, spec.params[i], spec.paramKinds[i], tLines));
+        }
+        if (spec.ret === "void") {
+          tLines.push(`  call void @${spec.sym}(${callArgs.join(", ")})`);
+          tLines.push("  ret ptr null");
+        } else {
+          const resReg = this.nextReg();
+          tLines.push(`  ${resReg} = call ${spec.ret} @${spec.sym}(${callArgs.join(", ")})`);
+          const boxed = this.boxValue({ reg: resReg, type: spec.ret, kind: spec.retKind }, tLines);
           tLines.push(`  ret ptr ${boxed.reg}`);
         }
         tLines.push("}");
@@ -24831,6 +25754,7 @@ var init_core_codegen_llvm = __esm({
         while (curr.kind === "e_app") {
           args.unshift(curr.arg);
           curr = curr.fn;
+          if (curr.kind === "e_app" && curr.isCallEnd) break;
         }
         return { callee: curr, args };
       }
@@ -27300,9 +28224,9 @@ var init_llvm_interpreter = __esm({
           case "Node_readFile":
             return { handled: true, value: `// Mock file content for ${this.unwrapString(args[0])}` };
           case "Node_writeFile": {
-            const path16 = this.unwrapString(args[0]);
+            const path19 = this.unwrapString(args[0]);
             const content = this.unwrapString(args[1]);
-            this.appendStdout(`[File System] Wrote ${content.length} bytes to ${path16}
+            this.appendStdout(`[File System] Wrote ${content.length} bytes to ${path19}
 `);
             return { handled: true, value: null };
           }
@@ -27452,12 +28376,12 @@ var init_llvm_interpreter = __esm({
             return { handled: true, value: this.runtimeArgs.length };
           case "FS_readFile":
           case "read_file": {
-            const path16 = this.unwrapString(args[0]);
-            if (this.virtualFiles.has(path16)) {
-              return { handled: true, value: this.virtualFiles.get(path16) };
+            const path19 = this.unwrapString(args[0]);
+            if (this.virtualFiles.has(path19)) {
+              return { handled: true, value: this.virtualFiles.get(path19) };
             }
             if (this.onReadFile) {
-              const content = this.onReadFile(path16);
+              const content = this.onReadFile(path19);
               if (content !== void 0) return { handled: true, value: content };
             }
             return { handled: true, value: "" };
@@ -27815,18 +28739,18 @@ var init_llvm_interpreter = __esm({
             };
           case "FS_writeFile":
           case "write_file": {
-            const path16 = this.unwrapString(args[0]);
+            const path19 = this.unwrapString(args[0]);
             const content = this.unwrapString(args[1]);
-            this.virtualFiles.set(path16, content);
-            if (this.onWriteFile) this.onWriteFile(path16, content);
+            this.virtualFiles.set(path19, content);
+            if (this.onWriteFile) this.onWriteFile(path19, content);
             return { handled: true, value: 0 };
           }
           case "FS_exists": {
             const p = this.unwrapString(args[0]);
             if (this.virtualFiles.has(p)) return { handled: true, value: true };
             try {
-              const fs10 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              return { handled: true, value: fs10 ? Boolean(fs10.existsSync(p)) : false };
+              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              return { handled: true, value: fs11 ? Boolean(fs11.existsSync(p)) : false };
             } catch {
               return { handled: true, value: false };
             }
@@ -27834,8 +28758,8 @@ var init_llvm_interpreter = __esm({
           case "FS_readDir": {
             const p = this.unwrapString(args[0]);
             try {
-              const fs10 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              const entries = fs10 ? fs10.readdirSync(p) : [];
+              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              const entries = fs11 ? fs11.readdirSync(p) : [];
               return { handled: true, value: this.makeArrayObject(entries) };
             } catch {
               return { handled: true, value: this.makeArrayObject([]) };
@@ -27844,9 +28768,9 @@ var init_llvm_interpreter = __esm({
           case "FS_mkdir": {
             const p = this.unwrapString(args[0]);
             try {
-              const fs10 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              if (!fs10) return { handled: true, value: false };
-              fs10.mkdirSync(p, { recursive: true });
+              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              if (!fs11) return { handled: true, value: false };
+              fs11.mkdirSync(p, { recursive: true });
               return { handled: true, value: true };
             } catch {
               return { handled: true, value: false };
@@ -27856,9 +28780,9 @@ var init_llvm_interpreter = __esm({
             const p = this.unwrapString(args[0]);
             this.virtualFiles.delete(p);
             try {
-              const fs10 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              if (!fs10) return { handled: true, value: false };
-              fs10.rmSync(p, { force: true, recursive: false });
+              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              if (!fs11) return { handled: true, value: false };
+              fs11.rmSync(p, { force: true, recursive: false });
               return { handled: true, value: true };
             } catch {
               return { handled: true, value: false };
@@ -29120,7 +30044,7 @@ var init_check = __esm({
 });
 
 // src/cli/index.ts
-import chalk21 from "chalk";
+import chalk23 from "chalk";
 import { isMainThread as isMainThread2, parentPort as parentPort3, workerData as workerData2 } from "node:worker_threads";
 
 // src/cli/registry.ts
@@ -30126,6 +31050,15 @@ var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
   "Array_slice",
   "Array_concat",
   "Array_join",
+  "Array_reverse",
+  "Array_includes",
+  "Array_indexOf",
+  "Array_find",
+  "Array_some",
+  "Array_every",
+  "Array_flatMap",
+  "Array_sort",
+  "Array_range",
   "String_concat",
   "String_trim",
   "String_toUpperCase",
@@ -30138,6 +31071,14 @@ var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
   "String_endsWith",
   "String_indexOf",
   "String_replace",
+  "String_charCodeAt",
+  "String_fromCharCode",
+  "String_repeat",
+  "String_padStart",
+  "String_padEnd",
+  "String_lastIndexOf",
+  "String_replaceAll",
+  "String_isEmpty",
   "tl_frame_begin",
   "tl_frame_end",
   "tl_frame_alloc",
@@ -30234,7 +31175,11 @@ var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
   "Sync_load",
   "Sync_store",
   "Sync_add",
-  "Sync_compareAndSwap"
+  "Sync_compareAndSwap",
+  "Option_fold",
+  "Option_toResult",
+  "Result_fold",
+  "Result_toOption"
 ]);
 var CoreCCodeGen = class {
   constructor() {
@@ -30413,12 +31358,13 @@ ${bodyLines.join("\n")}
   compileMain(mainExpr) {
     this.inMain = true;
     const lines = [];
+    lines.push("  tl_set_args(argc, argv);");
     if (mainExpr) {
       const res = this.compileExpr(mainExpr, /* @__PURE__ */ new Map(), lines, "  ");
       lines.push(`  (void)${res};`);
     }
     lines.push("  return 0;");
-    return `int main(void) {
+    return `int main(int argc, char** argv) {
 ${lines.join("\n")}
 }`;
   }
@@ -30449,6 +31395,10 @@ ${lines.join("\n")}
             return this.emitTempExpr(`_tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, 0)`, lines, indent);
           }
           return this.ensureCtorClosureWrapper(info, lines, indent);
+        }
+        const builtinWrap = this.ensureBuiltinClosureWrapper(expr.name, lines, indent);
+        if (builtinWrap) {
+          return builtinWrap;
         }
         if (this.isZeroArgBuiltin(expr.name)) {
           return this.emitBuiltinCall(expr.name, [], env, lines, indent);
@@ -30559,7 +31509,9 @@ ${lines.join("\n")}
     let cur = expr;
     while (cur.kind === "e_lam") {
       params.push(cur.param);
+      const stop = Boolean(cur.isGroupEnd);
       cur = cur.body;
+      if (stop) break;
     }
     const body = cur;
     const boundSet = new Set(params);
@@ -30686,6 +31638,62 @@ ${body}
     const wrap = this.fnWrapperMap.get(key);
     return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
   }
+  ensureBuiltinClosureWrapper(name, lines, indent) {
+    const specs = {
+      IO_readLine: { params: [], call: () => "IO_readLine()", ret: "const char*" },
+      IO_readAll: { params: [], call: () => "IO_readAll()", ret: "const char*" },
+      IO_prompt: { params: ["const char*"], call: (a) => `IO_prompt(${a[0]})`, ret: "const char*" },
+      IO_eprintln: { params: ["const char*"], call: (a) => `IO_eprintln(${a[0]})`, ret: "void" },
+      String_trim: { params: ["const char*"], call: (a) => `String_trim(${a[0]})`, ret: "const char*" },
+      String_toUpperCase: { params: ["const char*"], call: (a) => `String_toUpperCase(${a[0]})`, ret: "const char*" },
+      String_toLowerCase: { params: ["const char*"], call: (a) => `String_toLowerCase(${a[0]})`, ret: "const char*" },
+      String_isEmpty: { params: ["const char*"], call: (a) => `String_isEmpty(${a[0]})`, ret: "bool" },
+      Math_abs: { params: ["double"], call: (a) => `Math_abs(${a[0]})`, ret: "double" },
+      Math_sqrt: { params: ["double"], call: (a) => `Math_sqrt(${a[0]})`, ret: "double" },
+      Math_floor: { params: ["double"], call: (a) => `Math_floor(${a[0]})`, ret: "double" },
+      Math_ceil: { params: ["double"], call: (a) => `Math_ceil(${a[0]})`, ret: "double" },
+      Math_round: { params: ["double"], call: (a) => `Math_round(${a[0]})`, ret: "double" },
+      Option_Some: { params: ["void*"], call: (a) => `Option_Some(${a[0]})`, ret: "void*" },
+      Result_Ok: { params: ["void*"], call: (a) => `Result_Ok(${a[0]})`, ret: "void*" },
+      Result_Err: { params: ["void*"], call: (a) => `Result_Err(${a[0]})`, ret: "void*" },
+      Either_Left: { params: ["void*"], call: (a) => `Either_Left(${a[0]})`, ret: "void*" },
+      Either_Right: { params: ["void*"], call: (a) => `Either_Right(${a[0]})`, ret: "void*" }
+    };
+    const spec = specs[name];
+    if (!spec) return null;
+    const key = `__builtin_${name}`;
+    if (!this.fnWrapperMap.has(key)) {
+      const wrapName = `_tl_bi_wrap_${this.sanitize(name)}`;
+      const args = Array.from({ length: spec.params.length }, (_, i) => `_p${i}`);
+      const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
+      const marshaled = args.map(
+        (a, i) => spec.params[i] === "void*" ? a : this.marshalToExternArg(a, spec.params[i])
+      );
+      const callExpr = spec.call(marshaled);
+      let body;
+      if (spec.ret === "void") {
+        body = `  (void)_env;
+  ${callExpr};
+  return NULL;`;
+      } else if (spec.ret === "double") {
+        body = `  (void)_env;
+  return _tl_box_double((double)(${callExpr}));`;
+      } else if (spec.ret === "bool") {
+        body = `  (void)_env;
+  return _tl_box_bool(${callExpr});`;
+      } else {
+        body = `  (void)_env;
+  return (void*)(${callExpr});`;
+      }
+      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
+      this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
+${body}
+}`);
+      this.fnWrapperMap.set(key, wrapName);
+    }
+    const wrap = this.fnWrapperMap.get(key);
+    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
+  }
   compileCall(callee, args, env, lines, indent) {
     if (callee.kind === "e_var" && !env.has(callee.name) && !this.globalCNameMap.has(callee.name)) {
       const name = callee.name;
@@ -30754,7 +31762,7 @@ ${body}
     }
   }
   isZeroArgBuiltin(name) {
-    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded" || name === "IO_readLine" || name === "IO_readAll";
+    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded";
   }
   isBuiltinName(name) {
     return [
@@ -30819,6 +31827,15 @@ ${body}
       "slice",
       "Array_concat",
       "Array_join",
+      "Array_reverse",
+      "Array_includes",
+      "Array_indexOf",
+      "Array_find",
+      "Array_some",
+      "Array_every",
+      "Array_flatMap",
+      "Array_sort",
+      "Array_range",
       "String_concat",
       "String_trim",
       "String_toUpperCase",
@@ -30833,6 +31850,16 @@ ${body}
       "String_endsWith",
       "String_indexOf",
       "String_replace",
+      "String_charCodeAt",
+      "char_code",
+      "String_fromCharCode",
+      "from_char_code",
+      "String_repeat",
+      "String_padStart",
+      "String_padEnd",
+      "String_lastIndexOf",
+      "String_replaceAll",
+      "String_isEmpty",
       // Monadic stdlib
       "Option_Some",
       "Option_pure",
@@ -30847,6 +31874,8 @@ ${body}
       "Option_flatten",
       "Option_orElse",
       "Option_fromNullable",
+      "Option_fold",
+      "Option_toResult",
       "Result_Ok",
       "Result_pure",
       "Result_of",
@@ -30858,6 +31887,8 @@ ${body}
       "Result_mapError",
       "Result_flatMap",
       "Result_orElse",
+      "Result_fold",
+      "Result_toOption",
       "Either_Left",
       "Either_left",
       "Either_Right",
@@ -31188,6 +32219,24 @@ ${body}
         const delim = a.length >= 2 ? s(1) : '""';
         return this.emitTempExpr(`(void*)Array_join(${g(0)}, ${delim})`, lines, indent);
       }
+      case "Array_reverse":
+        return this.emitTempExpr(`Array_reverse(${g(0)})`, lines, indent);
+      case "Array_includes":
+        return this.emitTempExpr(`_tl_box_bool(Array_includes(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Array_indexOf":
+        return this.emitTempExpr(`_tl_box_double(Array_indexOf(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Array_find":
+        return this.emitTempExpr(`Array_find(${g(0)}, ${g(1)})`, lines, indent);
+      case "Array_some":
+        return this.emitTempExpr(`_tl_box_bool(Array_some(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Array_every":
+        return this.emitTempExpr(`_tl_box_bool(Array_every(${g(0)}, ${g(1)}))`, lines, indent);
+      case "Array_flatMap":
+        return this.emitTempExpr(`Array_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+      case "Array_sort":
+        return this.emitTempExpr(`Array_sort(${g(0)})`, lines, indent);
+      case "Array_range":
+        return this.emitTempExpr(`Array_range(${d(0)}, ${d(1)})`, lines, indent);
       case "String_trim":
         return this.emitTempExpr(`(void*)String_trim(${s(0)})`, lines, indent);
       case "String_toUpperCase":
@@ -31214,8 +32263,28 @@ ${body}
         return this.emitTempExpr(`_tl_box_bool(String_endsWith(${s(0)}, ${s(1)}))`, lines, indent);
       case "String_indexOf":
         return this.emitTempExpr(`_tl_box_double(String_indexOf(${s(0)}, ${s(1)}))`, lines, indent);
+      case "String_lastIndexOf":
+        return this.emitTempExpr(`_tl_box_double(String_lastIndexOf(${s(0)}, ${s(1)}))`, lines, indent);
       case "String_replace":
         return this.emitTempExpr(`(void*)String_replace(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+      case "String_replaceAll":
+        return this.emitTempExpr(`(void*)String_replaceAll(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+      case "String_isEmpty":
+        return this.emitTempExpr(`_tl_box_bool(String_isEmpty(${s(0)}))`, lines, indent);
+      case "String_repeat":
+        return this.emitTempExpr(`(void*)String_repeat(${s(0)}, ${d(1)})`, lines, indent);
+      case "String_padStart":
+        return this.emitTempExpr(`(void*)String_padStart(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
+      case "String_padEnd":
+        return this.emitTempExpr(`(void*)String_padEnd(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
+      case "String_charCodeAt":
+      case "char_code": {
+        const idx = a.length >= 2 ? d(1) : "0.0";
+        return this.emitTempExpr(`_tl_box_double(String_charCodeAt(${s(0)}, ${idx}))`, lines, indent);
+      }
+      case "String_fromCharCode":
+      case "from_char_code":
+        return this.emitTempExpr(`(void*)String_fromCharCode(${d(0)})`, lines, indent);
       // Option
       case "Option_Some":
       case "Option_pure":
@@ -31241,6 +32310,10 @@ ${body}
         return this.emitTempExpr(`Option_orElse(${g(0)}, ${g(1)})`, lines, indent);
       case "Option_fromNullable":
         return this.emitTempExpr(`Option_fromNullable(${g(0)})`, lines, indent);
+      case "Option_fold":
+        return this.emitTempExpr(`Option_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case "Option_toResult":
+        return this.emitTempExpr(`Option_toResult(${g(0)}, ${g(1)})`, lines, indent);
       // Result
       case "Result_Ok":
       case "Result_pure":
@@ -31262,6 +32335,10 @@ ${body}
         return this.emitTempExpr(`Result_flatMap(${g(0)}, ${g(1)})`, lines, indent);
       case "Result_orElse":
         return this.emitTempExpr(`Result_orElse(${g(0)}, ${g(1)})`, lines, indent);
+      case "Result_fold":
+        return this.emitTempExpr(`Result_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+      case "Result_toOption":
+        return this.emitTempExpr(`Result_toOption(${g(0)})`, lines, indent);
       // Either
       case "Either_Left":
       case "Either_left":
@@ -32182,6 +33259,7 @@ ${body}
     while (cur.kind === "e_app") {
       args.unshift(cur.arg);
       cur = cur.fn;
+      if (cur.kind === "e_app" && cur.isCallEnd) break;
     }
     return { callee: cur, args };
   }
@@ -32360,6 +33438,1191 @@ ${body}
 // src/lang/codegen_js.ts
 init_stdlibRegistry();
 init_stdlibDocs();
+
+// src/lang/graphics_runtime_js.ts
+function getRaylibJSRuntimeLines() {
+  return [
+    "// Standard Library: Raylib 2D Graphics, Input & Audio Module",
+    "const $Raylib = (() => {",
+    "  const st = {",
+    "    canvas: null,",
+    "    ctx: null,",
+    "    rootEl: null,",
+    "    width: 800,",
+    "    height: 450,",
+    '    title: "TypeLang Raylib",',
+    "    targetFps: 60,",
+    "    ready: false,",
+    "    rafId: 0,",
+    "    lastTs: 0,",
+    "    dt: 1 / 60,",
+    "    fps: 60,",
+    "    fpsAcc: 0,",
+    "    fpsFrames: 0,",
+    "    startTime: 0,",
+    "    shouldClose: false,",
+    "    keysDown: new Set(),",
+    "    keysPressed: new Set(),",
+    "    keysReleased: new Set(),",
+    "    keyQueue: [],",
+    "    charQueue: [],",
+    "    mouseX: 0,",
+    "    mouseY: 0,",
+    "    prevMouseX: 0,",
+    "    prevMouseY: 0,",
+    "    mouseDeltaX: 0,",
+    "    mouseDeltaY: 0,",
+    "    mouseWheel: 0,",
+    "    mouseDown: [false, false, false],",
+    "    mousePressed: [false, false, false],",
+    "    mouseReleased: [false, false, false],",
+    "    inMode2D: false,",
+    "    listeners: [],",
+    "    onFrameHooks: []",
+    "  };",
+    "",
+    "  const KEY_CODE_MAP = {",
+    "    Space: 32, Enter: 257, Escape: 256, Backspace: 259, Tab: 258,",
+    "    ArrowRight: 262, ArrowLeft: 263, ArrowDown: 264, ArrowUp: 265,",
+    "    ShiftLeft: 340, ShiftRight: 344, ControlLeft: 341, ControlRight: 345,",
+    "    KeyA: 65, KeyB: 66, KeyC: 67, KeyD: 68, KeyE: 69, KeyF: 70, KeyG: 71,",
+    "    KeyH: 72, KeyI: 73, KeyJ: 74, KeyK: 75, KeyL: 76, KeyM: 77, KeyN: 78,",
+    "    KeyO: 79, KeyP: 80, KeyQ: 81, KeyR: 82, KeyS: 83, KeyT: 84, KeyU: 85,",
+    "    KeyV: 86, KeyW: 87, KeyX: 88, KeyY: 89, KeyZ: 90,",
+    "    Digit0: 48, Digit1: 49, Digit2: 50, Digit3: 51, Digit4: 52,",
+    "    Digit5: 53, Digit6: 54, Digit7: 55, Digit8: 56, Digit9: 57",
+    "  };",
+    "",
+    "  const clampByte = (v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0)));",
+    "  const mkColor = (r, g, b, a = 255) => {",
+    "    const al = Math.max(0, Math.min(1, (a === undefined ? 255 : Number(a)) / 255));",
+    "    if (al >= 0.999) return `rgb(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)})`;",
+    "    return `rgba(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)}, ${al.toFixed(3)})`;",
+    "  };",
+    "",
+    "  const parseColor = (col) => {",
+    "    if (!col) return { r: 255, g: 255, b: 255, a: 1 };",
+    "    const s = String(col).trim();",
+    '    if (s.startsWith("#")) {',
+    "      const h = s.slice(1);",
+    "      if (h.length === 3) {",
+    "        return { r: parseInt(h[0]+h[0],16), g: parseInt(h[1]+h[1],16), b: parseInt(h[2]+h[2],16), a: 1 };",
+    "      }",
+    "      if (h.length >= 6) {",
+    "        const a = h.length >= 8 ? parseInt(h.slice(6,8),16) / 255 : 1;",
+    "        return { r: parseInt(h.slice(0,2),16), g: parseInt(h.slice(2,4),16), b: parseInt(h.slice(4,6),16), a };",
+    "      }",
+    "    }",
+    "    const m = s.match(/rgba?\\(\\s*([\\d.]+)\\s*,\\s*([\\d.]+)\\s*,\\s*([\\d.]+)(?:\\s*,\\s*([\\d.]+))?\\s*\\)/i);",
+    "    if (m) return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] !== undefined ? Number(m[4]) : 1 };",
+    "    return { r: 255, g: 255, b: 255, a: 1 };",
+    "  };",
+    "",
+    "  const addListener = (target, type, fn, opts) => {",
+    '    if (!target || typeof target.addEventListener !== "function") return;',
+    "    target.addEventListener(type, fn, opts);",
+    "    st.listeners.push({ target, type, fn, opts });",
+    "  };",
+    "",
+    "  const cleanup = () => {",
+    "    st.shouldClose = true;",
+    '    if (st.rafId && typeof cancelAnimationFrame !== "undefined") {',
+    "      try { cancelAnimationFrame(st.rafId); } catch (_) {}",
+    "      st.rafId = 0;",
+    "    }",
+    "    for (const l of st.listeners) {",
+    "      try { l.target.removeEventListener(l.type, l.fn, l.opts); } catch (_) {}",
+    "    }",
+    "    st.listeners = [];",
+    "    st.keysDown.clear();",
+    "    st.keysPressed.clear();",
+    "    st.keysReleased.clear();",
+    "    st.mouseDown = [false, false, false];",
+    "    st.mousePressed = [false, false, false];",
+    "    st.mouseReleased = [false, false, false];",
+    "    st.ready = false;",
+    "  };",
+    "",
+    "  const bindInputEvents = (canvas) => {",
+    "    const updateMousePos = (ev) => {",
+    "      const rect = canvas.getBoundingClientRect();",
+    "      if (!rect.width || !rect.height) return;",
+    "      st.mouseX = ((ev.clientX - rect.left) / rect.width) * st.width;",
+    "      st.mouseY = ((ev.clientY - rect.top) / rect.height) * st.height;",
+    "    };",
+    '    addListener(canvas, "mousemove", (ev) => { updateMousePos(ev); });',
+    '    addListener(canvas, "mousedown", (ev) => {',
+    "      updateMousePos(ev);",
+    "      try { canvas.focus(); } catch (_) {}",
+    "      const b = ev.button >= 0 && ev.button <= 2 ? ev.button : 0;",
+    "      if (!st.mouseDown[b]) st.mousePressed[b] = true;",
+    "      st.mouseDown[b] = true;",
+    "    });",
+    '    addListener(typeof window !== "undefined" ? window : canvas, "mouseup", (ev) => {',
+    "      const b = ev.button >= 0 && ev.button <= 2 ? ev.button : 0;",
+    "      if (st.mouseDown[b]) st.mouseReleased[b] = true;",
+    "      st.mouseDown[b] = false;",
+    "    });",
+    '    addListener(canvas, "wheel", (ev) => {',
+    "      st.mouseWheel += ev.deltaY < 0 ? 1 : (ev.deltaY > 0 ? -1 : 0);",
+    "      ev.preventDefault();",
+    "    }, { passive: false });",
+    '    addListener(canvas, "contextmenu", (ev) => ev.preventDefault());',
+    '    addListener(canvas, "keydown", (ev) => {',
+    "      const code = KEY_CODE_MAP[ev.code] || 0;",
+    "      if (code) {",
+    "        if (!st.keysDown.has(code)) {",
+    "          st.keysPressed.add(code);",
+    "          st.keyQueue.push(code);",
+    "        }",
+    "        st.keysDown.add(code);",
+    "      }",
+    "      if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {",
+    "        st.charQueue.push(ev.key);",
+    "      }",
+    '      if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space","Backspace","Tab"].includes(ev.code)) {',
+    "        ev.preventDefault();",
+    "      }",
+    "    });",
+    '    addListener(canvas, "keyup", (ev) => {',
+    "      const code = KEY_CODE_MAP[ev.code] || 0;",
+    "      if (code) {",
+    "        st.keysDown.delete(code);",
+    "        st.keysReleased.add(code);",
+    "      }",
+    "    });",
+    "  };",
+    "",
+    "  const initWindow = (width, height, title) => {",
+    "    cleanup();",
+    "    st.width = Math.max(160, Math.round(Number(width) || 800));",
+    "    st.height = Math.max(120, Math.round(Number(height) || 450));",
+    '    st.title = title !== undefined ? String(title) : "TypeLang Raylib";',
+    "    st.shouldClose = false;",
+    '    st.startTime = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;',
+    "    st.lastTs = 0;",
+    "    st.dt = 1 / 60;",
+    "    st.fps = 60;",
+    "    st.fpsAcc = 0;",
+    "    st.fpsFrames = 0;",
+    "    st.mouseX = st.width / 2;",
+    "    st.mouseY = st.height / 2;",
+    "    st.prevMouseX = st.mouseX;",
+    "    st.prevMouseY = st.mouseY;",
+    '    if (typeof window !== "undefined") {',
+    "      window._tl_raylib_cleanup = cleanup;",
+    "      window._tl_raylib_state = st;",
+    "    }",
+    '    if (typeof document === "undefined") {',
+    "      st.ready = true;",
+    "      return null;",
+    "    }",
+    '    const mountRoot = document.getElementById("app-root") || document.body;',
+    '    mountRoot.innerHTML = "";',
+    '    const shell = document.createElement("div");',
+    '    shell.style.cssText = "display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;width:100%;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;";',
+    '    const frame = document.createElement("div");',
+    '    frame.style.cssText = "border-radius:12px;overflow:hidden;border:1px solid rgba(99,102,241,0.35);background:#0b1020;box-shadow:0 18px 45px rgba(0,0,0,0.45);max-width:100%;";',
+    '    const bar = document.createElement("div");',
+    '    bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:linear-gradient(90deg,#111827,#172036);border-bottom:1px solid rgba(148,163,184,0.16);color:#e2e8f0;font-size:12px;gap:12px;user-select:none;";',
+    '    const left = document.createElement("div");',
+    '    left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;";',
+    '    const dots = document.createElement("div");',
+    '    dots.style.cssText = "display:flex;gap:5px;flex-shrink:0;";',
+    '    ["#f87171","#fbbf24","#34d399"].forEach((c) => {',
+    '      const d = document.createElement("span");',
+    "      d.style.cssText = `width:9px;height:9px;border-radius:999px;background:${c};display:inline-block;opacity:0.9;`;",
+    "      dots.appendChild(d);",
+    "    });",
+    '    const titleEl = document.createElement("span");',
+    "    titleEl.textContent = st.title;",
+    '    titleEl.style.cssText = "font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.01em;";',
+    "    left.appendChild(dots);",
+    "    left.appendChild(titleEl);",
+    '    const meta = document.createElement("span");',
+    "    meta.textContent = `${st.width}\xD7${st.height} \u2022 Raylib`;",
+    '    meta.style.cssText = "font-family:JetBrains Mono,monospace;font-size:10px;color:#94a3b8;flex-shrink:0;";',
+    "    bar.appendChild(left);",
+    "    bar.appendChild(meta);",
+    '    const canvas = document.createElement("canvas");',
+    '    const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);',
+    "    canvas.width = Math.round(st.width * dpr);",
+    "    canvas.height = Math.round(st.height * dpr);",
+    "    canvas.style.cssText = `display:block;width:${st.width}px;max-width:100%;height:auto;outline:none;cursor:crosshair;background:#0f172a;`;",
+    "    canvas.tabIndex = 0;",
+    '    const ctx = canvas.getContext("2d");',
+    '    if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.textBaseline = "top"; }',
+    "    frame.appendChild(bar);",
+    "    frame.appendChild(canvas);",
+    "    shell.appendChild(frame);",
+    "    mountRoot.appendChild(shell);",
+    "    st.canvas = canvas;",
+    "    st.ctx = ctx;",
+    "    st.rootEl = shell;",
+    "    st.ready = true;",
+    "    bindInputEvents(canvas);",
+    "    try { canvas.focus({ preventScroll: true }); } catch (_) {}",
+    "    return canvas;",
+    "  };",
+    "",
+    "  const flushFrameInputs = () => {",
+    "    st.keysPressed.clear();",
+    "    st.keysReleased.clear();",
+    "    st.mousePressed = [false, false, false];",
+    "    st.mouseReleased = [false, false, false];",
+    "    st.mouseWheel = 0;",
+    "  };",
+    "",
+    "  const beginDrawing = () => {",
+    '    const now = (typeof performance !== "undefined" ? performance.now() : Date.now());',
+    "    if (st.lastTs > 0) {",
+    "      const rawDt = (now - st.lastTs) / 1000;",
+    "      st.dt = Math.min(0.05, Math.max(0.001, rawDt));",
+    "      st.fpsAcc += rawDt;",
+    "      st.fpsFrames += 1;",
+    "      if (st.fpsAcc >= 0.25) {",
+    "        st.fps = Math.round(st.fpsFrames / st.fpsAcc);",
+    "        st.fpsAcc = 0;",
+    "        st.fpsFrames = 0;",
+    "      }",
+    "    }",
+    "    st.lastTs = now;",
+    "    st.mouseDeltaX = st.mouseX - st.prevMouseX;",
+    "    st.mouseDeltaY = st.mouseY - st.prevMouseY;",
+    "    st.prevMouseX = st.mouseX;",
+    "    st.prevMouseY = st.mouseY;",
+    "    return null;",
+    "  };",
+    "",
+    "  const endDrawing = () => {",
+    "    if (st.ctx && st.inMode2D) { st.ctx.restore(); st.inMode2D = false; }",
+    "    flushFrameInputs();",
+    "    return null;",
+    "  };",
+    "",
+    "  const runLoop = (updateFn) => {",
+    '    if (typeof updateFn !== "function") return null;',
+    '    if (typeof requestAnimationFrame === "undefined") {',
+    "      try { updateFn(); } catch (_) {}",
+    "      return null;",
+    "    }",
+    "    const step = () => {",
+    '      if (st.shouldClose || (typeof window !== "undefined" && window._tl_stopped)) return;',
+    '      try { updateFn(); } catch (err) { console.error("[Raylib Loop Error]", err); st.shouldClose = true; return; }',
+    '      if (!st.shouldClose && !(typeof window !== "undefined" && window._tl_stopped)) {',
+    "        st.rafId = requestAnimationFrame(step);",
+    "      }",
+    "    };",
+    "    st.rafId = requestAnimationFrame(step);",
+    "    return null;",
+    "  };",
+    "",
+    "  const clearBackground = (col) => {",
+    "    if (!st.ctx) return null;",
+    '    st.ctx.fillStyle = col || "#0f172a";',
+    "    st.ctx.fillRect(0, 0, st.width, st.height);",
+    "    return null;",
+    "  };",
+    "",
+    "  const drawRoundedRectPath = (ctx, x, y, w, h, r) => {",
+    "    const rad = Math.max(0, Math.min(r, Math.min(w, h) / 2));",
+    "    ctx.beginPath();",
+    "    ctx.moveTo(x + rad, y);",
+    "    ctx.arcTo(x + w, y, x + w, y + h, rad);",
+    "    ctx.arcTo(x + w, y + h, x, y + h, rad);",
+    "    ctx.arcTo(x, y + h, x, y, rad);",
+    "    ctx.arcTo(x, y, x + w, y, rad);",
+    "    ctx.closePath();",
+    "  };",
+    "",
+    "  const api = {",
+    "    // Internal state access for ImGui",
+    "    __state: st,",
+    "    // Colors",
+    '    RAYWHITE: "#f5f5f5", WHITE: "#ffffff", BLACK: "#000000", BLANK: "rgba(0,0,0,0)",',
+    '    RED: "#e62937", MAROON: "#be2137", ORANGE: "#ffa100", GOLD: "#ffcc00",',
+    '    YELLOW: "#fdf900", LIME: "#00e430", GREEN: "#009e2f", DARKGREEN: "#00752c",',
+    '    SKYBLUE: "#66bfff", BLUE: "#0079f1", DARKBLUE: "#0052ac", PURPLE: "#c87aff",',
+    '    VIOLET: "#873cbe", DARKPURPLE: "#701f7e", PINK: "#ff6dc2", MAGENTA: "#ff00ff",',
+    '    LIGHTGRAY: "#c8c8c8", GRAY: "#828282", DARKGRAY: "#505050", BROWN: "#7f6a4f",',
+    '    BEIGE: "#d3b083", SLATE: "#1e293b", DARKSLATE: "#0f172a", INDIGO: "#6366f1",',
+    '    CYAN: "#22d3ee", EMERALD: "#34d399",',
+    "    // Keys & Mouse constants",
+    "    KEY_SPACE: 32, KEY_ENTER: 257, KEY_ESCAPE: 256, KEY_BACKSPACE: 259, KEY_TAB: 258,",
+    "    KEY_RIGHT: 262, KEY_LEFT: 263, KEY_DOWN: 264, KEY_UP: 265,",
+    "    KEY_SHIFT: 340, KEY_CTRL: 341,",
+    "    KEY_W: 87, KEY_A: 65, KEY_S: 83, KEY_D: 68, KEY_Q: 81, KEY_E: 69, KEY_R: 82,",
+    "    KEY_Z: 90, KEY_X: 88, KEY_C: 67, KEY_P: 80,",
+    "    MOUSE_LEFT: 0, MOUSE_RIGHT: 2, MOUSE_MIDDLE: 1,",
+    "    // Color helpers",
+    "    color: (r, g, b, a) => mkColor(r, g, b, a === undefined ? 255 : a),",
+    "    rgb: (r, g, b) => mkColor(r, g, b, 255),",
+    '    hexColor: (hex) => String(hex || "#ffffff"),',
+    "    fade: (col, alpha) => { const c = parseColor(col); return `rgba(${clampByte(c.r)}, ${clampByte(c.g)}, ${clampByte(c.b)}, ${Math.max(0, Math.min(1, Number(alpha))).toFixed(3)})`; },",
+    "    // Window & Frame lifecycle",
+    "    initWindow, closeWindow: () => { cleanup(); return null; },",
+    "    isWindowReady: () => st.ready,",
+    '    windowShouldClose: () => st.shouldClose || (typeof window !== "undefined" && Boolean(window._tl_stopped)),',
+    "    setTargetFPS: (fps) => { st.targetFps = Math.max(1, Number(fps) || 60); return null; },",
+    "    getScreenWidth: () => st.width,",
+    "    getScreenHeight: () => st.height,",
+    "    getFrameTime: () => st.dt,",
+    "    getFPS: () => st.fps,",
+    '    getTime: () => ((typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000) - st.startTime,',
+    "    getCanvas: () => st.canvas,",
+    "    getContext: () => st.ctx,",
+    "    beginDrawing, endDrawing, clearBackground, runLoop,",
+    "    // 2D Camera",
+    "    beginMode2D: (offsetX, offsetY, targetX, targetY, rotation, zoom) => {",
+    "      if (!st.ctx) return null;",
+    "      st.ctx.save();",
+    "      st.inMode2D = true;",
+    "      st.ctx.translate(Number(offsetX) || 0, Number(offsetY) || 0);",
+    "      st.ctx.rotate(((Number(rotation) || 0) * Math.PI) / 180);",
+    "      const z = Number(zoom) || 1;",
+    "      st.ctx.scale(z, z);",
+    "      st.ctx.translate(-(Number(targetX) || 0), -(Number(targetY) || 0));",
+    "      return null;",
+    "    },",
+    "    endMode2D: () => { if (st.ctx && st.inMode2D) { st.ctx.restore(); st.inMode2D = false; } return null; },",
+    "    // Shapes",
+    '    drawPixel: (x, y, col) => { if (!st.ctx) return null; st.ctx.fillStyle = col || "#fff"; st.ctx.fillRect(x, y, 1, 1); return null; },',
+    '    drawLine: (x1, y1, x2, y2, col) => { if (!st.ctx) return null; st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = 1; st.ctx.beginPath(); st.ctx.moveTo(x1, y1); st.ctx.lineTo(x2, y2); st.ctx.stroke(); return null; },',
+    '    drawLineEx: (x1, y1, x2, y2, thick, col) => { if (!st.ctx) return null; st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = Math.max(0.5, Number(thick) || 1); st.ctx.lineCap = "round"; st.ctx.beginPath(); st.ctx.moveTo(x1, y1); st.ctx.lineTo(x2, y2); st.ctx.stroke(); return null; },',
+    '    drawRectangle: (x, y, w, h, col) => { if (!st.ctx) return null; st.ctx.fillStyle = col || "#fff"; st.ctx.fillRect(x, y, w, h); return null; },',
+    '    drawRectangleLines: (x, y, w, h, col) => { if (!st.ctx) return null; st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = 1; st.ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); return null; },',
+    '    drawRectangleRounded: (x, y, w, h, roundness, col) => { if (!st.ctx) return null; drawRoundedRectPath(st.ctx, x, y, w, h, (Number(roundness) || 0.2) * Math.min(w, h) * 0.5); st.ctx.fillStyle = col || "#fff"; st.ctx.fill(); return null; },',
+    '    drawRectangleRoundedLines: (x, y, w, h, roundness, thick, col) => { if (!st.ctx) return null; drawRoundedRectPath(st.ctx, x, y, w, h, (Number(roundness) || 0.2) * Math.min(w, h) * 0.5); st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = Math.max(0.5, Number(thick) || 1); st.ctx.stroke(); return null; },',
+    "    drawRectangleGradientV: (x, y, w, h, c1, c2) => { if (!st.ctx) return null; const g = st.ctx.createLinearGradient(x, y, x, y + h); g.addColorStop(0, c1); g.addColorStop(1, c2); st.ctx.fillStyle = g; st.ctx.fillRect(x, y, w, h); return null; },",
+    "    drawRectangleGradientH: (x, y, w, h, c1, c2) => { if (!st.ctx) return null; const g = st.ctx.createLinearGradient(x, y, x + w, y); g.addColorStop(0, c1); g.addColorStop(1, c2); st.ctx.fillStyle = g; st.ctx.fillRect(x, y, w, h); return null; },",
+    '    drawCircle: (cx, cy, r, col) => { if (!st.ctx) return null; st.ctx.beginPath(); st.ctx.arc(cx, cy, Math.max(0, Number(r) || 0), 0, Math.PI * 2); st.ctx.fillStyle = col || "#fff"; st.ctx.fill(); return null; },',
+    '    drawCircleLines: (cx, cy, r, col) => { if (!st.ctx) return null; st.ctx.beginPath(); st.ctx.arc(cx, cy, Math.max(0, Number(r) || 0), 0, Math.PI * 2); st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = 1; st.ctx.stroke(); return null; },',
+    "    drawCircleGradient: (cx, cy, r, innerCol, outerCol) => { if (!st.ctx) return null; const rad = Math.max(1, Number(r) || 1); const g = st.ctx.createRadialGradient(cx, cy, 0, cx, cy, rad); g.addColorStop(0, innerCol); g.addColorStop(1, outerCol); st.ctx.beginPath(); st.ctx.arc(cx, cy, rad, 0, Math.PI * 2); st.ctx.fillStyle = g; st.ctx.fill(); return null; },",
+    '    drawEllipse: (cx, cy, rx, ry, col) => { if (!st.ctx) return null; st.ctx.beginPath(); st.ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2); st.ctx.fillStyle = col || "#fff"; st.ctx.fill(); return null; },',
+    "    drawRing: (cx, cy, innerR, outerR, startDeg, endDeg, col) => {",
+    "      if (!st.ctx) return null;",
+    "      const s = (Number(startDeg) || 0) * Math.PI / 180;",
+    "      const e = (Number(endDeg) || 360) * Math.PI / 180;",
+    "      st.ctx.beginPath();",
+    "      st.ctx.arc(cx, cy, Math.max(0, outerR), s, e, false);",
+    "      st.ctx.arc(cx, cy, Math.max(0, innerR), e, s, true);",
+    "      st.ctx.closePath();",
+    '      st.ctx.fillStyle = col || "#fff";',
+    "      st.ctx.fill();",
+    "      return null;",
+    "    },",
+    '    drawTriangle: (x1, y1, x2, y2, x3, y3, col) => { if (!st.ctx) return null; st.ctx.beginPath(); st.ctx.moveTo(x1, y1); st.ctx.lineTo(x2, y2); st.ctx.lineTo(x3, y3); st.ctx.closePath(); st.ctx.fillStyle = col || "#fff"; st.ctx.fill(); return null; },',
+    '    drawTriangleLines: (x1, y1, x2, y2, x3, y3, col) => { if (!st.ctx) return null; st.ctx.beginPath(); st.ctx.moveTo(x1, y1); st.ctx.lineTo(x2, y2); st.ctx.lineTo(x3, y3); st.ctx.closePath(); st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = 1; st.ctx.stroke(); return null; },',
+    "    drawPoly: (cx, cy, sides, r, rotDeg, col) => {",
+    "      if (!st.ctx || sides < 3) return null;",
+    "      const rot = (Number(rotDeg) || 0) * Math.PI / 180;",
+    "      st.ctx.beginPath();",
+    "      for (let i = 0; i < sides; i++) {",
+    "        const a = rot + (i / sides) * Math.PI * 2;",
+    "        const px = cx + Math.cos(a) * r; const py = cy + Math.sin(a) * r;",
+    "        if (i === 0) st.ctx.moveTo(px, py); else st.ctx.lineTo(px, py);",
+    "      }",
+    '      st.ctx.closePath(); st.ctx.fillStyle = col || "#fff"; st.ctx.fill();',
+    "      return null;",
+    "    },",
+    "    drawPolyLines: (cx, cy, sides, r, rotDeg, col) => {",
+    "      if (!st.ctx || sides < 3) return null;",
+    "      const rot = (Number(rotDeg) || 0) * Math.PI / 180;",
+    "      st.ctx.beginPath();",
+    "      for (let i = 0; i < sides; i++) {",
+    "        const a = rot + (i / sides) * Math.PI * 2;",
+    "        const px = cx + Math.cos(a) * r; const py = cy + Math.sin(a) * r;",
+    "        if (i === 0) st.ctx.moveTo(px, py); else st.ctx.lineTo(px, py);",
+    "      }",
+    '      st.ctx.closePath(); st.ctx.strokeStyle = col || "#fff"; st.ctx.lineWidth = 1; st.ctx.stroke();',
+    "      return null;",
+    "    },",
+    "    drawGrid: (slices, spacing, col) => {",
+    "      if (!st.ctx) return null;",
+    "      const n = Math.max(1, Math.round(Number(slices) || 20));",
+    "      const sp = Math.max(4, Number(spacing) || 40);",
+    '      st.ctx.strokeStyle = col || "rgba(148,163,184,0.14)";',
+    "      st.ctx.lineWidth = 1;",
+    "      st.ctx.beginPath();",
+    "      for (let x = 0; x <= st.width && x <= n * sp; x += sp) { st.ctx.moveTo(x + 0.5, 0); st.ctx.lineTo(x + 0.5, st.height); }",
+    "      for (let y = 0; y <= st.height && y <= n * sp; y += sp) { st.ctx.moveTo(0, y + 0.5); st.ctx.lineTo(st.width, y + 0.5); }",
+    "      st.ctx.stroke();",
+    "      return null;",
+    "    },",
+    "    // Text",
+    "    drawText: (text, x, y, fontSize, col) => {",
+    "      if (!st.ctx) return null;",
+    "      const sz = Math.max(8, Number(fontSize) || 14);",
+    '      st.ctx.font = `600 ${sz}px "JetBrains Mono", ui-monospace, monospace`;',
+    '      st.ctx.textBaseline = "top";',
+    '      st.ctx.fillStyle = col || "#f8fafc";',
+    "      st.ctx.fillText(String(text), Number(x) || 0, Number(y) || 0);",
+    "      return null;",
+    "    },",
+    "    drawTextEx: (text, x, y, fontSize, fontFamily, col) => {",
+    "      if (!st.ctx) return null;",
+    "      const sz = Math.max(8, Number(fontSize) || 14);",
+    '      st.ctx.font = `500 ${sz}px "${fontFamily || "Inter"}", system-ui, sans-serif`;',
+    '      st.ctx.textBaseline = "top";',
+    '      st.ctx.fillStyle = col || "#f8fafc";',
+    "      st.ctx.fillText(String(text), Number(x) || 0, Number(y) || 0);",
+    "      return null;",
+    "    },",
+    "    measureText: (text, fontSize) => {",
+    '      if (!st.ctx) return String(text || "").length * (Number(fontSize) || 14) * 0.6;',
+    "      const sz = Math.max(8, Number(fontSize) || 14);",
+    '      st.ctx.font = `600 ${sz}px "JetBrains Mono", ui-monospace, monospace`;',
+    '      return st.ctx.measureText(String(text || "")).width;',
+    "    },",
+    "    drawFPS: (x, y) => {",
+    '      const col = st.fps >= 50 ? "#34d399" : (st.fps >= 30 ? "#fbbf24" : "#f87171");',
+    "      return api.drawText(`${st.fps} FPS`, x, y, 14, col);",
+    "    },",
+    "    // Input",
+    "    isKeyDown: (k) => st.keysDown.has(Number(k)),",
+    "    isKeyPressed: (k) => st.keysPressed.has(Number(k)),",
+    "    isKeyReleased: (k) => st.keysReleased.has(Number(k)),",
+    "    getKeyPressed: () => (st.keyQueue.length ? st.keyQueue.shift() : 0),",
+    '    getCharPressed: () => (st.charQueue.length ? st.charQueue.shift() : ""),',
+    "    isMouseButtonDown: (b) => Boolean(st.mouseDown[Number(b) || 0]),",
+    "    isMouseButtonPressed: (b) => Boolean(st.mousePressed[Number(b) || 0]),",
+    "    isMouseButtonReleased: (b) => Boolean(st.mouseReleased[Number(b) || 0]),",
+    "    getMouseX: () => st.mouseX,",
+    "    getMouseY: () => st.mouseY,",
+    "    getMouseDeltaX: () => st.mouseDeltaX,",
+    "    getMouseDeltaY: () => st.mouseDeltaY,",
+    "    getMouseWheelMove: () => st.mouseWheel,",
+    "    // Collision helpers",
+    "    checkCollisionRecs: (x1, y1, w1, h1, x2, y2, w2, h2) => x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2,",
+    "    checkCollisionCircles: (x1, y1, r1, x2, y2, r2) => { const dx = x2 - x1; const dy = y2 - y1; return dx * dx + dy * dy <= (r1 + r2) * (r1 + r2); },",
+    "    checkCollisionCircleRec: (cx, cy, r, rx, ry, rw, rh) => {",
+    "      const nx = Math.max(rx, Math.min(cx, rx + rw));",
+    "      const ny = Math.max(ry, Math.min(cy, ry + rh));",
+    "      const dx = cx - nx; const dy = cy - ny;",
+    "      return dx * dx + dy * dy <= r * r;",
+    "    },",
+    "    checkCollisionPointRec: (px, py, rx, ry, rw, rh) => px >= rx && px <= rx + rw && py >= ry && py <= ry + rh,",
+    "    checkCollisionPointCircle: (px, py, cx, cy, r) => { const dx = px - cx; const dy = py - cy; return dx * dx + dy * dy <= r * r; },",
+    "    // Audio helper",
+    "    playSound: (freq, duration, waveType, volume) => {",
+    "      try {",
+    "        const c = $get_actx();",
+    "        if (!c) return null;",
+    '        if (c.state === "suspended") c.resume();',
+    "        const o = c.createOscillator();",
+    "        const g = c.createGain();",
+    '        o.type = waveType || "sine";',
+    "        o.frequency.setValueAtTime(Math.max(20, Number(freq) || 440), c.currentTime);",
+    "        const d = Math.max(0.02, Number(duration) || 0.08);",
+    "        const v = volume !== undefined ? Math.max(0, Math.min(0.5, Number(volume))) : 0.08;",
+    "        g.gain.setValueAtTime(v, c.currentTime);",
+    "        g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
+    "        o.connect(g); g.connect(c.destination);",
+    "        o.start(); o.stop(c.currentTime + d);",
+    "      } catch (_) {}",
+    "      return null;",
+    "    }",
+    "  };",
+    "  return api;",
+    "})();",
+    "const Raylib = $Raylib;",
+    ""
+  ];
+}
+function getImGuiJSRuntimeLines() {
+  return [
+    "// Standard Library: ImGui Immediate-Mode GUI Module (Canvas-rendered, Dear ImGui inspired)",
+    "const $ImGui = (() => {",
+    "  const THEMES = {",
+    "    dark: {",
+    '      bg: "rgba(18, 22, 31, 0.94)", border: "#334155", titleBg: "#1e293b", titleActive: "#2563eb",',
+    '      text: "#e2e8f0", textDim: "#94a3b8", frame: "#0f172a", frameHover: "#1e293b", frameActive: "#2563eb",',
+    '      accent: "#3b82f6", accentHover: "#60a5fa", accentActive: "#1d4ed8", check: "#60a5fa", header: "#1e293b", plot: "#38bdf8"',
+    "    },",
+    "    indigo: {",
+    '      bg: "rgba(15, 23, 42, 0.93)", border: "rgba(129, 140, 248, 0.45)", titleBg: "#1e1b4b", titleActive: "#4f46e5",',
+    '      text: "#eef2ff", textDim: "#a5b4fc", frame: "#0b1120", frameHover: "#1e1b4b", frameActive: "#4f46e5",',
+    '      accent: "#6366f1", accentHover: "#818cf8", accentActive: "#4338ca", check: "#34d399", header: "#312e81", plot: "#34d399"',
+    "    },",
+    "    classic: {",
+    '      bg: "rgba(19, 25, 38, 0.93)", border: "#4d597a", titleBg: "#313b5c", titleActive: "#445491",',
+    '      text: "#e6ecf5", textDim: "#9aa5c4", frame: "#222940", frameHover: "#2f3959", frameActive: "#4f62a8",',
+    '      accent: "#5e72c2", accentHover: "#7388db", accentActive: "#445491", check: "#e6ecf5", header: "#3d4873", plot: "#facc15"',
+    "    },",
+    "    light: {",
+    '      bg: "rgba(248, 250, 252, 0.96)", border: "#cbd5e1", titleBg: "#e2e8f0", titleActive: "#4f46e5",',
+    '      text: "#0f172a", textDim: "#64748b", frame: "#ffffff", frameHover: "#f1f5f9", frameActive: "#e0e7ff",',
+    '      accent: "#4f46e5", accentHover: "#6366f1", accentActive: "#3730a3", check: "#4f46e5", header: "#e2e8f0", plot: "#0284c7"',
+    "    }",
+    "  };",
+    "",
+    "  const g = {",
+    '    themeName: "indigo",',
+    "    windows: {},       // title -> { x, y, w, h, collapsed, dragging, dx, dy }",
+    "    curWin: null,",
+    "    collapsedState: {}, // headerId -> boolean",
+    "    openCombo: null,    // id string or null",
+    "    openColor: null,    // id string or null",
+    "    activeInput: null,  // id string or null",
+    "    activeSlider: null, // id string or null",
+    "    hoverItem: false,",
+    "    wantMouse: false,",
+    "    wantKb: false,",
+    "    overlays: [],       // deferred dropdowns/popups drawn on top of windows",
+    "    mx: 0, my: 0, mDown: false, mPressed: false, mReleased: false,",
+    "    ctx: null, width: 800, height: 450, ownLoop: false,",
+    '    font: "500 12px Inter, system-ui, sans-serif",',
+    '    mono: "500 11px \\"JetBrains Mono\\", ui-monospace, monospace"',
+    "  };",
+    "",
+    '  const PALETTE = ["#f87171","#fb923c","#fbbf24","#34d399","#22d3ee","#60a5fa","#818cf8","#c084fc","#f472b6","#f8fafc","#94a3b8","#1e293b"];',
+    "  const th = () => THEMES[g.themeName] || THEMES.indigo;",
+    "",
+    "  const rrect = (ctx, x, y, w, h, r) => {",
+    "    const rad = Math.max(0, Math.min(r, Math.min(w, h) / 2));",
+    "    ctx.beginPath();",
+    "    ctx.moveTo(x + rad, y);",
+    "    ctx.arcTo(x + w, y, x + w, y + h, rad);",
+    "    ctx.arcTo(x + w, y + h, x, y + h, rad);",
+    "    ctx.arcTo(x, y + h, x, y, rad);",
+    "    ctx.arcTo(x, y, x + w, y, rad);",
+    "    ctx.closePath();",
+    "  };",
+    "",
+    "  const hit = (x, y, w, h) => g.mx >= x && g.mx <= x + w && g.my >= y && g.my <= y + h;",
+    "  const trunc = (ctx, s, maxW) => {",
+    "    const str = String(s);",
+    "    if (ctx.measureText(str).width <= maxW) return str;",
+    "    let lo = 0, hi = str.length;",
+    '    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ctx.measureText(str.slice(0, mid) + "..").width <= maxW) lo = mid; else hi = mid - 1; }',
+    '    return str.slice(0, Math.max(0, lo)) + "..";',
+    "  };",
+    "",
+    "  const getCtx = () => g.ctx || ($Raylib && $Raylib.__state && $Raylib.__state.ctx) || null;",
+    "",
+    "  const allocRect = (w, h) => {",
+    "    const cw = g.curWin;",
+    "    if (!cw) return { x: 10, y: 10, w, h };",
+    "    const pad = 10;",
+    "    let x, y;",
+    "    if (cw.sameLine) {",
+    "      x = cw.lastEndX + cw.sameLineGap;",
+    "      y = cw.lastY;",
+    "      cw.sameLine = false;",
+    "    } else {",
+    "      if (cw.cols > 1) {",
+    "        const colW = (cw.innerW - (cw.cols - 1) * 8) / cw.cols;",
+    "        x = cw.baseX + cw.indent + cw.curCol * (colW + 8);",
+    "        y = cw.colY[cw.curCol] !== undefined ? cw.colY[cw.curCol] : cw.cursorY;",
+    "      } else {",
+    "        x = cw.baseX + cw.indent;",
+    "        y = cw.cursorY;",
+    "      }",
+    "    }",
+    "    const effW = w !== undefined ? w : (cw.cols > 1 ? (cw.innerW - (cw.cols - 1) * 8) / cw.cols : Math.max(40, cw.w - pad * 2 - cw.indent));",
+    "    cw.lastX = x;",
+    "    cw.lastY = y;",
+    "    cw.lastEndX = x + effW;",
+    "    if (cw.cols > 1) {",
+    "      cw.colY[cw.curCol] = Math.max((cw.colY[cw.curCol] || y), y + h + 6);",
+    "      cw.cursorY = Math.max(cw.cursorY, cw.colY[cw.curCol]);",
+    "    } else {",
+    "      cw.cursorY = Math.max(cw.cursorY, y + h + 6);",
+    "    }",
+    "    return { x, y, w: effW, h };",
+    "  };",
+    "",
+    "  const init = (width, height, title) => {",
+    "    if (!$Raylib.__state.ready) {",
+    '      $Raylib.initWindow(width || 800, height || 500, title || "TypeLang ImGui");',
+    "    }",
+    "    g.ctx = $Raylib.__state.ctx;",
+    "    g.width = $Raylib.__state.width;",
+    "    g.height = $Raylib.__state.height;",
+    "    g.ownLoop = true;",
+    "    return g.ctx;",
+    "  };",
+    "",
+    "  const newFrame = () => {",
+    "    const rs = $Raylib.__state;",
+    "    g.ctx = rs.ctx;",
+    "    g.width = rs.width;",
+    "    g.height = rs.height;",
+    "    g.mx = rs.mouseX;",
+    "    g.my = rs.mouseY;",
+    "    g.mDown = Boolean(rs.mouseDown[0]);",
+    "    g.mPressed = Boolean(rs.mousePressed[0]);",
+    "    g.mReleased = Boolean(rs.mouseReleased[0]);",
+    "    g.hoverItem = false;",
+    "    g.wantMouse = false;",
+    "    g.wantKb = Boolean(g.activeInput);",
+    "    g.overlays = [];",
+    "    g.curWin = null;",
+    "    if (g.mReleased) { g.activeSlider = null; }",
+    "    if (g.mPressed && !g.openCombo && !g.openColor) {",
+    "      g.activeInput = null;",
+    "    }",
+    "    return null;",
+    "  };",
+    "",
+    "  const begin = (title, x, y, w, h) => {",
+    "    const ctx = getCtx();",
+    '    const key = String(title || "Window");',
+    "    let win = g.windows[key];",
+    "    if (!win) {",
+    "      win = { x: Number(x) || 20, y: Number(y) || 20, w: Math.max(150, Number(w) || 260), h: Math.max(80, Number(h) || 260), autoH: 0, collapsed: false, dragging: false, dx: 0, dy: 0 };",
+    "      g.windows[key] = win;",
+    "    }",
+    "    const titleH = 26;",
+    "    const bodyH = win.collapsed ? 0 : Math.max(win.h - titleH, (win.autoH || 0) - titleH);",
+    "    const totalH = titleH + bodyH;",
+    "    if (hit(win.x, win.y, win.w, totalH)) g.wantMouse = true;",
+    "",
+    "    // Title bar collapse button",
+    "    const colHit = hit(win.x + 6, win.y + 4, 18, 18);",
+    "    if (colHit && g.mPressed) { win.collapsed = !win.collapsed; }",
+    "    else if (hit(win.x, win.y, win.w, titleH) && g.mPressed && !g.activeSlider) {",
+    "      win.dragging = true; win.dx = g.mx - win.x; win.dy = g.my - win.y;",
+    "    }",
+    "    if (win.dragging) {",
+    "      if (g.mDown) {",
+    "        win.x = Math.max(4, Math.min(g.width - 60, g.mx - win.dx));",
+    "        win.y = Math.max(4, Math.min(g.height - titleH, g.my - win.dy));",
+    "      } else {",
+    "        win.dragging = false;",
+    "      }",
+    "    }",
+    "",
+    "    if (ctx) {",
+    "      const c = th();",
+    "      ctx.save();",
+    "      // Drop shadow",
+    '      ctx.shadowColor = "rgba(0,0,0,0.38)";',
+    "      ctx.shadowBlur = 16;",
+    "      ctx.shadowOffsetY = 6;",
+    "      rrect(ctx, win.x, win.y, win.w, totalH, 7);",
+    "      ctx.fillStyle = c.bg;",
+    "      ctx.fill();",
+    '      ctx.shadowColor = "transparent";',
+    "      ctx.shadowBlur = 0;",
+    "      ctx.shadowOffsetY = 0;",
+    "      ctx.strokeStyle = c.border;",
+    "      ctx.lineWidth = 1;",
+    "      ctx.stroke();",
+    "      // Title bar",
+    "      ctx.save();",
+    "      rrect(ctx, win.x, win.y, win.w, totalH, 7);",
+    "      ctx.clip();",
+    "      ctx.fillStyle = win.dragging ? c.titleActive : c.titleBg;",
+    "      ctx.fillRect(win.x, win.y, win.w, titleH);",
+    "      ctx.strokeStyle = c.border;",
+    "      ctx.beginPath(); ctx.moveTo(win.x, win.y + titleH + 0.5); ctx.lineTo(win.x + win.w, win.y + titleH + 0.5); ctx.stroke();",
+    "      // Collapse triangle",
+    "      ctx.fillStyle = c.text;",
+    "      ctx.beginPath();",
+    "      if (win.collapsed) {",
+    "        ctx.moveTo(win.x + 11, win.y + 9); ctx.lineTo(win.x + 18, win.y + 13); ctx.lineTo(win.x + 11, win.y + 17);",
+    "      } else {",
+    "        ctx.moveTo(win.x + 10, win.y + 10); ctx.lineTo(win.x + 19, win.y + 10); ctx.lineTo(win.x + 14.5, win.y + 17);",
+    "      }",
+    "      ctx.closePath(); ctx.fill();",
+    "      // Title text",
+    '      ctx.font = "600 12px Inter, system-ui, sans-serif";',
+    '      ctx.textBaseline = "middle";',
+    "      ctx.fillStyle = c.text;",
+    "      ctx.fillText(trunc(ctx, key, win.w - 36), win.x + 26, win.y + titleH / 2);",
+    "      ctx.restore();",
+    "      // Clip body region",
+    "      if (!win.collapsed) {",
+    "        ctx.save();",
+    "        rrect(ctx, win.x, win.y + titleH, win.w, bodyH, 7);",
+    "        ctx.clip();",
+    "      }",
+    "    }",
+    "",
+    "    g.curWin = {",
+    "      win, key, x: win.x, y: win.y, w: win.w, baseX: win.x + 10, innerW: win.w - 20,",
+    "      cursorY: win.y + titleH + 10, lastX: win.x + 10, lastY: win.y + titleH + 10, lastEndX: win.x + 10,",
+    "      sameLine: false, sameLineGap: 8, indent: 0, cols: 1, curCol: 0, colY: [], collapsed: win.collapsed",
+    "    };",
+    "    return !win.collapsed;",
+    "  };",
+    "",
+    "  const end = () => {",
+    "    const ctx = getCtx();",
+    "    if (g.curWin) {",
+    "      if (!g.curWin.collapsed) {",
+    "        g.curWin.win.autoH = Math.max(g.curWin.win.h, (g.curWin.cursorY - g.curWin.y) + 8);",
+    "        if (ctx) ctx.restore();",
+    "      }",
+    "      if (ctx) ctx.restore();",
+    "      g.curWin = null;",
+    "    }",
+    "    return null;",
+    "  };",
+    "",
+    "  const render = () => {",
+    "    const ctx = getCtx();",
+    "    if (ctx && g.overlays.length) {",
+    "      for (const fn of g.overlays) { try { fn(ctx); } catch (_) {} }",
+    "    }",
+    "    g.overlays = [];",
+    "    return null;",
+    "  };",
+    "",
+    "  const runLoop = (drawFn) => {",
+    '    if (typeof drawFn !== "function") return null;',
+    "    return $Raylib.runLoop(() => {",
+    "      $Raylib.beginDrawing();",
+    '      if (g.ownLoop) $Raylib.clearBackground(g.themeName === "light" ? "#e2e8f0" : "#0b1120");',
+    "      newFrame();",
+    "      drawFn();",
+    "      render();",
+    "      $Raylib.endDrawing();",
+    "    });",
+    "  };",
+    "",
+    "  const canDraw = () => Boolean(g.curWin && !g.curWin.collapsed);",
+    "",
+    "  const api = {",
+    "    init, newFrame, begin, end, render, runLoop,",
+    "    setTheme: (name) => { if (THEMES[String(name)]) g.themeName = String(name); return null; },",
+    "    getTheme: () => g.themeName,",
+    "    wantCaptureMouse: () => g.wantMouse || Boolean(g.openCombo) || Boolean(g.openColor) || Boolean(g.activeSlider),",
+    "    wantCaptureKeyboard: () => g.wantKb || Boolean(g.activeInput),",
+    "    isItemHovered: () => g.hoverItem,",
+    "    sameLine: (gap) => { if (g.curWin) { g.curWin.sameLine = true; g.curWin.sameLineGap = gap !== undefined ? Number(gap) : 8; } return null; },",
+    "    spacing: (px) => { if (canDraw()) g.curWin.cursorY += (px !== undefined ? Number(px) : 6); return null; },",
+    "    indent: (px) => { if (g.curWin) g.curWin.indent += (px !== undefined ? Number(px) : 14); return null; },",
+    "    unindent: (px) => { if (g.curWin) g.curWin.indent = Math.max(0, g.curWin.indent - (px !== undefined ? Number(px) : 14)); return null; },",
+    "    columns: (n) => {",
+    "      if (!g.curWin) return null;",
+    "      const count = Math.max(1, Math.round(Number(n) || 1));",
+    "      g.curWin.cols = count; g.curWin.curCol = 0; g.curWin.colY = new Array(count).fill(g.curWin.cursorY);",
+    "      return null;",
+    "    },",
+    "    nextColumn: () => { if (g.curWin && g.curWin.cols > 1) { g.curWin.curCol = (g.curWin.curCol + 1) % g.curWin.cols; } return null; },",
+    "    separator: () => {",
+    "      if (!canDraw()) return null;",
+    "      const r = allocRect(undefined, 8);",
+    "      const ctx = getCtx();",
+    "      if (ctx) { ctx.strokeStyle = th().border; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(r.x, r.y + 3.5); ctx.lineTo(r.x + r.w, r.y + 3.5); ctx.stroke(); }",
+    "      return null;",
+    "    },",
+    "    text: (s) => {",
+    "      if (!canDraw()) return null;",
+    "      const r = allocRect(undefined, 16);",
+    "      const ctx = getCtx();",
+    '      if (ctx) { ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = th().text; ctx.fillText(trunc(ctx, s, r.w), r.x, r.y + 8); }',
+    "      return null;",
+    "    },",
+    "    textColored: (s, col) => {",
+    "      if (!canDraw()) return null;",
+    "      const r = allocRect(undefined, 16);",
+    "      const ctx = getCtx();",
+    '      if (ctx) { ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = col || th().accent; ctx.fillText(trunc(ctx, s, r.w), r.x, r.y + 8); }',
+    "      return null;",
+    "    },",
+    "    textDisabled: (s) => api.textColored(s, th().textDim),",
+    "    textWrapped: (s) => {",
+    "      if (!canDraw()) return null;",
+    "      const ctx = getCtx();",
+    "      const maxW = g.curWin.innerW - g.curWin.indent;",
+    '      const words = String(s || "").split(" ");',
+    '      const lines = []; let cur = "";',
+    "      if (ctx) ctx.font = g.font;",
+    "      for (const w of words) {",
+    '        const cand = cur ? cur + " " + w : w;',
+    "        if (ctx && ctx.measureText(cand).width > maxW && cur) { lines.push(cur); cur = w; } else cur = cand;",
+    "      }",
+    "      if (cur) lines.push(cur);",
+    "      const r = allocRect(undefined, Math.max(16, lines.length * 15));",
+    "      if (ctx) {",
+    '        ctx.font = g.font; ctx.textBaseline = "top"; ctx.fillStyle = th().text;',
+    "        lines.forEach((ln, i) => ctx.fillText(ln, r.x, r.y + i * 15));",
+    "      }",
+    "      return null;",
+    "    },",
+    "    bulletText: (s) => {",
+    "      if (!canDraw()) return null;",
+    "      const r = allocRect(undefined, 16);",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        ctx.fillStyle = th().accent; ctx.beginPath(); ctx.arc(r.x + 4, r.y + 8, 2.3, 0, Math.PI * 2); ctx.fill();",
+    '        ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = th().text; ctx.fillText(trunc(ctx, s, r.w - 14), r.x + 12, r.y + 8);',
+    "      }",
+    "      return null;",
+    "    },",
+    "    labelText: (label, val) => {",
+    "      if (!canDraw()) return null;",
+    "      const r = allocRect(undefined, 17);",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const half = r.w * 0.52;",
+    '        ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = th().textDim; ctx.fillText(trunc(ctx, label, half - 4), r.x, r.y + 8.5);',
+    "        ctx.font = g.mono; ctx.fillStyle = th().text; ctx.fillText(trunc(ctx, val, r.w - half), r.x + half, r.y + 8.5);",
+    "      }",
+    "      return null;",
+    "    },",
+    "    progressBar: (fraction, label) => {",
+    "      if (!canDraw()) return null;",
+    "      const f = Math.max(0, Math.min(1, Number(fraction) || 0));",
+    "      const r = allocRect(undefined, 18);",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, r.w, r.h, 4); ctx.fillStyle = c.frame; ctx.fill(); ctx.strokeStyle = c.border; ctx.stroke();",
+    "        if (f > 0.005) { rrect(ctx, r.x + 1, r.y + 1, Math.max(4, (r.w - 2) * f), r.h - 2, 3); ctx.fillStyle = c.accent; ctx.fill(); }",
+    '        const txt = label !== undefined && label !== "" ? String(label) : `${Math.round(f * 100)}%`;',
+    '        ctx.font = g.mono; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(txt, r.x + r.w / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "      }",
+    "      return null;",
+    "    },",
+    "    button: (label) => {",
+    "      if (!canDraw()) return false;",
+    "      const ctx = getCtx();",
+    '      if (ctx) ctx.font = "600 12px Inter, system-ui, sans-serif";',
+    "      const tw = ctx ? ctx.measureText(String(label)).width : String(label).length * 7;",
+    "      const r = allocRect(Math.max(54, tw + 20), 24);",
+    "      const hov = hit(r.x, r.y, r.w, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      const active = hov && g.mDown;",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, r.w, r.h, 4);",
+    "        ctx.fillStyle = active ? c.accentActive : (hov ? c.accentHover : c.accent);",
+    "        ctx.fill();",
+    '        ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";',
+    '        ctx.fillStyle = "#ffffff"; ctx.fillText(String(label), r.x + r.w / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "      }",
+    "      return hov && g.mPressed;",
+    "    },",
+    "    smallButton: (label) => {",
+    "      if (!canDraw()) return false;",
+    "      const ctx = getCtx();",
+    "      if (ctx) ctx.font = g.mono;",
+    "      const tw = ctx ? ctx.measureText(String(label)).width : String(label).length * 6.5;",
+    "      const r = allocRect(Math.max(36, tw + 12), 19);",
+    "      const hov = hit(r.x, r.y, r.w, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, r.w, r.h, 3); ctx.fillStyle = hov ? c.accentHover : c.header; ctx.fill(); ctx.strokeStyle = c.border; ctx.stroke();",
+    '        ctx.font = g.mono; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(String(label), r.x + r.w / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "      }",
+    "      return hov && g.mPressed;",
+    "    },",
+    "    coloredButton: (label, col) => {",
+    "      if (!canDraw()) return false;",
+    "      const ctx = getCtx();",
+    '      if (ctx) ctx.font = "600 12px Inter, system-ui, sans-serif";',
+    "      const tw = ctx ? ctx.measureText(String(label)).width : String(label).length * 7;",
+    "      const r = allocRect(Math.max(54, tw + 20), 24);",
+    "      const hov = hit(r.x, r.y, r.w, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (ctx) {",
+    "        rrect(ctx, r.x, r.y, r.w, r.h, 4); ctx.fillStyle = col || th().accent; ctx.globalAlpha = hov ? 1 : 0.88; ctx.fill(); ctx.globalAlpha = 1;",
+    '        ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";',
+    '        ctx.fillStyle = "#ffffff"; ctx.fillText(String(label), r.x + r.w / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "      }",
+    "      return hov && g.mPressed;",
+    "    },",
+    "    checkbox: (label, checked) => {",
+    "      const val = Boolean(checked);",
+    "      if (!canDraw()) return val;",
+    "      const r = allocRect(undefined, 20);",
+    "      const hov = hit(r.x, r.y, r.w, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      const next = (hov && g.mPressed) ? !val : val;",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y + 1, 18, 18, 4);",
+    "        ctx.fillStyle = hov ? c.frameHover : c.frame; ctx.fill(); ctx.strokeStyle = next ? c.check : c.border; ctx.lineWidth = 1.2; ctx.stroke();",
+    "        if (next) {",
+    '          ctx.strokeStyle = c.check; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round";',
+    "          ctx.beginPath(); ctx.moveTo(r.x + 4.5, r.y + 10); ctx.lineTo(r.x + 7.8, r.y + 13.5); ctx.lineTo(r.x + 13.5, r.y + 6); ctx.stroke();",
+    "        }",
+    '        ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - 26), r.x + 25, r.y + 10);',
+    "      }",
+    "      return next;",
+    "    },",
+    "    radioButton: (label, active) => {",
+    "      const isAct = Boolean(active);",
+    "      if (!canDraw()) return false;",
+    "      const r = allocRect(undefined, 20);",
+    "      const hov = hit(r.x, r.y, r.w, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        ctx.beginPath(); ctx.arc(r.x + 9, r.y + 10, 8, 0, Math.PI * 2);",
+    "        ctx.fillStyle = hov ? c.frameHover : c.frame; ctx.fill(); ctx.strokeStyle = isAct ? c.accent : c.border; ctx.lineWidth = 1.2; ctx.stroke();",
+    "        if (isAct) { ctx.beginPath(); ctx.arc(r.x + 9, r.y + 10, 4.2, 0, Math.PI * 2); ctx.fillStyle = c.check; ctx.fill(); }",
+    '        ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - 26), r.x + 25, r.y + 10);',
+    "      }",
+    "      return hov && g.mPressed;",
+    "    },",
+    "    sliderFloat: (label, value, minV, maxV) => {",
+    "      const lo = Number(minV) || 0; const hi = maxV !== undefined ? Number(maxV) : 1;",
+    "      let val = Math.max(lo, Math.min(hi, Number(value) || 0));",
+    "      if (!canDraw()) return val;",
+    "      const r = allocRect(undefined, 22);",
+    '      const id = g.curWin.key + "::" + label;',
+    "      const trackW = Math.max(70, Math.round(r.w * 0.56));",
+    "      const hov = hit(r.x, r.y, trackW, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (hov && g.mPressed) g.activeSlider = id;",
+    "      if (g.activeSlider === id && g.mDown) {",
+    "        const t = Math.max(0, Math.min(1, (g.mx - r.x - 4) / Math.max(1, trackW - 8)));",
+    "        val = lo + t * (hi - lo);",
+    "      }",
+    "      const frac = hi > lo ? (val - lo) / (hi - lo) : 0;",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, trackW, r.h, 4);",
+    "        ctx.fillStyle = (hov || g.activeSlider === id) ? c.frameHover : c.frame; ctx.fill(); ctx.strokeStyle = c.border; ctx.lineWidth = 1; ctx.stroke();",
+    "        const grabW = 10; const gx = r.x + 2 + frac * Math.max(1, trackW - grabW - 4);",
+    "        rrect(ctx, gx, r.y + 2, grabW, r.h - 4, 3); ctx.fillStyle = g.activeSlider === id ? c.accentHover : c.accent; ctx.fill();",
+    '        ctx.font = g.mono; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(val.toFixed(2), r.x + trackW / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "        ctx.font = g.font; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - trackW - 8), r.x + trackW + 8, r.y + r.h / 2 + 0.5);",
+    "      }",
+    "      return val;",
+    "    },",
+    "    sliderInt: (label, value, minV, maxV) => Math.round(api.sliderFloat(label, Math.round(Number(value) || 0), Math.round(Number(minV) || 0), Math.round(Number(maxV) || 100))),",
+    "    dragFloat: (label, value, speed, minV, maxV) => {",
+    "      const sp = Number(speed) || 0.1;",
+    "      const lo = minV !== undefined ? Number(minV) : -1e9;",
+    "      const hi = maxV !== undefined ? Number(maxV) : 1e9;",
+    "      let val = Math.max(lo, Math.min(hi, Number(value) || 0));",
+    "      if (!canDraw()) return val;",
+    "      const r = allocRect(undefined, 22);",
+    '      const id = g.curWin.key + "::drag::" + label;',
+    "      const boxW = Math.max(70, Math.round(r.w * 0.52));",
+    "      const hov = hit(r.x, r.y, boxW, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (hov && g.mPressed) g.activeSlider = id;",
+    "      if (g.activeSlider === id && g.mDown) {",
+    "        val = Math.max(lo, Math.min(hi, val + ($Raylib.__state.mouseDeltaX || 0) * sp));",
+    "      }",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, boxW, r.h, 4); ctx.fillStyle = (hov || g.activeSlider === id) ? c.frameHover : c.frame; ctx.fill(); ctx.strokeStyle = g.activeSlider === id ? c.accent : c.border; ctx.stroke();",
+    '        ctx.font = g.mono; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(val.toFixed(2), r.x + boxW / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "        ctx.font = g.font; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - boxW - 8), r.x + boxW + 8, r.y + r.h / 2 + 0.5);",
+    "      }",
+    "      return val;",
+    "    },",
+    "    inputText: (label, text) => {",
+    '      let val = text !== undefined ? String(text) : "";',
+    "      if (!canDraw()) return val;",
+    "      const r = allocRect(undefined, 22);",
+    '      const id = g.curWin.key + "::inp::" + label;',
+    "      const boxW = Math.max(80, Math.round(r.w * 0.58));",
+    "      const hov = hit(r.x, r.y, boxW, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (hov && g.mPressed) { g.activeInput = id; g.wantKb = true; }",
+    "      const focused = g.activeInput === id;",
+    "      if (focused) {",
+    "        const rs = $Raylib.__state;",
+    "        if (rs.keysPressed.has(259) && val.length > 0) val = val.slice(0, -1);",
+    "        if (rs.keysPressed.has(257) || rs.keysPressed.has(256)) g.activeInput = null;",
+    "        while (rs.charQueue.length) { val += rs.charQueue.shift(); }",
+    "      }",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, boxW, r.h, 4); ctx.fillStyle = c.frame; ctx.fill(); ctx.strokeStyle = focused ? c.accent : c.border; ctx.lineWidth = focused ? 1.5 : 1; ctx.stroke();",
+    '        ctx.font = g.mono; ctx.textBaseline = "middle"; ctx.fillStyle = c.text;',
+    '        const blink = focused && (Math.floor(Date.now() / 480) % 2 === 0) ? "|" : "";',
+    "        ctx.fillText(trunc(ctx, val + blink, boxW - 12), r.x + 6, r.y + r.h / 2 + 0.5);",
+    "        ctx.font = g.font; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - boxW - 8), r.x + boxW + 8, r.y + r.h / 2 + 0.5);",
+    "      }",
+    "      return val;",
+    "    },",
+    "    combo: (label, currentIdx, items) => {",
+    "      const list = Array.isArray(items) ? items : [];",
+    "      let idx = Math.max(0, Math.min(Math.max(0, list.length - 1), Math.round(Number(currentIdx) || 0)));",
+    "      if (!canDraw()) return idx;",
+    "      const r = allocRect(undefined, 22);",
+    '      const id = g.curWin.key + "::combo::" + label;',
+    "      const boxW = Math.max(80, Math.round(r.w * 0.58));",
+    "      const hov = hit(r.x, r.y, boxW, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (hov && g.mPressed) { g.openCombo = (g.openCombo === id) ? null : id; }",
+    "      const isOpen = g.openCombo === id;",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, boxW, r.h, 4); ctx.fillStyle = hov ? c.frameHover : c.frame; ctx.fill(); ctx.strokeStyle = isOpen ? c.accent : c.border; ctx.stroke();",
+    '        ctx.font = g.font; ctx.textBaseline = "middle"; ctx.fillStyle = c.text;',
+    '        ctx.fillText(trunc(ctx, list[idx] !== undefined ? list[idx] : "", boxW - 24), r.x + 7, r.y + r.h / 2 + 0.5);',
+    "        ctx.fillStyle = c.textDim; ctx.beginPath(); ctx.moveTo(r.x + boxW - 14, r.y + 9); ctx.lineTo(r.x + boxW - 6, r.y + 9); ctx.lineTo(r.x + boxW - 10, r.y + 15); ctx.closePath(); ctx.fill();",
+    "        ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - boxW - 8), r.x + boxW + 8, r.y + r.h / 2 + 0.5);",
+    "      }",
+    "      if (isOpen && list.length > 0) {",
+    "        const itemH = 21;",
+    "        const popY = r.y + r.h + 2;",
+    "        const popH = list.length * itemH + 4;",
+    "        for (let i = 0; i < list.length; i++) {",
+    "          if (hit(r.x, popY + 2 + i * itemH, boxW, itemH) && g.mPressed) {",
+    "            idx = i; g.openCombo = null; break;",
+    "          }",
+    "        }",
+    "        g.overlays.push((oc) => {",
+    "          const c = th();",
+    "          rrect(oc, r.x, popY, boxW, popH, 4); oc.fillStyle = c.bg; oc.fill(); oc.strokeStyle = c.accent; oc.lineWidth = 1; oc.stroke();",
+    "          for (let i = 0; i < list.length; i++) {",
+    "            const iy = popY + 2 + i * itemH;",
+    "            const ih = hit(r.x, iy, boxW, itemH);",
+    "            if (ih || i === idx) { oc.fillStyle = ih ? c.accent : c.header; oc.fillRect(r.x + 2, iy, boxW - 4, itemH); }",
+    '            oc.font = g.font; oc.textBaseline = "middle"; oc.fillStyle = ih ? "#fff" : c.text;',
+    "            oc.fillText(trunc(oc, list[i], boxW - 12), r.x + 7, iy + itemH / 2);",
+    "          }",
+    "        });",
+    "      }",
+    "      return idx;",
+    "    },",
+    "    colorEdit: (label, colorHex) => {",
+    '      let col = String(colorHex || "#6366f1");',
+    "      if (!canDraw()) return col;",
+    "      const r = allocRect(undefined, 22);",
+    '      const id = g.curWin.key + "::col::" + label;',
+    "      const swW = 24;",
+    "      const hov = hit(r.x, r.y, swW + 64, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (hov && g.mPressed) { g.openColor = (g.openColor === id) ? null : id; }",
+    "      const isOpen = g.openColor === id;",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    '        rrect(ctx, r.x, r.y + 1, swW, r.h - 2, 4); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = isOpen ? "#fff" : c.border; ctx.stroke();',
+    '        ctx.font = g.mono; ctx.textBaseline = "middle"; ctx.fillStyle = c.textDim; ctx.fillText(col, r.x + swW + 7, r.y + r.h / 2 + 0.5);',
+    "        ctx.font = g.font; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - swW - 72), r.x + swW + 68, r.y + r.h / 2 + 0.5);",
+    "      }",
+    "      if (isOpen) {",
+    "        const py = r.y + r.h + 4; const cell = 18; const cols = 6; const pw = cols * cell + 8; const ph = 2 * cell + 8;",
+    "        for (let i = 0; i < PALETTE.length; i++) {",
+    "          const cx = r.x + 4 + (i % cols) * cell; const cy = py + 4 + Math.floor(i / cols) * cell;",
+    "          if (hit(cx, cy, cell - 2, cell - 2) && g.mPressed) { col = PALETTE[i]; g.openColor = null; break; }",
+    "        }",
+    "        g.overlays.push((oc) => {",
+    "          const c = th();",
+    "          rrect(oc, r.x, py, pw, ph, 5); oc.fillStyle = c.bg; oc.fill(); oc.strokeStyle = c.border; oc.stroke();",
+    "          for (let i = 0; i < PALETTE.length; i++) {",
+    "            const cx = r.x + 4 + (i % cols) * cell; const cy = py + 4 + Math.floor(i / cols) * cell;",
+    "            rrect(oc, cx, cy, cell - 2, cell - 2, 3); oc.fillStyle = PALETTE[i]; oc.fill();",
+    '            if (PALETTE[i].toLowerCase() === col.toLowerCase()) { oc.strokeStyle = "#fff"; oc.lineWidth = 1.5; oc.stroke(); }',
+    "          }",
+    "        });",
+    "      }",
+    "      return col;",
+    "    },",
+    "    collapsingHeader: (label, defaultOpen) => {",
+    "      if (!canDraw()) return false;",
+    '      const id = g.curWin.key + "::hdr::" + label;',
+    "      if (g.collapsedState[id] === undefined) g.collapsedState[id] = Boolean(defaultOpen);",
+    "      const r = allocRect(undefined, 22);",
+    "      const hov = hit(r.x, r.y, r.w, r.h);",
+    "      if (hov) g.hoverItem = true;",
+    "      if (hov && g.mPressed) g.collapsedState[id] = !g.collapsedState[id];",
+    "      const open = g.collapsedState[id];",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    "        rrect(ctx, r.x, r.y, r.w, r.h, 3); ctx.fillStyle = hov ? c.accent : c.header; ctx.fill();",
+    "        ctx.fillStyle = c.text; ctx.beginPath();",
+    "        if (open) { ctx.moveTo(r.x + 7, r.y + 8); ctx.lineTo(r.x + 15, r.y + 8); ctx.lineTo(r.x + 11, r.y + 15); }",
+    "        else { ctx.moveTo(r.x + 8, r.y + 7); ctx.lineTo(r.x + 15, r.y + 11); ctx.lineTo(r.x + 8, r.y + 15); }",
+    "        ctx.closePath(); ctx.fill();",
+    '        ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.fillStyle = c.text; ctx.fillText(trunc(ctx, label, r.w - 24), r.x + 20, r.y + r.h / 2 + 0.5);',
+    "      }",
+    "      return open;",
+    "    },",
+    "    tabBar: (_id, tabs, activeIdx) => {",
+    "      const list = Array.isArray(tabs) ? tabs : [];",
+    "      let idx = Math.max(0, Math.min(Math.max(0, list.length - 1), Math.round(Number(activeIdx) || 0)));",
+    "      if (!canDraw() || !list.length) return idx;",
+    "      const r = allocRect(undefined, 24);",
+    "      const ctx = getCtx();",
+    "      const tw = r.w / list.length;",
+    "      for (let i = 0; i < list.length; i++) {",
+    "        const tx = r.x + i * tw;",
+    "        const hov = hit(tx, r.y, tw - 2, r.h);",
+    "        if (hov && g.mPressed) idx = i;",
+    "        if (ctx) {",
+    "          const c = th();",
+    "          rrect(ctx, tx, r.y, tw - 2, r.h, 4); ctx.fillStyle = i === idx ? c.accent : (hov ? c.frameHover : c.header); ctx.fill();",
+    '          ctx.font = "600 11px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";',
+    '          ctx.fillStyle = i === idx ? "#fff" : c.textDim; ctx.fillText(trunc(ctx, list[i], tw - 8), tx + (tw - 2) / 2, r.y + r.h / 2 + 0.5); ctx.textAlign = "left";',
+    "        }",
+    "      }",
+    "      return idx;",
+    "    },",
+    "    plotLines: (label, values, minV, maxV, height) => {",
+    "      if (!canDraw()) return null;",
+    "      const arr = Array.isArray(values) ? values : [];",
+    "      const ph = Math.max(28, Number(height) || 48);",
+    "      const r = allocRect(undefined, ph + (label ? 14 : 0));",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    '        if (label) { ctx.font = g.mono; ctx.textBaseline = "top"; ctx.fillStyle = c.textDim; ctx.fillText(String(label), r.x, r.y); }',
+    "        const py = r.y + (label ? 14 : 0);",
+    "        rrect(ctx, r.x, py, r.w, ph, 4); ctx.fillStyle = c.frame; ctx.fill(); ctx.strokeStyle = c.border; ctx.stroke();",
+    "        if (arr.length > 1) {",
+    "          const lo = minV !== undefined ? Number(minV) : Math.min(...arr);",
+    "          const hi = maxV !== undefined ? Number(maxV) : Math.max(...arr);",
+    "          const span = Math.max(0.0001, hi - lo);",
+    "          ctx.strokeStyle = c.plot; ctx.lineWidth = 1.6; ctx.beginPath();",
+    "          for (let i = 0; i < arr.length; i++) {",
+    "            const px = r.x + 3 + (i / (arr.length - 1)) * (r.w - 6);",
+    "            const norm = Math.max(0, Math.min(1, (Number(arr[i]) - lo) / span));",
+    "            const vy = py + ph - 4 - norm * (ph - 8);",
+    "            if (i === 0) ctx.moveTo(px, vy); else ctx.lineTo(px, vy);",
+    "          }",
+    "          ctx.stroke();",
+    "        }",
+    "      }",
+    "      return null;",
+    "    },",
+    "    plotHistogram: (label, values, minV, maxV, height) => {",
+    "      if (!canDraw()) return null;",
+    "      const arr = Array.isArray(values) ? values : [];",
+    "      const ph = Math.max(28, Number(height) || 48);",
+    "      const r = allocRect(undefined, ph + (label ? 14 : 0));",
+    "      const ctx = getCtx();",
+    "      if (ctx) {",
+    "        const c = th();",
+    '        if (label) { ctx.font = g.mono; ctx.textBaseline = "top"; ctx.fillStyle = c.textDim; ctx.fillText(String(label), r.x, r.y); }',
+    "        const py = r.y + (label ? 14 : 0);",
+    "        rrect(ctx, r.x, py, r.w, ph, 4); ctx.fillStyle = c.frame; ctx.fill(); ctx.strokeStyle = c.border; ctx.stroke();",
+    "        if (arr.length > 0) {",
+    "          const lo = minV !== undefined ? Number(minV) : 0;",
+    "          const hi = maxV !== undefined ? Number(maxV) : Math.max(1, ...arr);",
+    "          const span = Math.max(0.0001, hi - lo);",
+    "          const bw = (r.w - 8) / arr.length;",
+    "          ctx.fillStyle = c.accent;",
+    "          for (let i = 0; i < arr.length; i++) {",
+    "            const norm = Math.max(0, Math.min(1, (Number(arr[i]) - lo) / span));",
+    "            const bh = Math.max(1, norm * (ph - 8));",
+    "            ctx.fillRect(r.x + 4 + i * bw + 1, py + ph - 4 - bh, Math.max(1, bw - 2), bh);",
+    "          }",
+    "        }",
+    "      }",
+    "      return null;",
+    "    }",
+    "  };",
+    "  return api;",
+    "})();",
+    "const ImGui = $ImGui;",
+    ""
+  ];
+}
+
+// src/lang/codegen_js.ts
 init_ast();
 init_net_bridge();
 var JS_RESERVED_WORDS = /* @__PURE__ */ new Set([
@@ -33878,7 +36141,10 @@ var JSCodeGenerator = class _JSCodeGenerator {
       "const Node$envGet = $Node.envGet, Node$readFile = $Node.readFile, Node$writeFile = $Node.writeFile;",
       "const Node$stringify = $Node.stringify, Node$parse = $Node.parse, Node$now = $Node.now, Node$createApp = $Node.createApp;",
       "const Node$get = $Node.get, Node$post = $Node.post, Node$use = $Node.use, Node$listen = $Node.listen;",
-      "const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;"
+      "const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;",
+      "",
+      ...getRaylibJSRuntimeLines(),
+      ...getImGuiJSRuntimeLines()
     ];
     return lines.join("\n");
   }
@@ -62434,6 +64700,429 @@ println("Extern FFI & DOM telemetry initialized.");
 `
 };
 
+// src/lang/examples/56_raylib_bounce_playground.ts
+var example56RaylibBouncePlayground = {
+  id: "raylib_bounce_playground",
+  name: "56. Raylib 2D Physics & Bounce Lab",
+  category: "Interactive Web Apps",
+  description: "Interactive 2D physics sandbox using the Raylib stdlib module with glowing orbs, click-to-spawn impulses, WASD/Arrow gravity control, paddle deflection, and bounce audio.",
+  verificationKind: "dom",
+  code: `// 56. Raylib 2D Physics & Bounce Lab
+// Click anywhere to spawn a glowing orb! Move the paddle with A/D or Left/Right.
+import Raylib
+import Math
+
+let W = 680
+let H = 400
+Raylib.initWindow(W, H, "Raylib 2D Physics Lab")
+Raylib.setTargetFPS(60)
+
+let palette = [Raylib.CYAN, Raylib.INDIGO, Raylib.PINK, Raylib.EMERALD, Raylib.GOLD, Raylib.ORANGE]
+let mut balls: { mut x: number, mut y: number, mut vx: number, mut vy: number, r: number, col: string }[] = []
+let mut paddleX = W / 2 - 60
+let paddleW = 120
+let paddleH = 14
+let paddleY = H - 36
+let mut bounces = 0
+let mut soundOn = true
+
+function spawnBall(x: number, y: number) {
+  let idx = Math.floor(Math.random() * palette.length)
+  let angle = Math.random() * Math.PI * 2
+  let speed = 150 + Math.random() * 170
+  balls.push({
+    x: x,
+    y: y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed - 90,
+    r: 10 + Math.random() * 10,
+    col: palette[idx]
+  })
+  if (balls.length > 26) {
+    balls.splice(0, 1)
+  }
+}
+
+for (let mut i = 0; i < 8; i = i + 1) {
+  spawnBall(120 + i * 62, 90 + (i % 3) * 38)
+}
+
+Raylib.runLoop(fn() {
+  let dt = Raylib.getFrameTime()
+
+  // Paddle movement
+  let moveSpeed = 380
+  if (Raylib.isKeyDown(Raylib.KEY_LEFT) || Raylib.isKeyDown(Raylib.KEY_A)) {
+    paddleX = Math.max(8, paddleX - moveSpeed * dt)
+  }
+  if (Raylib.isKeyDown(Raylib.KEY_RIGHT) || Raylib.isKeyDown(Raylib.KEY_D)) {
+    paddleX = Math.min(W - paddleW - 8, paddleX + moveSpeed * dt)
+  }
+  if (Raylib.isKeyPressed(Raylib.KEY_SPACE)) {
+    spawnBall(Raylib.getMouseX(), Raylib.getMouseY())
+  }
+  if (Raylib.isKeyPressed(Raylib.KEY_R)) {
+    balls = []
+    bounces = 0
+    for (let mut i = 0; i < 8; i = i + 1) {
+      spawnBall(120 + i * 62, 90 + (i % 3) * 38)
+    }
+  }
+  if (Raylib.isMouseButtonPressed(Raylib.MOUSE_LEFT)) {
+    spawnBall(Raylib.getMouseX(), Raylib.getMouseY())
+  }
+
+  let gravity = 460
+  let mx = Raylib.getMouseX()
+  let my = Raylib.getMouseY()
+  let attracting = Raylib.isMouseButtonDown(Raylib.MOUSE_RIGHT)
+
+  for (let mut i = 0; i < balls.length; i = i + 1) {
+    let b = balls[i]
+    b.vy = b.vy + gravity * dt
+
+    if (attracting) {
+      let dx = mx - b.x
+      let dy = my - b.y
+      let dist = Math.sqrt(dx * dx + dy * dy) + 12
+      b.vx = b.vx + (dx / dist) * 900 * dt
+      b.vy = b.vy + (dy / dist) * 900 * dt
+    }
+
+    b.x = b.x + b.vx * dt
+    b.y = b.y + b.vy * dt
+
+    if (b.x - b.r < 0) {
+      b.x = b.r
+      b.vx = Math.abs(b.vx) * 0.96
+    }
+    if (b.x + b.r > W) {
+      b.x = W - b.r
+      b.vx = -Math.abs(b.vx) * 0.96
+    }
+    if (b.y - b.r < 0) {
+      b.y = b.r
+      b.vy = Math.abs(b.vy) * 0.96
+    }
+    if (b.y + b.r > H) {
+      b.y = H - b.r
+      b.vy = -Math.abs(b.vy) * 0.92
+      bounces = bounces + 1
+      if (soundOn && Math.abs(b.vy) > 90) {
+        Raylib.playSound(220 + (b.r * 14), 0.05, "sine", 0.025)
+      }
+    }
+
+    if (Raylib.checkCollisionCircleRec(b.x, b.y, b.r, paddleX, paddleY, paddleW, paddleH) && b.vy > 0) {
+      b.y = paddleY - b.r
+      b.vy = -Math.max(260, Math.abs(b.vy) * 1.03)
+      let hitOffset = (b.x - (paddleX + paddleW / 2)) / (paddleW / 2)
+      b.vx = b.vx + hitOffset * 140
+      bounces = bounces + 1
+      if (soundOn) {
+        Raylib.playSound(520, 0.06, "triangle", 0.04)
+      }
+    }
+  }
+
+  Raylib.beginDrawing()
+  Raylib.drawRectangleGradientV(0, 0, W, H, "#090f20", "#111b36")
+  Raylib.drawGrid(20, 34, "rgba(99, 102, 241, 0.11)")
+
+  if (attracting) {
+    Raylib.drawCircleGradient(mx, my, 76, Raylib.fade(Raylib.CYAN, 0.25), Raylib.BLANK)
+    Raylib.drawCircleLines(mx, my, 48, Raylib.fade(Raylib.CYAN, 0.5))
+  }
+
+  for (let mut i = 0; i < balls.length; i = i + 1) {
+    let b = balls[i]
+    Raylib.drawCircleGradient(b.x, b.y, b.r * 2.1, Raylib.fade(b.col, 0.32), Raylib.BLANK)
+    Raylib.drawCircle(b.x, b.y, b.r, b.col)
+    Raylib.drawCircle(b.x - b.r * 0.28, b.y - b.r * 0.28, b.r * 0.32, Raylib.fade(Raylib.WHITE, 0.55))
+  }
+
+  // Paddle
+  Raylib.drawRectangleRounded(paddleX, paddleY, paddleW, paddleH, 0.6, Raylib.INDIGO)
+  Raylib.drawRectangleRoundedLines(paddleX, paddleY, paddleW, paddleH, 0.6, 1.5, Raylib.CYAN)
+
+  // HUD
+  Raylib.drawRectangleRounded(12, 12, 238, 66, 0.2, "rgba(15, 23, 42, 0.78)")
+  Raylib.drawFPS(24, 22)
+  Raylib.drawText(concat("Orbs: ", to_string(balls.length)), 120, 22, 13, Raylib.RAYWHITE)
+  Raylib.drawText(concat("Bounces: ", to_string(bounces)), 24, 42, 13, Raylib.CYAN)
+  Raylib.drawText("Click: spawn | A/D: paddle | R: reset", 24, 60, 10, "#94a3b8")
+  Raylib.endDrawing()
+})
+`
+};
+
+// src/lang/examples/57_imgui_control_studio.ts
+var example57ImguiControlStudio = {
+  id: "imgui_control_studio",
+  name: "57. ImGui Immediate-Mode UI Studio",
+  category: "Interactive Web Apps",
+  description: "Draggable floating Dear ImGui-style windows rendered onto a canvas featuring tabs, sliders, drag floats, text input, combo boxes, color picker, checkboxes, progress bars, and live sparkline plots.",
+  verificationKind: "dom",
+  code: `// 57. ImGui Immediate-Mode UI Studio
+// Drag window title bars to move panels, click triangles to collapse, and tweak widgets!
+import ImGui
+import Raylib
+import Math
+
+ImGui.init(720, 440, "ImGui Immediate-Mode Studio")
+
+let mut activeTab = 0
+let mut themeIdx = 1
+let themes = ["dark", "indigo", "classic", "light"]
+let mut projectName = "TypeLang Engine"
+let mut gain = 0.72
+let mut freq = 2.4
+let mut sampleCount = 36
+let mut animate = true
+let mut showGrid = true
+let mut accentCol = "#6366f1"
+let mut clicks = 0
+let mut modeIdx = 0
+let modes = ["Sine Wave", "Harmonics", "Sawtooth"]
+let mut phase = 0.0
+let mut samples: number[] = []
+let mut hist: number[] = [0.3, 0.5, 0.8, 0.6, 0.9, 0.4, 0.7, 0.85, 0.5, 0.65, 0.95, 0.45]
+
+ImGui.runLoop(fn() {
+  if (animate) {
+    phase = phase + Raylib.getFrameTime() * freq * 2.2
+  }
+
+  // Recompute waveform preview data
+  samples = []
+  for (let mut i = 0; i < sampleCount; i = i + 1) {
+    let t = (i / Math.max(1, sampleCount - 1)) * Math.PI * 2 + phase
+    let mut v = 0.0
+    if (modeIdx == 0) {
+      v = Math.sin(t) * gain
+    } else if (modeIdx == 1) {
+      v = (Math.sin(t) + 0.45 * Math.sin(t * 3)) * 0.68 * gain
+    } else {
+      let cyc = (t / (Math.PI * 2)) % 1
+      let norm = cyc < 0 ? cyc + 1 : cyc
+      v = (norm * 2 - 1) * gain
+    }
+    samples.push(v)
+  }
+
+  // Window 1: Main Controls
+  if (ImGui.begin("Studio Controls", 22, 22, 315, 360)) {
+    activeTab = ImGui.tabBar("main_tabs", ["Widgets", "Style", "About"], activeTab)
+    ImGui.spacing(4)
+
+    if (activeTab == 0) {
+      projectName = ImGui.inputText("Title", projectName)
+      modeIdx = ImGui.combo("Waveform", modeIdx, modes)
+      gain = ImGui.sliderFloat("Gain", gain, 0.05, 1.0)
+      freq = ImGui.dragFloat("Speed", freq, 0.05, 0.2, 8.0)
+      sampleCount = ImGui.sliderInt("Samples", sampleCount, 12, 72)
+      animate = ImGui.checkbox("Animate Phase", animate)
+      ImGui.sameLine(12)
+      showGrid = ImGui.checkbox("Show Grid", showGrid)
+      ImGui.separator()
+      if (ImGui.button("Trigger Pulse")) {
+        clicks = clicks + 1
+        Raylib.playSound(440 + clicks * 40, 0.08, "triangle", 0.05)
+      }
+      ImGui.sameLine(8)
+      if (ImGui.coloredButton("Reset", "#e11d48")) {
+        gain = 0.72
+        freq = 2.4
+        sampleCount = 36
+        clicks = 0
+      }
+      ImGui.labelText("Pulses Sent", to_string(clicks))
+    } else if (activeTab == 1) {
+      let nextTheme = ImGui.combo("Theme", themeIdx, themes)
+      if (nextTheme != themeIdx) {
+        themeIdx = nextTheme
+        ImGui.setTheme(themes[themeIdx])
+      }
+      accentCol = ImGui.colorEdit("Highlight", accentCol)
+      ImGui.separator()
+      ImGui.textWrapped("ImGui widgets render directly to the canvas with immediate-mode value-returning ergonomics.")
+      ImGui.bulletText("Draggable floating title bars")
+      ImGui.bulletText("Collapsible panels & headers")
+      ImGui.bulletText("Live plots, combos, and text input")
+    } else {
+      ImGui.textColored(projectName, accentCol)
+      ImGui.textDisabled("TypeLang Immediate-Mode GUI v1.0")
+      ImGui.separator()
+      ImGui.textWrapped("Built as a first-class stdlib module alongside Raylib so graphical tools and debug HUDs take only a few lines.")
+    }
+  }
+  ImGui.end()
+
+  // Window 2: Live Telemetry & Plots
+  if (ImGui.begin("Telemetry & Plots", 360, 22, 336, 320)) {
+    ImGui.labelText("Active Mode", modes[modeIdx])
+    ImGui.labelText("FPS", to_string(Raylib.getFPS()))
+    ImGui.progressBar(gain, concat("Signal ", concat(to_string(Math.round(gain * 100)), "%")))
+    ImGui.separator()
+    if (ImGui.collapsingHeader("Signal Waveform", true)) {
+      ImGui.plotLines("Oscilloscope", samples, -1.0, 1.0, 68)
+    }
+    if (ImGui.collapsingHeader("Spectrum Bins", true)) {
+      let mut bars: number[] = []
+      for (let mut i = 0; i < hist.length; i = i + 1) {
+        let wave = Math.abs(Math.sin(phase * 0.7 + i * 0.55))
+        bars.push((0.25 + 0.75 * wave) * gain * hist[i] + 0.08)
+      }
+      ImGui.plotHistogram("FFT Energy", bars, 0.0, 1.0, 62)
+    }
+  }
+  ImGui.end()
+
+  if (showGrid) {
+    Raylib.drawText(concat("ImGui Studio  \u2022  ", projectName), 360, 396, 12, accentCol)
+  }
+})
+`
+};
+
+// src/lang/examples/58_raylib_imgui_scene_editor.ts
+var example58RaylibImguiSceneEditor = {
+  id: "raylib_imgui_scene_editor",
+  name: "58. Raylib + ImGui Orbit & Particle Lab",
+  category: "Interactive Web Apps",
+  description: "Combines a live Raylib 2D orbital particle simulation with a floating ImGui inspector panel to tweak emitters, symmetry, trail fade, speed, and color palettes in real time.",
+  verificationKind: "dom",
+  code: `// 58. Raylib + ImGui Orbit & Particle Lab
+// Combine Raylib rendering with a live floating ImGui inspector overlay!
+import Raylib
+import ImGui
+import Math
+
+let W = 740
+let H = 440
+Raylib.initWindow(W, H, "Raylib + ImGui Orbit Lab")
+Raylib.setTargetFPS(60)
+
+let mut count = 18
+let mut arms = 3
+let mut radius = 128
+let mut spinSpeed = 1.25
+let mut orbSize = 7.5
+let mut showLinks = true
+let mut showAxes = true
+let mut paused = false
+let mut coreColor = "#22d3ee"
+let mut ringColor = "#818cf8"
+let mut paletteIdx = 0
+let palettes = ["Neon Cyber", "Solar Flare", "Emerald Pulse"]
+let mut angle = 0.0
+let mut fpsHistory: number[] = []
+
+Raylib.runLoop(fn() {
+  let dt = Raylib.getFrameTime()
+  if (!paused) {
+    angle = angle + dt * spinSpeed
+  }
+
+  let curFps = Raylib.getFPS()
+  fpsHistory.push(curFps)
+  if (fpsHistory.length > 48) {
+    fpsHistory.splice(0, 1)
+  }
+
+  if (paletteIdx == 0) {
+    coreColor = "#22d3ee"
+    ringColor = "#818cf8"
+  } else if (paletteIdx == 1) {
+    coreColor = "#fbbf24"
+    ringColor = "#f43f5e"
+  } else {
+    coreColor = "#34d399"
+    ringColor = "#38bdf8"
+  }
+
+  let cx = W * 0.62
+  let cy = H * 0.50
+
+  Raylib.beginDrawing()
+  Raylib.drawRectangleGradientV(0, 0, W, H, "#050914", "#0f172a")
+
+  if (showAxes) {
+    Raylib.drawGrid(24, 36, "rgba(148, 163, 184, 0.08)")
+    Raylib.drawCircleLines(cx, cy, radius, Raylib.fade(ringColor, 0.28))
+    Raylib.drawCircleLines(cx, cy, radius * 0.55, Raylib.fade(coreColor, 0.22))
+  }
+
+  // Central glowing star
+  Raylib.drawCircleGradient(cx, cy, 48 + Math.sin(angle * 2) * 8, Raylib.fade(coreColor, 0.45), Raylib.BLANK)
+  Raylib.drawPoly(cx, cy, Math.max(3, arms + 2), 18, angle * 32, coreColor)
+
+  // Compute and draw orbital nodes
+  let mut ptsX: number[] = []
+  let mut ptsY: number[] = []
+  for (let mut i = 0; i < count; i = i + 1) {
+    let frac = i / Math.max(1, count)
+    let a = angle * (1 + (i % arms) * 0.22) + frac * Math.PI * 2
+    let wobble = Math.sin(angle * 2.5 + i * 0.85) * 28
+    let r = radius * (0.45 + 0.55 * frac) + wobble
+    let px = cx + Math.cos(a) * r
+    let py = cy + Math.sin(a) * r
+    ptsX.push(px)
+    ptsY.push(py)
+  }
+
+  if (showLinks) {
+    for (let mut i = 0; i < ptsX.length; i = i + 1) {
+      let next = (i + 1) % ptsX.length
+      Raylib.drawLineEx(ptsX[i], ptsY[i], ptsX[next], ptsY[next], 1.2, Raylib.fade(ringColor, 0.35))
+      Raylib.drawLineEx(cx, cy, ptsX[i], ptsY[i], 0.8, Raylib.fade(coreColor, 0.14))
+    }
+  }
+
+  for (let mut i = 0; i < ptsX.length; i = i + 1) {
+    let col = i % 2 == 0 ? coreColor : ringColor
+    Raylib.drawCircleGradient(ptsX[i], ptsY[i], orbSize * 2.8, Raylib.fade(col, 0.34), Raylib.BLANK)
+    Raylib.drawCircle(ptsX[i], ptsY[i], orbSize, col)
+    Raylib.drawCircle(ptsX[i] - orbSize * 0.25, ptsY[i] - orbSize * 0.25, orbSize * 0.3, Raylib.fade(Raylib.WHITE, 0.65))
+  }
+
+  // ImGui floating inspector overlay
+  ImGui.newFrame()
+  if (ImGui.begin("Scene Inspector", 18, 18, 250, 380)) {
+    ImGui.textColored("Orbital Generator", coreColor)
+    ImGui.separator()
+    paletteIdx = ImGui.combo("Palette", paletteIdx, palettes)
+    count = ImGui.sliderInt("Nodes", count, 4, 42)
+    arms = ImGui.sliderInt("Symmetry", arms, 1, 8)
+    radius = ImGui.sliderInt("Radius", radius, 40, 175)
+    spinSpeed = ImGui.dragFloat("Spin Speed", spinSpeed, 0.04, -4.0, 4.0)
+    orbSize = ImGui.sliderFloat("Orb Size", orbSize, 3.0, 16.0)
+    showLinks = ImGui.checkbox("Draw Links", showLinks)
+    showAxes = ImGui.checkbox("Show Guides", showAxes)
+    ImGui.spacing(4)
+    let btnLabel = paused ? "Resume" : "Pause"
+    if (ImGui.button(btnLabel)) {
+      paused = !paused
+    }
+    ImGui.sameLine(8)
+    if (ImGui.smallButton("Reset")) {
+      angle = 0.0
+      count = 18
+      radius = 128
+      spinSpeed = 1.25
+    }
+    ImGui.separator()
+    ImGui.plotLines("FPS History", fpsHistory, 0, 75, 44)
+    ImGui.textDisabled(concat("Hovering UI: ", to_string(ImGui.wantCaptureMouse())))
+  }
+  ImGui.end()
+  ImGui.render()
+
+  Raylib.endDrawing()
+})
+`
+};
+
 // src/lang/examples/index.ts
 var EXAMPLES = [
   example01GadtEval,
@@ -62490,7 +65179,10 @@ var EXAMPLES = [
   example52ExportPrivacyAndModules,
   example53PureSwitchLoopsRanges,
   example54CoreIrLlvmParity,
-  example55ExternFfiAndDomPreview
+  example55ExternFfiAndDomPreview,
+  example56RaylibBouncePlayground,
+  example57ImguiControlStudio,
+  example58RaylibImguiSceneEditor
 ];
 
 // src/cli/commands/examples.ts
@@ -62677,6 +65369,13 @@ var JSSandbox = class _JSSandbox {
           }
         }
         win._tl_music_loops = {};
+      }
+      if (typeof win._tl_raylib_cleanup === "function") {
+        try {
+          win._tl_raylib_cleanup();
+        } catch (_) {
+        }
+        win._tl_raylib_cleanup = null;
       }
       if (win._tl_actx) {
         try {
@@ -62946,6 +65645,8 @@ var DOM_SIGNATURES = [
   "window.",
   "getContext",
   "DOM.",
+  "Raylib.",
+  "ImGui.",
   "Canvas.",
   "requestAnimationFrame",
   "alert(",
@@ -63633,6 +66334,7 @@ ${icons.success} All backends agree for ${label}.`));
 
 // src/cli/commands/init.ts
 init_manifest();
+init_version();
 init_terminal();
 import fs8 from "fs";
 import path10 from "path";
@@ -63765,6 +66467,7 @@ var initCommand = {
     const manifest = {
       name: pkgName,
       version: "0.1.0",
+      typelang: TYPELANG_VERSION,
       entry,
       paths: pathsMap,
       dependencies: {}
@@ -64494,8 +67197,8 @@ import chalk16 from "chalk";
 init_terminal();
 var updateCommand = {
   name: "update",
-  aliases: ["up", "upgrade"],
-  description: "Refresh locked commits in typelang.lock to latest matching Git refs",
+  aliases: ["up"],
+  description: "Refresh locked dependency commits in typelang.lock to latest matching Git refs",
   usage: "typelang update [alias|git-url ...] [options]",
   examples: [
     "typelang update",
@@ -64558,9 +67261,1783 @@ ${icons.success} All dependencies already at latest locked commits`
   }
 };
 
-// src/cli/commands/remove.ts
-import path14 from "path";
+// src/cli/commands/upgrade.ts
+init_version();
 import chalk17 from "chalk";
+
+// src/cli/version_manager.ts
+init_manifest();
+init_workspace();
+init_version();
+import fs10 from "fs";
+import os2 from "os";
+import path14 from "path";
+import http from "http";
+import https from "https";
+import crypto2 from "crypto";
+import { execFileSync as execFileSync2 } from "child_process";
+import { unzipSync } from "fflate";
+var DEFAULT_RELEASE_REPO = "Duroktar/TypelangHome";
+var SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
+var MAX_REDIRECTS = 5;
+var DEFAULT_HTTP_TIMEOUT_MS = 25e3;
+function normalizeVersion(raw) {
+  const trimmed = raw.trim().replace(/^v/i, "");
+  if (!trimmed || trimmed.length > 64) return null;
+  if (!SEMVER_RE.test(trimmed)) return null;
+  if (trimmed.includes("..") || trimmed.includes("/") || trimmed.includes("\\")) return null;
+  return trimmed;
+}
+function assertValidVersion(raw, label = "version") {
+  const norm = normalizeVersion(raw);
+  if (!norm) {
+    throw new Error(`Invalid ${label} '${raw}'. Expected semver format like 0.7.0.`);
+  }
+  return norm;
+}
+function parseSemver(v) {
+  const norm = normalizeVersion(v);
+  if (!norm) return null;
+  const m = SEMVER_RE.exec(norm);
+  if (!m) return null;
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    prerelease: m[4] ? m[4].split(".") : []
+  };
+}
+function compareSemver(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return a.localeCompare(b);
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (pa.prerelease.length === 0 && pb.prerelease.length === 0) return 0;
+  if (pa.prerelease.length === 0) return 1;
+  if (pb.prerelease.length === 0) return -1;
+  const len = Math.max(pa.prerelease.length, pb.prerelease.length);
+  for (let i = 0; i < len; i++) {
+    const ai = pa.prerelease[i];
+    const bi = pb.prerelease[i];
+    if (ai === void 0) return -1;
+    if (bi === void 0) return 1;
+    if (ai === bi) continue;
+    const aNum = /^\d+$/.test(ai);
+    const bNum = /^\d+$/.test(bi);
+    if (aNum && bNum) return Number(ai) - Number(bi);
+    if (aNum) return -1;
+    if (bNum) return 1;
+    return ai.localeCompare(bi);
+  }
+  return 0;
+}
+function getHostPlatformId() {
+  if (process.platform === "darwin") return "macos";
+  if (process.platform === "win32") return "windows";
+  return "linux";
+}
+function getTypeLangHome() {
+  if (process.env.TYPELANG_HOME && process.env.TYPELANG_HOME.trim()) {
+    return path14.resolve(process.env.TYPELANG_HOME.trim());
+  }
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || path14.join(os2.homedir(), "AppData", "Local");
+    return path14.join(localAppData, "TypeLang");
+  }
+  return path14.join(os2.homedir(), ".local", "share", "typelang");
+}
+function getTypeLangBinDir() {
+  if (process.env.TYPELANG_BIN_DIR && process.env.TYPELANG_BIN_DIR.trim()) {
+    return path14.resolve(process.env.TYPELANG_BIN_DIR.trim());
+  }
+  if (process.platform === "win32") {
+    return path14.join(getTypeLangHome(), "bin");
+  }
+  return path14.join(os2.homedir(), ".local", "bin");
+}
+function getVersionsDir() {
+  return path14.join(getTypeLangHome(), "versions");
+}
+function getCurrentLinkPath() {
+  return path14.join(getTypeLangHome(), "current");
+}
+function getStatePath() {
+  return path14.join(getTypeLangHome(), "state.json");
+}
+function getReleaseRepo() {
+  const custom = process.env.TYPELANG_RELEASE_REPO?.trim();
+  if (custom && /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(custom)) {
+    return custom;
+  }
+  return DEFAULT_RELEASE_REPO;
+}
+function getApiBaseUrl() {
+  const custom = process.env.TYPELANG_RELEASE_API_BASE?.trim();
+  if (custom) return custom.replace(/\/+$/, "");
+  return "https://api.github.com";
+}
+function getRawBaseUrl() {
+  const custom = process.env.TYPELANG_RAW_BASE?.trim();
+  if (custom) return custom.replace(/\/+$/, "");
+  return `https://raw.githubusercontent.com/${getReleaseRepo()}/main/public/downloads`;
+}
+function getGitHubToken() {
+  const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "").trim();
+  return token || void 0;
+}
+function isLocalhostUrl(parsed) {
+  return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]";
+}
+function isCustomLocalOverride() {
+  const api = process.env.TYPELANG_RELEASE_API_BASE?.trim() || "";
+  const raw = process.env.TYPELANG_RAW_BASE?.trim() || "";
+  for (const val of [api, raw]) {
+    if (!val) continue;
+    try {
+      const u = new URL(val);
+      if (u.protocol === "http:" && isLocalhostUrl(u)) return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function validateDownloadUrl(rawUrl) {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol === "https:") return parsed;
+  if (parsed.protocol === "http:" && isLocalhostUrl(parsed) && isCustomLocalOverride()) {
+    return parsed;
+  }
+  throw new Error(`Refusing insecure download URL '${rawUrl}'. Only HTTPS is allowed.`);
+}
+function makeRequestHeaders(url, accept) {
+  const headers = {
+    "User-Agent": `typelang-cli/${TYPELANG_VERSION}`
+  };
+  if (accept) headers["Accept"] = accept;
+  const token = getGitHubToken();
+  if (token && (url.hostname === "api.github.com" || url.hostname === "github.com")) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+function httpGetBuffer(rawUrl, options = {}) {
+  const parsed = validateDownloadUrl(rawUrl);
+  const redirects = options.redirects ?? 0;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  const client = parsed.protocol === "https:" ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = client.get(
+      parsed,
+      { headers: makeRequestHeaders(parsed, options.accept), timeout: timeoutMs },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (redirects >= MAX_REDIRECTS) {
+            reject(new Error(`Too many redirects fetching ${rawUrl}`));
+            return;
+          }
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          httpGetBuffer(nextUrl, { ...options, redirects: redirects + 1 }).then(resolve, reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          const chunks2 = [];
+          res.on("data", (c) => chunks2.push(Buffer.from(c)));
+          res.on("end", () => {
+            const detail = Buffer.concat(chunks2).toString("utf8").slice(0, 200).trim();
+            reject(new Error(`HTTP ${status} from ${parsed.hostname}${parsed.pathname}${detail ? `: ${detail}` : ""}`));
+          });
+          return;
+        }
+        const chunks = [];
+        res.on("data", (c) => chunks.push(Buffer.from(c)));
+        res.on("end", () => resolve(Buffer.concat(chunks)));
+        res.on("error", reject);
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error(`Request timed out after ${timeoutMs}ms: ${rawUrl}`));
+    });
+    req.on("error", reject);
+  });
+}
+async function httpGetJson(rawUrl, accept = "application/vnd.github+json") {
+  const buf = await httpGetBuffer(rawUrl, { accept });
+  return JSON.parse(buf.toString("utf8"));
+}
+async function downloadToFile(rawUrl, destPath, options = {}) {
+  const parsed = validateDownloadUrl(rawUrl);
+  const redirects = options.redirects ?? 0;
+  const timeoutMs = options.timeoutMs ?? 6e4;
+  const client = parsed.protocol === "https:" ? https : http;
+  fs10.mkdirSync(path14.dirname(destPath), { recursive: true });
+  return new Promise((resolve, reject) => {
+    const req = client.get(
+      parsed,
+      { headers: makeRequestHeaders(parsed, "application/octet-stream"), timeout: timeoutMs },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (redirects >= MAX_REDIRECTS) {
+            reject(new Error(`Too many redirects downloading ${rawUrl}`));
+            return;
+          }
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          downloadToFile(nextUrl, destPath, { ...options, redirects: redirects + 1 }).then(resolve, reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`HTTP ${status} downloading ${rawUrl}`));
+          return;
+        }
+        const totalHeader = res.headers["content-length"];
+        const total = totalHeader ? Number(totalHeader) : void 0;
+        let received = 0;
+        const hash = crypto2.createHash("sha256");
+        const out = fs10.createWriteStream(destPath);
+        res.on("data", (chunk) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          received += buf.length;
+          hash.update(buf);
+          if (options.onProgress) options.onProgress(received, total);
+        });
+        res.on("error", (err) => {
+          out.destroy();
+          reject(err);
+        });
+        out.on("error", reject);
+        out.on("finish", () => {
+          const sha256 = hash.digest("hex");
+          if (options.expectedSha256) {
+            const expected = options.expectedSha256.trim().toLowerCase().replace(/^sha256:/, "");
+            if (sha256.toLowerCase() !== expected) {
+              try {
+                fs10.unlinkSync(destPath);
+              } catch {
+              }
+              reject(new Error(
+                `SHA-256 verification failed for ${path14.basename(destPath)}.
+  Expected: ${expected}
+  Actual:   ${sha256}`
+              ));
+              return;
+            }
+          }
+          resolve({ sizeBytes: received, sha256 });
+        });
+        res.pipe(out);
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error(`Download timed out after ${timeoutMs}ms: ${rawUrl}`));
+    });
+    req.on("error", reject);
+  });
+}
+function parseDigestSha256(raw) {
+  if (!raw || typeof raw !== "string") return void 0;
+  const m = raw.trim().match(/^(?:sha256:)?([0-9a-fA-F]{64})$/);
+  return m ? m[1].toLowerCase() : void 0;
+}
+function buildReleaseFromManifests(compilerManifest, nativeManifest, source, tagOverride, meta, assetUrlMap) {
+  const rawVer = compilerManifest?.version || nativeManifest?.version || tagOverride;
+  const version = rawVer ? normalizeVersion(String(rawVer)) : null;
+  if (!version) return null;
+  const rawBase = getRawBaseUrl();
+  const resolveAssetUrl = (filename, fallbackUrl) => {
+    const gh = assetUrlMap?.get(filename);
+    if (gh) {
+      return { url: gh.url, size: gh.size, sha256: parseDigestSha256(gh.digest) };
+    }
+    if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
+      return { url: fallbackUrl };
+    }
+    return { url: `${rawBase}/${encodeURIComponent(filename)}` };
+  };
+  const platformAssets = {};
+  const assets = {};
+  if (compilerManifest?.platforms) {
+    for (const pid of ["macos", "linux", "windows"]) {
+      const entry = compilerManifest.platforms[pid];
+      if (!entry?.filename) continue;
+      const resolved = resolveAssetUrl(entry.filename, entry.downloadUrl);
+      platformAssets[pid] = {
+        id: "cli",
+        filename: entry.filename,
+        url: resolved.url,
+        sizeBytes: entry.sizeBytes ?? resolved.size,
+        sha256: parseDigestSha256(entry.sha256) ?? resolved.sha256,
+        format: entry.format === "zip" ? "zip" : "tar.gz"
+      };
+    }
+  }
+  const hostPlat = getHostPlatformId();
+  if (platformAssets[hostPlat]) {
+    assets.cli = platformAssets[hostPlat];
+  }
+  if (nativeManifest?.artifacts) {
+    const linuxArt = nativeManifest.artifacts["linux-x64"];
+    if (linuxArt?.filename) {
+      const resolved = resolveAssetUrl(linuxArt.filename, linuxArt.downloadUrl);
+      assets.native = {
+        id: "native",
+        filename: linuxArt.filename,
+        url: resolved.url,
+        sizeBytes: linuxArt.sizeBytes ?? resolved.size,
+        sha256: parseDigestSha256(linuxArt.sha256) ?? resolved.sha256,
+        format: "bin"
+      };
+    }
+    const wasiArt = nativeManifest.artifacts["wasm-wasi"];
+    if (wasiArt?.filename) {
+      const resolved = resolveAssetUrl(wasiArt.filename, wasiArt.downloadUrl);
+      assets["wasm-wasi"] = {
+        id: "wasm-wasi",
+        filename: wasiArt.filename,
+        url: resolved.url,
+        sizeBytes: wasiArt.sizeBytes ?? resolved.size,
+        sha256: parseDigestSha256(wasiArt.sha256) ?? resolved.sha256,
+        format: "wasm"
+      };
+    }
+    const wasmJsArt = nativeManifest.artifacts["wasm-js"];
+    if (wasmJsArt?.filename) {
+      const resolved = resolveAssetUrl(wasmJsArt.filename, wasmJsArt.downloadUrl);
+      const loaderResolved = wasmJsArt.loaderFilename ? resolveAssetUrl(wasmJsArt.loaderFilename, wasmJsArt.loaderUrl) : void 0;
+      assets["wasm-js"] = {
+        id: "wasm-js",
+        filename: wasmJsArt.filename,
+        url: resolved.url,
+        sizeBytes: wasmJsArt.sizeBytes ?? resolved.size,
+        sha256: parseDigestSha256(wasmJsArt.sha256) ?? resolved.sha256,
+        format: "wasm",
+        loaderFilename: wasmJsArt.loaderFilename,
+        loaderUrl: loaderResolved?.url,
+        loaderSha256: loaderResolved?.sha256
+      };
+    }
+  }
+  return {
+    version,
+    tag: tagOverride || `v${version}`,
+    source,
+    publishedAt: meta?.publishedAt,
+    prerelease: meta?.prerelease,
+    notes: meta?.notes,
+    assets,
+    platformAssets
+  };
+}
+function buildReleaseFromGitHubReleaseObject(rel) {
+  if (!rel || rel.draft) return null;
+  const tag = String(rel.tag_name || "").trim();
+  const version = normalizeVersion(tag);
+  if (!version) return null;
+  const ghAssets = Array.isArray(rel.assets) ? rel.assets : [];
+  const assetMap = /* @__PURE__ */ new Map();
+  for (const a of ghAssets) {
+    if (a?.name && a?.browser_download_url) {
+      assetMap.set(String(a.name), {
+        url: String(a.browser_download_url),
+        size: typeof a.size === "number" ? a.size : void 0,
+        digest: typeof a.digest === "string" ? a.digest : void 0
+      });
+    }
+  }
+  const platformAssets = {};
+  const assets = {};
+  for (const [name, info] of assetMap.entries()) {
+    const platMatch = name.match(/^typelang-\d+\.\d+\.\d+.*-(macos|linux|windows)\.(tar\.gz|zip)$/);
+    if (platMatch) {
+      const pid = platMatch[1];
+      platformAssets[pid] = {
+        id: "cli",
+        filename: name,
+        url: info.url,
+        sizeBytes: info.size,
+        sha256: parseDigestSha256(info.digest),
+        format: platMatch[2] === "zip" ? "zip" : "tar.gz"
+      };
+      continue;
+    }
+    if (/^typelang-native-\d+\.\d+\.\d+.*-linux-x64$/.test(name)) {
+      assets.native = {
+        id: "native",
+        filename: name,
+        url: info.url,
+        sizeBytes: info.size,
+        sha256: parseDigestSha256(info.digest),
+        format: "bin"
+      };
+      continue;
+    }
+    if (/^typelang-native-\d+\.\d+\.\d+.*-wasm-wasi\.wasm$/.test(name)) {
+      assets["wasm-wasi"] = {
+        id: "wasm-wasi",
+        filename: name,
+        url: info.url,
+        sizeBytes: info.size,
+        sha256: parseDigestSha256(info.digest),
+        format: "wasm"
+      };
+      continue;
+    }
+    if (/^typelang-native-\d+\.\d+\.\d+.*-wasm-js\.wasm$/.test(name)) {
+      const loaderName = name.replace(/\.wasm$/, ".mjs");
+      const loaderInfo = assetMap.get(loaderName);
+      assets["wasm-js"] = {
+        id: "wasm-js",
+        filename: name,
+        url: info.url,
+        sizeBytes: info.size,
+        sha256: parseDigestSha256(info.digest),
+        format: "wasm",
+        loaderFilename: loaderInfo ? loaderName : void 0,
+        loaderUrl: loaderInfo?.url,
+        loaderSha256: parseDigestSha256(loaderInfo?.digest)
+      };
+    }
+  }
+  const hostPlat = getHostPlatformId();
+  if (platformAssets[hostPlat]) {
+    assets.cli = platformAssets[hostPlat];
+  }
+  return {
+    version,
+    tag,
+    source: "github-release",
+    publishedAt: typeof rel.published_at === "string" ? rel.published_at : void 0,
+    prerelease: Boolean(rel.prerelease),
+    notes: typeof rel.body === "string" ? rel.body : void 0,
+    assets,
+    platformAssets
+  };
+}
+async function enrichGitHubReleaseWithManifestDigests(relObj, info) {
+  const ghAssets = Array.isArray(relObj?.assets) ? relObj.assets : [];
+  const assetMap = /* @__PURE__ */ new Map();
+  for (const a of ghAssets) {
+    if (a?.name && a?.browser_download_url) {
+      assetMap.set(String(a.name), {
+        url: String(a.browser_download_url),
+        size: typeof a.size === "number" ? a.size : void 0,
+        digest: typeof a.digest === "string" ? a.digest : void 0
+      });
+    }
+  }
+  const compilerManifestAsset = assetMap.get("compiler-manifest.json");
+  const nativeManifestAsset = assetMap.get("native-manifest.json");
+  if (!compilerManifestAsset && !nativeManifestAsset) return info;
+  let compilerManifest = null;
+  let nativeManifest = null;
+  try {
+    if (compilerManifestAsset) compilerManifest = await httpGetJson(compilerManifestAsset.url, "application/json");
+  } catch {
+  }
+  try {
+    if (nativeManifestAsset) nativeManifest = await httpGetJson(nativeManifestAsset.url, "application/json");
+  } catch {
+  }
+  if (!compilerManifest && !nativeManifest) return info;
+  const enriched = buildReleaseFromManifests(
+    compilerManifest,
+    nativeManifest,
+    "github-release",
+    info.tag,
+    { publishedAt: info.publishedAt, prerelease: info.prerelease, notes: info.notes },
+    assetMap
+  );
+  if (!enriched) return info;
+  return {
+    ...info,
+    platformAssets: { ...info.platformAssets, ...enriched.platformAssets },
+    assets: { ...info.assets, ...enriched.assets }
+  };
+}
+async function fetchManifestFallbackRelease() {
+  const rawBase = getRawBaseUrl();
+  let compilerManifest = null;
+  let nativeManifest = null;
+  const errors = [];
+  try {
+    compilerManifest = await httpGetJson(`${rawBase}/compiler-manifest.json`, "application/json");
+  } catch (err) {
+    errors.push(`compiler-manifest.json: ${err?.message || String(err)}`);
+  }
+  try {
+    nativeManifest = await httpGetJson(`${rawBase}/native-manifest.json`, "application/json");
+  } catch (err) {
+    errors.push(`native-manifest.json: ${err?.message || String(err)}`);
+  }
+  const built = buildReleaseFromManifests(compilerManifest, nativeManifest, "manifest");
+  if (!built) {
+    throw new Error(
+      `Failed to resolve TypeLang release manifests from ${rawBase}` + (errors.length ? ` (${errors.join("; ")})` : "")
+    );
+  }
+  return built;
+}
+async function fetchRemoteReleases(options = {}) {
+  const repo = getReleaseRepo();
+  const apiUrl = `${getApiBaseUrl()}/repos/${repo}/releases?per_page=30`;
+  let fallbackReason;
+  try {
+    const rawList = await httpGetJson(apiUrl);
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      const releases = [];
+      for (const relObj of rawList) {
+        if (!options.includePrerelease && relObj?.prerelease) continue;
+        const parsed = buildReleaseFromGitHubReleaseObject(relObj);
+        if (!parsed) continue;
+        if (Object.keys(parsed.platformAssets).length > 0 || Object.keys(parsed.assets).length > 0) {
+          releases.push(await enrichGitHubReleaseWithManifestDigests(relObj, parsed));
+        }
+      }
+      if (releases.length > 0) {
+        releases.sort((a, b) => compareSemver(b.version, a.version));
+        return { releases, source: "github-release" };
+      }
+      fallbackReason = "No GitHub Releases with compiler assets found";
+    } else {
+      fallbackReason = "No published GitHub Releases yet";
+    }
+  } catch (err) {
+    fallbackReason = err?.message || String(err);
+  }
+  const fallback = await fetchManifestFallbackRelease();
+  return {
+    releases: [fallback],
+    source: "manifest",
+    fallbackReason
+  };
+}
+async function resolveRemoteVersion(requestedVersion, options = {}) {
+  const target = requestedVersion ? assertValidVersion(requestedVersion, "target version") : void 0;
+  const { releases, fallbackReason } = await fetchRemoteReleases(options);
+  if (!target) {
+    return { release: releases[0], fallbackReason };
+  }
+  const exact = releases.find((r) => r.version === target);
+  if (exact) {
+    return { release: exact, fallbackReason };
+  }
+  if (!fallbackReason) {
+    try {
+      const manifestRel = await fetchManifestFallbackRelease();
+      if (manifestRel.version === target) {
+        return { release: manifestRel, fallbackReason: "Matched raw manifest on main branch" };
+      }
+    } catch {
+    }
+  }
+  const available = releases.map((r) => r.version).slice(0, 8).join(", ");
+  throw new Error(
+    `Release v${target} was not found in ${getReleaseRepo()}.` + (available ? ` Available: ${available}` : "")
+  );
+}
+function ensureSafeArchiveEntry(entryPath) {
+  const norm = entryPath.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!norm || norm.includes("\0")) {
+    throw new Error(`Unsafe archive entry path: '${entryPath}'`);
+  }
+  if (norm.startsWith("/") || /^[A-Za-z]:/.test(norm)) {
+    throw new Error(`Archive contains absolute path entry: '${entryPath}'`);
+  }
+  const parts = norm.split("/").filter(Boolean);
+  if (parts.some((p) => p === "..")) {
+    throw new Error(`Archive contains path traversal entry: '${entryPath}'`);
+  }
+  return norm;
+}
+function extractArchiveSafely(archivePath, format, destDir) {
+  fs10.mkdirSync(destDir, { recursive: true });
+  if (format === "tar.gz") {
+    const listing = execFileSync2("tar", ["-tzf", archivePath], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const entries = listing.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const entry of entries) {
+      ensureSafeArchiveEntry(entry);
+    }
+    execFileSync2("tar", ["-xzf", archivePath, "-C", destDir], {
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+  } else {
+    const zipBytes = new Uint8Array(fs10.readFileSync(archivePath));
+    const files = unzipSync(zipBytes);
+    const rootResolved = path14.resolve(destDir);
+    for (const [rawName, data] of Object.entries(files)) {
+      const safeName = ensureSafeArchiveEntry(rawName);
+      if (safeName.endsWith("/")) {
+        fs10.mkdirSync(path14.join(destDir, safeName), { recursive: true });
+        continue;
+      }
+      const target = path14.resolve(destDir, safeName);
+      if (!target.startsWith(rootResolved + path14.sep)) {
+        throw new Error(`Archive entry escapes destination: '${rawName}'`);
+      }
+      fs10.mkdirSync(path14.dirname(target), { recursive: true });
+      fs10.writeFileSync(target, Buffer.from(data));
+      if (safeName.includes("/bin/") || safeName.endsWith("/install.sh")) {
+        if (process.platform !== "win32") {
+          try {
+            fs10.chmodSync(target, 493);
+          } catch {
+          }
+        }
+      }
+    }
+  }
+  const topEntries = fs10.readdirSync(destDir, { withFileTypes: true }).filter((e) => !e.name.startsWith("."));
+  if (topEntries.length === 1 && topEntries[0].isDirectory()) {
+    return path14.join(destDir, topEntries[0].name);
+  }
+  return destDir;
+}
+function readStoreState() {
+  const p = getStatePath();
+  if (!fs10.existsSync(p)) return {};
+  try {
+    return JSON.parse(fs10.readFileSync(p, "utf8"));
+  } catch {
+    return {};
+  }
+}
+function writeStoreState(state) {
+  const home = getTypeLangHome();
+  fs10.mkdirSync(home, { recursive: true });
+  const p = getStatePath();
+  const tmp = `${p}.tmp.${process.pid}`;
+  fs10.writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", "utf8");
+  fs10.renameSync(tmp, p);
+}
+function readInstallRecord(versionDir) {
+  const p = path14.join(versionDir, "install.json");
+  if (!fs10.existsSync(p)) return null;
+  try {
+    return JSON.parse(fs10.readFileSync(p, "utf8"));
+  } catch {
+    return null;
+  }
+}
+function writeInstallRecord(versionDir, record) {
+  fs10.mkdirSync(versionDir, { recursive: true });
+  const p = path14.join(versionDir, "install.json");
+  const tmp = `${p}.tmp.${process.pid}`;
+  fs10.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", "utf8");
+  fs10.renameSync(tmp, p);
+}
+function computeDirSizeBytes(dir) {
+  if (!fs10.existsSync(dir)) return 0;
+  let total = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    let entries;
+    try {
+      entries = fs10.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      const full = path14.join(cur, ent.name);
+      if (ent.isSymbolicLink()) continue;
+      if (ent.isDirectory()) {
+        stack.push(full);
+      } else if (ent.isFile()) {
+        try {
+          total += fs10.statSync(full).size;
+        } catch {
+        }
+      }
+    }
+  }
+  return total;
+}
+function getManagedActiveVersion() {
+  const currentLink = getCurrentLinkPath();
+  try {
+    if (fs10.existsSync(currentLink)) {
+      const real = fs10.realpathSync(currentLink);
+      const versionsRoot = fs10.existsSync(getVersionsDir()) ? fs10.realpathSync(getVersionsDir()) : getVersionsDir();
+      if (path14.dirname(real) === versionsRoot) {
+        const base = path14.basename(real);
+        if (normalizeVersion(base)) return normalizeVersion(base);
+      }
+    }
+  } catch {
+  }
+  const state = readStoreState();
+  if (state.activeVersion && normalizeVersion(state.activeVersion)) {
+    return normalizeVersion(state.activeVersion);
+  }
+  return null;
+}
+function isVersionInstalled(version) {
+  const norm = normalizeVersion(version);
+  if (!norm) return false;
+  const dir = path14.join(getVersionsDir(), norm);
+  return fs10.existsSync(dir) && fs10.statSync(dir).isDirectory();
+}
+function detectVersionFromFlatInstall(homeDir) {
+  const cliPath = path14.join(homeDir, "lib", "typelang.cjs");
+  if (fs10.existsSync(cliPath)) {
+    try {
+      const out = execFileSync2(process.execPath, [cliPath, "--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 4e3
+      });
+      const m = out.match(/Version:\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i);
+      if (m && normalizeVersion(m[1])) return normalizeVersion(m[1]);
+    } catch {
+    }
+  }
+  return normalizeVersion(TYPELANG_VERSION) || "0.0.0";
+}
+function migrateFlatInstallIfNeeded() {
+  const home = getTypeLangHome();
+  const flatCli = path14.join(home, "lib", "typelang.cjs");
+  const currentLink = getCurrentLinkPath();
+  if (!fs10.existsSync(flatCli) || fs10.existsSync(currentLink)) return null;
+  const detected = detectVersionFromFlatInstall(home);
+  const targetDir = path14.join(getVersionsDir(), detected);
+  fs10.mkdirSync(targetDir, { recursive: true });
+  const itemsToMove = ["bin", "lib", "runtime", "selfhost", "README.md"];
+  for (const item of itemsToMove) {
+    const src = path14.join(home, item);
+    const dst = path14.join(targetDir, item);
+    if (fs10.existsSync(src) && !fs10.existsSync(dst)) {
+      fs10.cpSync(src, dst, { recursive: true });
+      fs10.rmSync(src, { recursive: true, force: true });
+    }
+  }
+  writeInstallRecord(targetDir, {
+    version: detected,
+    installedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    source: "migrated",
+    artifacts: ["cli"],
+    digests: {},
+    platform: getHostPlatformId()
+  });
+  switchToVersion(detected);
+  return detected;
+}
+function replaceLinkAtomic(linkPath, targetPath, type) {
+  fs10.mkdirSync(path14.dirname(linkPath), { recursive: true });
+  const tmpLink = `${linkPath}.tmp.${process.pid}.${Date.now()}`;
+  const isWin = process.platform === "win32";
+  try {
+    if (fs10.existsSync(tmpLink)) {
+      fs10.rmSync(tmpLink, { recursive: true, force: true });
+    }
+    if (type === "dir") {
+      fs10.symlinkSync(targetPath, tmpLink, isWin ? "junction" : "dir");
+    } else {
+      fs10.symlinkSync(targetPath, tmpLink, "file");
+    }
+    try {
+      const existing = fs10.lstatSync(linkPath);
+      if (existing.isSymbolicLink() || existing.isFile()) {
+        fs10.unlinkSync(linkPath);
+      } else if (existing.isDirectory()) {
+        fs10.rmSync(linkPath, { recursive: true, force: true });
+      }
+    } catch {
+    }
+    fs10.renameSync(tmpLink, linkPath);
+  } catch (err) {
+    try {
+      fs10.rmSync(tmpLink, { recursive: true, force: true });
+    } catch {
+    }
+    if (isWin && type === "dir") {
+      try {
+        if (fs10.existsSync(linkPath)) fs10.rmSync(linkPath, { recursive: true, force: true });
+      } catch {
+      }
+      fs10.cpSync(targetPath, linkPath, { recursive: true });
+      return;
+    }
+    throw err;
+  }
+}
+function switchToVersion(version) {
+  const norm = assertValidVersion(version);
+  const versionDir = path14.join(getVersionsDir(), norm);
+  if (!fs10.existsSync(versionDir) || !fs10.statSync(versionDir).isDirectory()) {
+    throw new Error(`TypeLang v${norm} is not installed locally. Run 'typelang upgrade ${norm}' or 'typelang use ${norm} --install'.`);
+  }
+  const warnings = [];
+  const currentLink = getCurrentLinkPath();
+  replaceLinkAtomic(currentLink, versionDir, "dir");
+  const binDir = getTypeLangBinDir();
+  fs10.mkdirSync(binDir, { recursive: true });
+  const launcherNames = process.platform === "win32" ? ["typelang.cmd", "tlc.cmd"] : ["typelang", "tlc"];
+  for (const name of launcherNames) {
+    const src = path14.join(currentLink, "bin", name);
+    const dst = path14.join(binDir, name);
+    if (fs10.existsSync(src)) {
+      if (process.platform === "win32") {
+        fs10.copyFileSync(src, dst);
+      } else {
+        try {
+          fs10.chmodSync(path14.join(versionDir, "bin", name), 493);
+        } catch {
+        }
+        replaceLinkAtomic(dst, src, "file");
+      }
+    }
+  }
+  const nativeBinSrc = path14.join(versionDir, "native", "typelang-native");
+  const nativeBinDst = path14.join(binDir, "typelang-native");
+  let nativeLinked = false;
+  if (fs10.existsSync(nativeBinSrc)) {
+    try {
+      fs10.chmodSync(nativeBinSrc, 493);
+    } catch {
+    }
+    replaceLinkAtomic(nativeBinDst, path14.join(currentLink, "native", "typelang-native"), "file");
+    nativeLinked = true;
+  } else {
+    try {
+      const st = fs10.lstatSync(nativeBinDst);
+      if (st.isSymbolicLink()) {
+        fs10.unlinkSync(nativeBinDst);
+        warnings.push(`Removed typelang-native link (v${norm} does not have the native binary installed).`);
+      }
+    } catch {
+    }
+  }
+  const prev = readStoreState();
+  writeStoreState({
+    ...prev,
+    activeVersion: norm,
+    repo: getReleaseRepo()
+  });
+  return { version: norm, versionDir, nativeLinked, warnings };
+}
+function listInstalledVersions(pinnedVersion) {
+  const versionsDir = getVersionsDir();
+  if (!fs10.existsSync(versionsDir)) return [];
+  const active = getManagedActiveVersion();
+  const normPinned = pinnedVersion ? normalizeVersion(pinnedVersion) : null;
+  const entries = [];
+  for (const dirent of fs10.readdirSync(versionsDir, { withFileTypes: true })) {
+    if (!dirent.isDirectory()) continue;
+    const norm = normalizeVersion(dirent.name);
+    if (!norm) continue;
+    const dir = path14.join(versionsDir, dirent.name);
+    const rec = readInstallRecord(dir);
+    const artifacts = new Set(rec?.artifacts ?? []);
+    if (fs10.existsSync(path14.join(dir, "lib", "typelang.cjs"))) artifacts.add("cli");
+    if (fs10.existsSync(path14.join(dir, "native", "typelang-native"))) artifacts.add("native");
+    if (fs10.existsSync(path14.join(dir, "native", "typelang-native-wasm-wasi.wasm"))) artifacts.add("wasm-wasi");
+    if (fs10.existsSync(path14.join(dir, "native", "typelang-native-wasm-js.wasm"))) artifacts.add("wasm-js");
+    entries.push({
+      version: norm,
+      dir,
+      active: active === norm,
+      pinned: normPinned === norm,
+      artifacts: Array.from(artifacts),
+      installedAt: rec?.installedAt,
+      source: rec?.source,
+      sizeBytes: computeDirSizeBytes(dir)
+    });
+  }
+  entries.sort((a, b) => compareSemver(b.version, a.version));
+  return entries;
+}
+function removeVersion(version, options = {}) {
+  const norm = assertValidVersion(version);
+  const active = getManagedActiveVersion();
+  if (active === norm) {
+    throw new Error(
+      `Cannot remove active version v${norm}. Switch to another version first with 'typelang use <version>'.`
+    );
+  }
+  const versionDir = path14.join(getVersionsDir(), norm);
+  if (!fs10.existsSync(versionDir)) {
+    throw new Error(`TypeLang v${norm} is not installed.`);
+  }
+  const warnings = [];
+  if (options.pinnedVersion && normalizeVersion(options.pinnedVersion) === norm) {
+    warnings.push(`v${norm} is pinned by the current project.`);
+  }
+  const reclaimedBytes = computeDirSizeBytes(versionDir);
+  fs10.rmSync(versionDir, { recursive: true, force: true });
+  return { version: norm, reclaimedBytes, warnings };
+}
+function pruneVersions(keepCount = 1, options = {}) {
+  const keep = Math.max(1, Math.floor(keepCount));
+  const installed = listInstalledVersions(options.pinnedVersion);
+  const active = getManagedActiveVersion();
+  const warnings = [];
+  const kept = [];
+  const toRemove = [];
+  const activeEntry = installed.find((e) => e.version === active);
+  if (activeEntry) kept.push(activeEntry.version);
+  for (const entry of installed) {
+    if (entry.version === active) continue;
+    if (kept.length < keep) {
+      kept.push(entry.version);
+    } else {
+      toRemove.push(entry);
+    }
+  }
+  let reclaimedBytes = 0;
+  const removed = [];
+  for (const entry of toRemove) {
+    if (options.pinnedVersion && normalizeVersion(options.pinnedVersion) === entry.version) {
+      warnings.push(`Removed v${entry.version}, which is pinned by the current project.`);
+    }
+    reclaimedBytes += entry.sizeBytes;
+    fs10.rmSync(entry.dir, { recursive: true, force: true });
+    removed.push(entry.version);
+  }
+  return { removed, kept, reclaimedBytes, warnings };
+}
+async function installReleaseVersion(release, options) {
+  const norm = assertValidVersion(release.version);
+  const migratedFrom = migrateFlatInstallIfNeeded();
+  const versionDir = path14.join(getVersionsDir(), norm);
+  const existingRec = readInstallRecord(versionDir);
+  const existingArtifacts = new Set(existingRec?.artifacts ?? []);
+  if (fs10.existsSync(path14.join(versionDir, "lib", "typelang.cjs"))) existingArtifacts.add("cli");
+  if (fs10.existsSync(path14.join(versionDir, "native", "typelang-native"))) existingArtifacts.add("native");
+  if (fs10.existsSync(path14.join(versionDir, "native", "typelang-native-wasm-wasi.wasm"))) existingArtifacts.add("wasm-wasi");
+  if (fs10.existsSync(path14.join(versionDir, "native", "typelang-native-wasm-js.wasm"))) existingArtifacts.add("wasm-js");
+  const requested = Array.from(new Set(options.artifacts));
+  const downloadedArtifacts = [];
+  const skippedArtifacts = [];
+  const warnings = [];
+  const digests = { ...existingRec?.digests ?? {} };
+  const stageDir = fs10.mkdtempSync(path14.join(os2.tmpdir(), `typelang-upgrade-${norm}-`));
+  try {
+    for (const artId of requested) {
+      if (!options.force && existingArtifacts.has(artId)) {
+        skippedArtifacts.push(artId);
+        continue;
+      }
+      const asset = artId === "cli" ? release.platformAssets[getHostPlatformId()] || release.assets.cli : release.assets[artId];
+      if (!asset) {
+        if (artId === "cli") {
+          throw new Error(
+            `Release v${norm} does not contain a Compiler CLI bundle for platform '${getHostPlatformId()}'.`
+          );
+        }
+        warnings.push(`Artifact '${artId}' is not available in release v${norm}; skipped.`);
+        continue;
+      }
+      const dlPath = path14.join(stageDir, asset.filename);
+      const { sha256 } = await downloadToFile(asset.url, dlPath, {
+        expectedSha256: asset.sha256,
+        onProgress: options.onProgress ? (rec, tot) => options.onProgress(asset.filename, rec, tot) : void 0
+      });
+      digests[artId] = sha256;
+      if (artId === "cli") {
+        const extractRoot = path14.join(stageDir, "extract-cli");
+        const extractedDir = extractArchiveSafely(
+          dlPath,
+          asset.format === "zip" ? "zip" : "tar.gz",
+          extractRoot
+        );
+        fs10.mkdirSync(versionDir, { recursive: true });
+        for (const item of ["bin", "lib", "runtime", "selfhost", "README.md"]) {
+          const src = path14.join(extractedDir, item);
+          if (!fs10.existsSync(src)) continue;
+          const dst = path14.join(versionDir, item);
+          if (fs10.existsSync(dst)) fs10.rmSync(dst, { recursive: true, force: true });
+          fs10.cpSync(src, dst, { recursive: true });
+        }
+        if (process.platform !== "win32") {
+          for (const exe of ["typelang", "tlc"]) {
+            const p = path14.join(versionDir, "bin", exe);
+            if (fs10.existsSync(p)) try {
+              fs10.chmodSync(p, 493);
+            } catch {
+            }
+          }
+        }
+        existingArtifacts.add("cli");
+        downloadedArtifacts.push("cli");
+      } else {
+        const nativeDir = path14.join(versionDir, "native");
+        fs10.mkdirSync(nativeDir, { recursive: true });
+        if (artId === "native") {
+          const dst = path14.join(nativeDir, "typelang-native");
+          fs10.copyFileSync(dlPath, dst);
+          if (process.platform !== "win32") try {
+            fs10.chmodSync(dst, 493);
+          } catch {
+          }
+          existingArtifacts.add("native");
+          downloadedArtifacts.push("native");
+        } else if (artId === "wasm-wasi") {
+          const dst = path14.join(nativeDir, "typelang-native-wasm-wasi.wasm");
+          fs10.copyFileSync(dlPath, dst);
+          existingArtifacts.add("wasm-wasi");
+          downloadedArtifacts.push("wasm-wasi");
+        } else if (artId === "wasm-js") {
+          const dst = path14.join(nativeDir, "typelang-native-wasm-js.wasm");
+          fs10.copyFileSync(dlPath, dst);
+          if (asset.loaderUrl && asset.loaderFilename) {
+            const loaderTmp = path14.join(stageDir, asset.loaderFilename);
+            const loaderRes = await downloadToFile(asset.loaderUrl, loaderTmp, {
+              expectedSha256: asset.loaderSha256,
+              onProgress: options.onProgress ? (rec, tot) => options.onProgress(asset.loaderFilename, rec, tot) : void 0
+            });
+            fs10.copyFileSync(loaderTmp, path14.join(nativeDir, "typelang-native-wasm-js.mjs"));
+            digests["wasm-js-loader"] = loaderRes.sha256;
+          }
+          existingArtifacts.add("wasm-js");
+          downloadedArtifacts.push("wasm-js");
+        }
+      }
+    }
+    if (fs10.existsSync(versionDir)) {
+      writeInstallRecord(versionDir, {
+        version: norm,
+        installedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        source: release.source,
+        artifacts: Array.from(existingArtifacts),
+        digests,
+        platform: getHostPlatformId()
+      });
+    }
+    let activated = false;
+    if (!options.noActivate && fs10.existsSync(versionDir)) {
+      const sw = switchToVersion(norm);
+      warnings.push(...sw.warnings);
+      activated = true;
+    }
+    const prevState = readStoreState();
+    writeStoreState({
+      ...prevState,
+      lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      repo: getReleaseRepo()
+    });
+    return {
+      version: norm,
+      versionDir,
+      source: release.source,
+      installedArtifacts: Array.from(existingArtifacts),
+      downloadedArtifacts,
+      skippedArtifacts,
+      activated,
+      migratedFrom,
+      warnings
+    };
+  } finally {
+    try {
+      fs10.rmSync(stageDir, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+function parseDotfileVersion(rawText) {
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+  const firstMeaningful = lines.map((l) => l.trim()).find((l) => l.length > 0 && !l.startsWith("#"));
+  if (!firstMeaningful) {
+    return { rawValue: "", version: null, error: "File is empty." };
+  }
+  const normalized = normalizeVersion(firstMeaningful);
+  if (!normalized) {
+    return {
+      rawValue: firstMeaningful,
+      version: null,
+      error: `Invalid version '${firstMeaningful}' (expected semver like 0.7.0).`
+    };
+  }
+  return { rawValue: firstMeaningful, version: normalized };
+}
+function resolveProjectPin(startDir) {
+  let dotfile = null;
+  let manifest = null;
+  let cur = path14.resolve(startDir);
+  for (let depth = 0; depth < 64; depth++) {
+    if (!dotfile) {
+      const dotPath = path14.join(cur, TYPELANG_VERSION_FILENAME);
+      if (fs10.existsSync(dotPath) && fs10.statSync(dotPath).isFile()) {
+        try {
+          const parsed = parseDotfileVersion(fs10.readFileSync(dotPath, "utf8"));
+          dotfile = {
+            kind: "dotfile",
+            filePath: dotPath,
+            rawValue: parsed.rawValue,
+            version: parsed.version,
+            error: parsed.error
+          };
+        } catch (err) {
+          dotfile = {
+            kind: "dotfile",
+            filePath: dotPath,
+            rawValue: "",
+            version: null,
+            error: err?.message || String(err)
+          };
+        }
+      }
+    }
+    if (!manifest) {
+      for (const fname of MANIFEST_FILENAMES) {
+        const mPath = path14.join(cur, fname);
+        if (!fs10.existsSync(mPath) || !fs10.statSync(mPath).isFile()) continue;
+        try {
+          const host = new NodeSystemHost(fs10, path14);
+          const loaded = findManifestInHost(host, cur);
+          if (loaded && loaded.filePath === mPath && loaded.manifest.typelang) {
+            const rawVal = loaded.manifest.typelang;
+            const norm = normalizeVersion(rawVal);
+            manifest = {
+              kind: "manifest",
+              filePath: mPath,
+              rawValue: rawVal,
+              version: norm,
+              error: norm ? void 0 : `Invalid "typelang" version '${rawVal}' (expected semver like 0.7.0).`
+            };
+          }
+        } catch {
+        }
+        break;
+      }
+    }
+    if (dotfile && manifest) break;
+    const parent = path14.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  const active = dotfile || manifest;
+  let conflict = false;
+  let warning;
+  if (dotfile?.error) {
+    warning = `Invalid pin in ${path14.basename(dotfile.filePath)}: ${dotfile.error}`;
+  } else if (manifest?.error && !dotfile) {
+    warning = `Invalid pin in ${path14.basename(manifest.filePath)}: ${manifest.error}`;
+  } else if (dotfile?.version && manifest?.version && dotfile.version !== manifest.version) {
+    conflict = true;
+    warning = `Version pin conflict: ${path14.basename(dotfile.filePath)} pins v${dotfile.version}, but ${path14.basename(manifest.filePath)} pins v${manifest.version}. Using .typelang-version (v${dotfile.version}).`;
+  }
+  return { active, dotfile, manifest, conflict, warning };
+}
+function pinProjectVersion(cwd, version, mode = "auto") {
+  const norm = assertValidVersion(version, "pin version");
+  const host = new NodeSystemHost(fs10, path14);
+  const existingManifest = findManifestInHost(host, cwd);
+  if (mode === "dotfile" || mode === "auto" && !existingManifest) {
+    const dotPath = path14.join(path14.resolve(cwd), TYPELANG_VERSION_FILENAME);
+    fs10.writeFileSync(dotPath, `${norm}
+`, "utf8");
+    return { filePath: dotPath, kind: "dotfile", version: norm };
+  }
+  if (!existingManifest) {
+    throw new Error(
+      `No project manifest (${MANIFEST_FILENAMES.join(", ")}) found from ${cwd}. Run 'typelang init' or pass '--dotfile' to write ${TYPELANG_VERSION_FILENAME}.`
+    );
+  }
+  const format = existingManifest.format;
+  const updatedText = upsertTypeLangVersionInManifestText(existingManifest.rawText, format, norm);
+  fs10.writeFileSync(existingManifest.filePath, updatedText, "utf8");
+  return { filePath: existingManifest.filePath, kind: "manifest", version: norm };
+}
+function checkProjectVersionMismatch(cwd, runningVersion = TYPELANG_VERSION) {
+  const pin = resolveProjectPin(cwd);
+  const strict = process.env.TYPELANG_STRICT_VERSION === "1" || process.env.TYPELANG_STRICT_VERSION === "true";
+  const suppressed = process.env.TYPELANG_NO_VERSION_WARN === "1" || process.env.TYPELANG_NO_VERSION_WARN === "true";
+  const normRunning = normalizeVersion(runningVersion) || runningVersion;
+  if (!pin.active) {
+    return { pin, runningVersion: normRunning, mismatch: false, strict, suppressed, installedLocally: false };
+  }
+  if (!pin.active.version) {
+    return {
+      pin,
+      runningVersion: normRunning,
+      mismatch: false,
+      strict,
+      suppressed,
+      installedLocally: false,
+      message: pin.warning
+    };
+  }
+  const target = pin.active.version;
+  const mismatch = normRunning !== target;
+  const installedLocally = isVersionInstalled(target);
+  const relSource = path14.relative(cwd, pin.active.filePath) || path14.basename(pin.active.filePath);
+  if (!mismatch) {
+    return {
+      pin,
+      runningVersion: normRunning,
+      mismatch: false,
+      strict,
+      suppressed,
+      installedLocally,
+      message: pin.conflict ? pin.warning : void 0
+    };
+  }
+  const fixCommand = installedLocally ? `typelang use ${target}` : `typelang use ${target} --install`;
+  const lines = [
+    `Project requires TypeLang v${target} (from ${relSource}), but running v${normRunning}.`,
+    `Run '${fixCommand}' to switch${installedLocally ? "" : " & install"}.`
+  ];
+  if (pin.conflict && pin.warning) {
+    lines.push(pin.warning);
+  }
+  return {
+    pin,
+    runningVersion: normRunning,
+    mismatch: true,
+    strict,
+    suppressed,
+    installedLocally,
+    fixCommand,
+    message: lines.join(" ")
+  };
+}
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+// src/cli/commands/upgrade.ts
+init_terminal();
+function collectRequestedArtifacts(flags) {
+  if (flags.all) {
+    return ["cli", "native", "wasm-wasi", "wasm-js"];
+  }
+  const set = /* @__PURE__ */ new Set(["cli"]);
+  if (flags.native) set.add("native");
+  if (flags.wasm) {
+    set.add("wasm-wasi");
+    set.add("wasm-js");
+  }
+  if (flags["wasm-wasi"]) set.add("wasm-wasi");
+  if (flags["wasm-js"]) set.add("wasm-js");
+  return Array.from(set);
+}
+var upgradeCommand = {
+  name: "upgrade",
+  aliases: ["self-update"],
+  description: "Check, download, and switch TypeLang compiler releases from GitHub",
+  usage: "typelang upgrade [version] [options]",
+  examples: [
+    "typelang upgrade --check",
+    "typelang upgrade",
+    "typelang upgrade 0.7.0 --native",
+    "typelang upgrade --wasm --all",
+    "typelang upgrade 0.7.0 --no-activate"
+  ],
+  options: [
+    {
+      name: "check",
+      type: "boolean",
+      description: "Check for a newer release without downloading or modifying installs"
+    },
+    {
+      name: "native",
+      type: "boolean",
+      description: "Also download the self-hosted Linux x64 native binary (typelang-native)"
+    },
+    {
+      name: "wasm-wasi",
+      type: "boolean",
+      description: "Also download the WASI WebAssembly module (wasm32-wasip1)"
+    },
+    {
+      name: "wasm-js",
+      type: "boolean",
+      description: "Also download the freestanding WebAssembly module and ES loader"
+    },
+    {
+      name: "wasm",
+      type: "boolean",
+      description: "Shorthand for --wasm-wasi --wasm-js"
+    },
+    {
+      name: "all",
+      type: "boolean",
+      description: "Download CLI bundle plus all optional native and WebAssembly artifacts"
+    },
+    {
+      name: "force",
+      type: "boolean",
+      description: "Re-download artifacts even if already cached for the target version"
+    },
+    {
+      name: "no-activate",
+      type: "boolean",
+      description: "Download and store the version without switching the active pointer"
+    },
+    {
+      name: "prerelease",
+      type: "boolean",
+      description: "Include pre-release tags when resolving the latest version"
+    },
+    {
+      name: "json",
+      type: "boolean",
+      description: "Output machine-readable JSON status"
+    }
+  ],
+  async execute(ctx) {
+    const startTime = performance.now();
+    const requestedVersion = ctx.args[0];
+    const wantsJson = Boolean(ctx.flags.json);
+    const currentActive = getManagedActiveVersion() || TYPELANG_VERSION;
+    const requestedArtifacts = collectRequestedArtifacts(ctx.flags);
+    try {
+      const { release, fallbackReason } = await resolveRemoteVersion(requestedVersion, {
+        includePrerelease: Boolean(ctx.flags.prerelease)
+      });
+      const cmp = compareSemver(release.version, currentActive);
+      const updateAvailable = cmp > 0;
+      const availableArtifacts = Object.keys(release.assets);
+      if (ctx.flags.check) {
+        if (wantsJson) {
+          console.log(JSON.stringify({
+            repo: getReleaseRepo(),
+            currentVersion: currentActive,
+            latestVersion: release.version,
+            updateAvailable,
+            source: release.source,
+            fallbackReason,
+            publishedAt: release.publishedAt,
+            availableArtifacts
+          }, null, 2));
+          return 0;
+        }
+        console.log(chalk17.bold.hex("#38bdf8")(`
+TypeLang Release Check (${getReleaseRepo()})
+`));
+        console.log(`  Current version: ${chalk17.bold(`v${currentActive}`)}`);
+        console.log(`  Target version:  ${chalk17.bold(`v${release.version}`)} ${chalk17.dim(`(${release.source})`)}`);
+        if (fallbackReason) {
+          console.log(chalk17.dim(`  Source note:     ${fallbackReason}`));
+        }
+        if (availableArtifacts.length > 0) {
+          console.log(`  Artifacts:       ${availableArtifacts.map((a) => chalk17.cyan(a)).join(", ")}`);
+        }
+        if (release.publishedAt) {
+          console.log(`  Published:       ${chalk17.dim(release.publishedAt.slice(0, 10))}`);
+        }
+        if (release.notes) {
+          const snippet = release.notes.split(/\r?\n/).filter((l) => l.trim()).slice(0, 3).join("\n    ");
+          if (snippet) {
+            console.log(`
+  Release notes:
+    ${chalk17.dim(snippet)}`);
+          }
+        }
+        if (updateAvailable) {
+          console.log(chalk17.green(`
+${icons.info} Update available! Run `) + chalk17.bold(`typelang upgrade ${release.version}`));
+        } else if (cmp === 0) {
+          console.log(chalk17.green(`
+${icons.success} You are already on v${currentActive}.`));
+        } else {
+          console.log(chalk17.yellow(`
+${icons.info} Local version (v${currentActive}) is newer than v${release.version}.`));
+        }
+        return 0;
+      }
+      if (!wantsJson) {
+        console.log(
+          chalk17.bold.hex("#38bdf8")(`
+TypeLang Upgrade -> v${release.version}`) + chalk17.dim(` (${release.source})`)
+        );
+        if (fallbackReason) {
+          console.log(chalk17.dim(`  Using manifest fallback: ${fallbackReason}`));
+        }
+      }
+      let lastLogAt = 0;
+      const result = await installReleaseVersion(release, {
+        artifacts: requestedArtifacts,
+        force: Boolean(ctx.flags.force),
+        noActivate: Boolean(ctx.flags["no-activate"]),
+        onProgress: wantsJson ? void 0 : (label, received, total) => {
+          const now = Date.now();
+          if (now - lastLogAt < 120 && (!total || received < total)) return;
+          lastLogAt = now;
+          const pct = total && total > 0 ? ` (${Math.min(100, Math.round(received / total * 100))}%)` : "";
+          process.stdout.write(`\r  Downloading ${label}: ${formatBytes(received)}${pct}   `);
+        }
+      });
+      if (!wantsJson && result.downloadedArtifacts.length > 0) {
+        process.stdout.write("\r" + " ".repeat(72) + "\r");
+      }
+      const elapsed = formatTime(performance.now() - startTime);
+      if (wantsJson) {
+        console.log(JSON.stringify({
+          ...result,
+          elapsedMs: Math.round(performance.now() - startTime)
+        }, null, 2));
+        return 0;
+      }
+      if (result.migratedFrom) {
+        console.log(chalk17.dim(`  Migrated previous flat install (v${result.migratedFrom}) into versions/${result.migratedFrom}/`));
+      }
+      if (result.downloadedArtifacts.length > 0) {
+        console.log(`  Downloaded: ${result.downloadedArtifacts.map((a) => chalk17.cyan(a)).join(", ")}`);
+      }
+      if (result.skippedArtifacts.length > 0) {
+        console.log(chalk17.dim(`  Cached:     ${result.skippedArtifacts.join(", ")} (pass --force to re-download)`));
+      }
+      for (const w of result.warnings) {
+        console.warn(chalk17.yellow(`  ${icons.warning} ${w}`));
+      }
+      if (result.downloadedArtifacts.length === 0 && !result.activated) {
+        console.log(chalk17.green(`
+${icons.success} TypeLang v${result.version} is already cached with requested artifacts (${elapsed})`));
+      } else if (result.activated) {
+        console.log(chalk17.green(`
+${icons.success} Activated TypeLang v${result.version}`) + chalk17.dim(` (${result.versionDir}, ${elapsed})`));
+      } else {
+        console.log(
+          chalk17.green(`
+${icons.success} Installed TypeLang v${result.version} without activating`) + chalk17.dim(` (${elapsed})`)
+        );
+        console.log(chalk17.dim(`  Switch anytime with: typelang use ${result.version}`));
+      }
+      return 0;
+    } catch (err) {
+      if (wantsJson) {
+        console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
+      } else {
+        console.error(chalk17.red(`
+${icons.error} Upgrade failed: ${err?.message || String(err)}`));
+      }
+      return 1;
+    }
+  }
+};
+
+// src/cli/commands/use.ts
+import path15 from "path";
+import chalk18 from "chalk";
+init_version();
+init_terminal();
+function collectOptionalArtifacts(flags) {
+  if (flags.all) return ["cli", "native", "wasm-wasi", "wasm-js"];
+  const set = /* @__PURE__ */ new Set(["cli"]);
+  if (flags.native) set.add("native");
+  if (flags.wasm) {
+    set.add("wasm-wasi");
+    set.add("wasm-js");
+  }
+  if (flags["wasm-wasi"]) set.add("wasm-wasi");
+  if (flags["wasm-js"]) set.add("wasm-js");
+  return Array.from(set);
+}
+var useCommand = {
+  name: "use",
+  aliases: ["versions"],
+  description: "List, switch, pin to project, remove, or prune installed TypeLang versions",
+  usage: "typelang use [version|project] [options]",
+  examples: [
+    "typelang use",
+    "typelang use --remote",
+    "typelang use 0.7.0",
+    "typelang use 0.7.0 --install --native",
+    "typelang use 0.7.0 --pin",
+    "typelang use 0.7.0 --pin --dotfile",
+    "typelang use project --install",
+    "typelang use --remove 0.6.0",
+    "typelang use --prune --keep 2"
+  ],
+  options: [
+    {
+      name: "list",
+      short: "l",
+      type: "boolean",
+      description: "List installed TypeLang versions"
+    },
+    {
+      name: "remote",
+      short: "r",
+      type: "boolean",
+      description: "List available remote releases alongside local install status"
+    },
+    {
+      name: "install",
+      short: "i",
+      type: "boolean",
+      description: "Download and install the target version if not cached locally"
+    },
+    {
+      name: "pin",
+      type: "boolean",
+      description: "Pin the version in the project manifest (or .typelang-version if none)"
+    },
+    {
+      name: "dotfile",
+      type: "boolean",
+      description: "When used with --pin, write to .typelang-version"
+    },
+    {
+      name: "manifest",
+      type: "boolean",
+      description: "When used with --pin, write to typelang.toml / typelang.jsonc / typelang.json"
+    },
+    {
+      name: "remove",
+      type: "string",
+      description: "Remove a specific inactive installed version"
+    },
+    {
+      name: "prune",
+      type: "boolean",
+      description: "Remove older inactive versions (never removes the active version)"
+    },
+    {
+      name: "keep",
+      type: "number",
+      description: "Number of versions to keep when running --prune (default: 1)",
+      default: 1
+    },
+    {
+      name: "native",
+      type: "boolean",
+      description: "Include native Linux x64 binary when used with --install"
+    },
+    {
+      name: "wasm-wasi",
+      type: "boolean",
+      description: "Include WASI WebAssembly module when used with --install"
+    },
+    {
+      name: "wasm-js",
+      type: "boolean",
+      description: "Include freestanding WebAssembly module when used with --install"
+    },
+    {
+      name: "wasm",
+      type: "boolean",
+      description: "Shorthand for --wasm-wasi --wasm-js when used with --install"
+    },
+    {
+      name: "all",
+      type: "boolean",
+      description: "Include all optional artifacts when used with --install"
+    },
+    {
+      name: "json",
+      type: "boolean",
+      description: "Output machine-readable JSON"
+    }
+  ],
+  async execute(ctx) {
+    const wantsJson = Boolean(ctx.flags.json);
+    const projectPin = resolveProjectPin(ctx.cwd);
+    const pinnedVer = projectPin.active?.version ?? null;
+    const rawTarget = ctx.args[0];
+    try {
+      if (typeof ctx.flags.remove === "string" && ctx.flags.remove.trim()) {
+        const res = removeVersion(ctx.flags.remove, { pinnedVersion: pinnedVer });
+        if (wantsJson) {
+          console.log(JSON.stringify(res, null, 2));
+        } else {
+          console.log(
+            chalk18.green(`${icons.success} Removed TypeLang v${res.version}`) + chalk18.dim(` (reclaimed ${formatBytes(res.reclaimedBytes)})`)
+          );
+          for (const w of res.warnings) {
+            console.warn(chalk18.yellow(`  ${icons.warning} ${w}`));
+          }
+        }
+        return 0;
+      }
+      if (ctx.flags.prune) {
+        const keep = typeof ctx.flags.keep === "number" && Number.isFinite(ctx.flags.keep) ? ctx.flags.keep : 1;
+        const res = pruneVersions(keep, { pinnedVersion: pinnedVer });
+        if (wantsJson) {
+          console.log(JSON.stringify(res, null, 2));
+        } else if (res.removed.length === 0) {
+          console.log(chalk18.green(`${icons.success} Nothing to prune (keeping ${res.kept.length} version(s)).`));
+        } else {
+          console.log(
+            chalk18.green(`${icons.success} Pruned ${res.removed.length} version(s): `) + res.removed.map((v) => `v${v}`).join(", ") + chalk18.dim(` (reclaimed ${formatBytes(res.reclaimedBytes)})`)
+          );
+          for (const w of res.warnings) {
+            console.warn(chalk18.yellow(`  ${icons.warning} ${w}`));
+          }
+        }
+        return 0;
+      }
+      if (ctx.flags.remote) {
+        const { releases, source, fallbackReason } = await fetchRemoteReleases();
+        const active = getManagedActiveVersion() || TYPELANG_VERSION;
+        const rows = releases.map((r) => ({
+          version: r.version,
+          tag: r.tag,
+          source: r.source,
+          installed: isVersionInstalled(r.version),
+          active: active === r.version,
+          pinned: pinnedVer === r.version,
+          artifacts: Object.keys(r.assets),
+          publishedAt: r.publishedAt
+        }));
+        if (wantsJson) {
+          console.log(JSON.stringify({ repo: getReleaseRepo(), source, fallbackReason, releases: rows }, null, 2));
+          return 0;
+        }
+        console.log(chalk18.bold.hex("#38bdf8")(`
+Available TypeLang Releases (${getReleaseRepo()} \xB7 ${source})
+`));
+        if (fallbackReason) {
+          console.log(chalk18.dim(`  Source note: ${fallbackReason}
+`));
+        }
+        for (const r of rows) {
+          const mark = r.active ? chalk18.green("*") : " ";
+          const badges = [];
+          if (r.active) badges.push(chalk18.green("[active]"));
+          if (r.installed) badges.push(chalk18.cyan("[cached]"));
+          else badges.push(chalk18.dim("[remote]"));
+          if (r.pinned) badges.push(chalk18.yellow("[pinned]"));
+          const dateStr = r.publishedAt ? chalk18.dim(r.publishedAt.slice(0, 10)) : "";
+          const artStr = r.artifacts.length > 0 ? chalk18.dim(`(${r.artifacts.join(", ")})`) : "";
+          console.log(`  ${mark} v${r.version.padEnd(10)} ${badges.join(" ")} ${artStr} ${dateStr}`.trimEnd());
+        }
+        return 0;
+      }
+      if (!rawTarget && ctx.flags.pin) {
+        const activeVer = getManagedActiveVersion() || TYPELANG_VERSION;
+        const mode = ctx.flags.dotfile ? "dotfile" : ctx.flags.manifest ? "manifest" : "auto";
+        const pinned = pinProjectVersion(ctx.cwd, activeVer, mode);
+        if (wantsJson) {
+          console.log(JSON.stringify({ ok: true, pinned }, null, 2));
+        } else {
+          const rel = path15.relative(ctx.cwd, pinned.filePath) || path15.basename(pinned.filePath);
+          console.log(chalk18.green(`${icons.success} Pinned project to TypeLang v${pinned.version} in ${chalk18.bold(rel)}`));
+        }
+        return 0;
+      }
+      if (!rawTarget || ctx.flags.list) {
+        const versions = listInstalledVersions(pinnedVer);
+        const runningActive = getManagedActiveVersion() || TYPELANG_VERSION;
+        if (wantsJson) {
+          console.log(JSON.stringify({
+            activeVersion: runningActive,
+            pinnedVersion: pinnedVer,
+            pinSource: projectPin.active?.filePath ?? null,
+            pinConflict: projectPin.conflict,
+            pinWarning: projectPin.warning ?? null,
+            versions
+          }, null, 2));
+          return 0;
+        }
+        console.log(chalk18.bold.hex("#38bdf8")("\nInstalled TypeLang Versions\n"));
+        if (versions.length === 0) {
+          console.log(chalk18.dim("  No managed versions installed yet in TYPELANG_HOME."));
+          console.log(chalk18.dim(`  Currently running bundled/source v${runningActive}.`));
+          console.log(chalk18.dim("  Run `typelang upgrade` to install a managed release."));
+        } else {
+          for (const entry of versions) {
+            const mark = entry.active ? chalk18.green("*") : " ";
+            const badges = [];
+            if (entry.active) badges.push(chalk18.green("[active]"));
+            if (entry.pinned) badges.push(chalk18.yellow("[pinned]"));
+            const arts = entry.artifacts.length > 0 ? chalk18.cyan(entry.artifacts.join(", ")) : chalk18.dim("cli");
+            const size = chalk18.dim(formatBytes(entry.sizeBytes));
+            const date = entry.installedAt ? chalk18.dim(entry.installedAt.slice(0, 10)) : "";
+            console.log(`  ${mark} v${entry.version.padEnd(10)} ${arts.padEnd(26)} ${size.padEnd(16)} ${date} ${badges.join(" ")}`.trimEnd());
+          }
+        }
+        if (projectPin.active) {
+          const rel = path15.relative(ctx.cwd, projectPin.active.filePath) || path15.basename(projectPin.active.filePath);
+          if (pinnedVer && pinnedVer !== runningActive) {
+            console.log(
+              chalk18.yellow(`
+${icons.warning} Project pins v${pinnedVer} (${rel}), active is v${runningActive}.`)
+            );
+            const fix = isVersionInstalled(pinnedVer) ? `typelang use ${pinnedVer}` : `typelang use ${pinnedVer} --install`;
+            console.log(chalk18.dim(`  Run \`${fix}\` to align.`));
+          } else if (pinnedVer) {
+            console.log(chalk18.dim(`
+  Project pin: v${pinnedVer} (${rel}) \u2014 matched`));
+          }
+          if (projectPin.warning) {
+            console.log(chalk18.yellow(`  ${icons.warning} ${projectPin.warning}`));
+          }
+        }
+        return 0;
+      }
+      let targetVersion;
+      if (rawTarget === "project") {
+        if (!projectPin.active?.version) {
+          throw new Error(
+            projectPin.warning || "No project version pin found (.typelang-version or `typelang` field in manifest)."
+          );
+        }
+        targetVersion = projectPin.active.version;
+      } else {
+        targetVersion = assertValidVersion(rawTarget, "version");
+      }
+      let installedNow = false;
+      const warnings = [];
+      if (!isVersionInstalled(targetVersion)) {
+        if (!ctx.flags.install) {
+          throw new Error(
+            `TypeLang v${targetVersion} is not installed locally. Run 'typelang use ${targetVersion} --install' or 'typelang upgrade ${targetVersion}'.`
+          );
+        }
+        const { release } = await resolveRemoteVersion(targetVersion);
+        const installRes = await installReleaseVersion(release, {
+          artifacts: collectOptionalArtifacts(ctx.flags),
+          noActivate: false
+        });
+        installedNow = true;
+        warnings.push(...installRes.warnings);
+      }
+      const sw = switchToVersion(targetVersion);
+      warnings.push(...sw.warnings);
+      let pinnedInfo = null;
+      if (ctx.flags.pin) {
+        const mode = ctx.flags.dotfile ? "dotfile" : ctx.flags.manifest ? "manifest" : "auto";
+        pinnedInfo = pinProjectVersion(ctx.cwd, targetVersion, mode);
+      }
+      if (wantsJson) {
+        console.log(JSON.stringify({
+          ok: true,
+          version: sw.version,
+          versionDir: sw.versionDir,
+          installedNow,
+          nativeLinked: sw.nativeLinked,
+          pinned: pinnedInfo,
+          warnings
+        }, null, 2));
+        return 0;
+      }
+      console.log(
+        chalk18.green(`${icons.success} ${installedNow ? "Installed & switched" : "Switched"} to TypeLang v${sw.version}`) + (sw.nativeLinked ? chalk18.dim(" (native linked)") : "")
+      );
+      if (pinnedInfo) {
+        const rel = path15.relative(ctx.cwd, pinnedInfo.filePath) || path15.basename(pinnedInfo.filePath);
+        console.log(chalk18.green(`  ${icons.bullet} Pinned project to v${pinnedInfo.version} in ${chalk18.bold(rel)}`));
+      }
+      for (const w of warnings) {
+        console.warn(chalk18.yellow(`  ${icons.warning} ${w}`));
+      }
+      return 0;
+    } catch (err) {
+      if (wantsJson) {
+        console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
+      } else {
+        console.error(chalk18.red(`${icons.error} ${err?.message || String(err)}`));
+      }
+      return 1;
+    }
+  }
+};
+
+// src/cli/commands/remove.ts
+import path16 from "path";
+import chalk19 from "chalk";
 init_terminal();
 var removeCommand = {
   name: "remove",
@@ -64582,7 +69059,7 @@ var removeCommand = {
     const startTime = performance.now();
     const target = ctx.args[0];
     if (!target) {
-      console.error(chalk17.red(`${icons.error} Usage: typelang remove <alias|git-url>`));
+      console.error(chalk19.red(`${icons.error} Usage: typelang remove <alias|git-url>`));
       return 1;
     }
     try {
@@ -64592,24 +69069,24 @@ var removeCommand = {
         prune: !ctx.flags["no-prune"]
       });
       const elapsed = formatTime(performance.now() - startTime);
-      const manifestName = path14.basename(res.manifestPath);
+      const manifestName = path16.basename(res.manifestPath);
       console.log(
-        chalk17.green(`${icons.success} Removed '${res.removedAlias}'`) + (res.removedCanonical ? chalk17.dim(` (${res.removedCanonical})`) : "") + chalk17.dim(` from ${manifestName} in ${elapsed}`)
+        chalk19.green(`${icons.success} Removed '${res.removedAlias}'`) + (res.removedCanonical ? chalk19.dim(` (${res.removedCanonical})`) : "") + chalk19.dim(` from ${manifestName} in ${elapsed}`)
       );
       if (res.prunedCanonicals.length > 0) {
-        console.log(chalk17.dim(`  Pruned ${res.prunedCanonicals.length} unreachable package(s): ${res.prunedCanonicals.join(", ")}`));
+        console.log(chalk19.dim(`  Pruned ${res.prunedCanonicals.length} unreachable package(s): ${res.prunedCanonicals.join(", ")}`));
       }
       return 0;
     } catch (err) {
-      console.error(chalk17.red(`${icons.error} Remove failed: ${err?.message || String(err)}`));
+      console.error(chalk19.red(`${icons.error} Remove failed: ${err?.message || String(err)}`));
       return 1;
     }
   }
 };
 
 // src/cli/commands/outdated.ts
-import path15 from "path";
-import chalk18 from "chalk";
+import path17 from "path";
+import chalk20 from "chalk";
 init_terminal();
 var outdatedCommand = {
   name: "outdated",
@@ -64636,33 +69113,33 @@ var outdatedCommand = {
         return res.entries.some((e) => e.status === "outdated" || e.status === "error") ? 1 : 0;
       }
       if (res.entries.length === 0) {
-        console.log(chalk18.green(`${icons.success} No dependencies declared (${path15.basename(res.manifestPath)})`));
+        console.log(chalk20.green(`${icons.success} No dependencies declared (${path17.basename(res.manifestPath)})`));
         return 0;
       }
-      console.log(chalk18.bold.hex("#38bdf8")(`
-Dependency Status [${path15.basename(res.manifestPath)}]
+      console.log(chalk20.bold.hex("#38bdf8")(`
+Dependency Status [${path17.basename(res.manifestPath)}]
 `));
       for (const e of res.entries) {
-        const badge = e.status === "outdated" ? chalk18.yellow("[outdated]") : e.status === "unlocked" ? chalk18.cyan("[unlocked]") : e.status === "error" ? chalk18.red("[error]") : chalk18.green("[up-to-date]");
+        const badge = e.status === "outdated" ? chalk20.yellow("[outdated]") : e.status === "unlocked" ? chalk20.cyan("[unlocked]") : e.status === "error" ? chalk20.red("[error]") : chalk20.green("[up-to-date]");
         const lockedStr = e.lockedCommit ? e.lockedCommit.slice(0, 7) : "none";
         const latestStr = e.latestCommit ? e.latestCommit.slice(0, 7) : "unknown";
         const refLabel = e.requestedRef ? ` (${e.requestedRef})` : "";
-        console.log(`  ${badge} ${chalk18.bold(e.alias)} ${chalk18.dim(`${e.canonical}${refLabel}`)}  ${lockedStr} -> ${latestStr}`);
+        console.log(`  ${badge} ${chalk20.bold(e.alias)} ${chalk20.dim(`${e.canonical}${refLabel}`)}  ${lockedStr} -> ${latestStr}`);
         if (e.error) {
-          console.log(chalk18.red(`             ${e.error}`));
+          console.log(chalk20.red(`             ${e.error}`));
         }
       }
       const outdatedCount = res.entries.filter((e) => e.status === "outdated").length;
       const errCount = res.entries.filter((e) => e.status === "error").length;
       console.log(
-        chalk18.dim(
+        chalk20.dim(
           `
 Checked ${res.entries.length} dependency(s) in ${elapsed}: ${outdatedCount} outdated, ${errCount} error(s).`
         )
       );
       return outdatedCount > 0 || errCount > 0 ? 1 : 0;
     } catch (err) {
-      console.error(chalk18.red(`${icons.error} Outdated check failed: ${err?.message || String(err)}`));
+      console.error(chalk20.red(`${icons.error} Outdated check failed: ${err?.message || String(err)}`));
       return 1;
     }
   }
@@ -64673,25 +69150,46 @@ init_watch();
 
 // src/cli/commands/version.ts
 init_version();
-import chalk19 from "chalk";
+import path18 from "path";
+import chalk21 from "chalk";
 var versionCommand = {
   name: "version",
   aliases: ["-v", "--version"],
   description: "Display TypeLang compiler version and environment information",
   usage: "typelang version",
-  async execute(_ctx) {
-    console.log(chalk19.bold.hex("#38bdf8")("TypeLang Compiler (tlc)"));
-    console.log(`  Version:      ${chalk19.bold(TYPELANG_VERSION)}`);
+  async execute(ctx) {
+    console.log(chalk21.bold.hex("#38bdf8")("TypeLang Compiler (tlc)"));
+    console.log(`  Version:      ${chalk21.bold(TYPELANG_VERSION)}`);
     console.log(`  Node:         ${process.version}`);
     console.log(`  Platform:     ${process.platform} (${process.arch})`);
+    const managed = getManagedActiveVersion();
+    if (managed) {
+      const entry = listInstalledVersions().find((v) => v.version === managed);
+      const arts = entry?.artifacts.length ? entry.artifacts.join(", ") : "cli";
+      console.log(`  Managed:      ${chalk21.cyan(`v${managed}`)} ${chalk21.dim(`(${path18.join(getVersionsDir(), managed)})`)}`);
+      console.log(`  Artifacts:    ${chalk21.cyan(arts)}`);
+    }
+    const pinCheck = checkProjectVersionMismatch(ctx.cwd, TYPELANG_VERSION);
+    if (pinCheck.pin.active) {
+      const rel = path18.relative(ctx.cwd, pinCheck.pin.active.filePath) || path18.basename(pinCheck.pin.active.filePath);
+      if (pinCheck.pin.active.version) {
+        const status = pinCheck.mismatch ? chalk21.yellow(`mismatch \u2014 run \`${pinCheck.fixCommand}\``) : chalk21.green("matched");
+        console.log(`  Project Pin:  ${chalk21.bold(`v${pinCheck.pin.active.version}`)} ${chalk21.dim(`(${rel})`)} [${status}]`);
+      } else if (pinCheck.pin.warning) {
+        console.log(`  Project Pin:  ${chalk21.yellow(pinCheck.pin.warning)}`);
+      }
+      if (pinCheck.pin.conflict && pinCheck.pin.warning) {
+        console.log(`  Pin Notice:   ${chalk21.yellow(pinCheck.pin.warning)}`);
+      }
+    }
     console.log(`  Pipeline:     Haskell-style Core IR / AST \u279C LLVM SSA & JavaScript`);
-    console.log(`  Backends:     ${chalk19.cyan("llvm")}, ${chalk19.cyan("core")}, ${chalk19.cyan("js")}, ${chalk19.cyan("node")}`);
+    console.log(`  Backends:     ${chalk21.cyan("llvm")}, ${chalk21.cyan("core")}, ${chalk21.cyan("js")}, ${chalk21.cyan("node")}`);
     return 0;
   }
 };
 
 // src/cli/commands/help.ts
-import chalk20 from "chalk";
+import chalk22 from "chalk";
 init_terminal();
 var helpCommand = {
   name: "help",
@@ -64708,35 +69206,35 @@ var helpCommand = {
     if (targetName) {
       const cmd = cliRegistry.get(targetName);
       if (!cmd) {
-        console.error(chalk20.red(`Unknown command: "${targetName}"`));
-        console.log(chalk20.dim("Run `typelang help` to list all available commands."));
+        console.error(chalk22.red(`Unknown command: "${targetName}"`));
+        console.log(chalk22.dim("Run `typelang help` to list all available commands."));
         return 1;
       }
-      console.log(chalk20.bold.hex("#38bdf8")(`
+      console.log(chalk22.bold.hex("#38bdf8")(`
 TypeLang Command: ${cmd.name}`));
-      console.log(chalk20.dim(cmd.description) + "\n");
-      console.log(chalk20.bold("Usage:"));
-      console.log(`  ${chalk20.cyan(cmd.usage)}
+      console.log(chalk22.dim(cmd.description) + "\n");
+      console.log(chalk22.bold("Usage:"));
+      console.log(`  ${chalk22.cyan(cmd.usage)}
 `);
       if (cmd.aliases && cmd.aliases.length > 0) {
-        console.log(chalk20.bold("Aliases:"));
+        console.log(chalk22.bold("Aliases:"));
         console.log(`  ${cmd.aliases.join(", ")}
 `);
       }
       if (cmd.options && cmd.options.length > 0) {
-        console.log(chalk20.bold("Options:"));
+        console.log(chalk22.bold("Options:"));
         for (const opt of cmd.options) {
           const shortPart = opt.short ? `-${opt.short}, ` : "    ";
-          const defaultPart = opt.default !== void 0 ? chalk20.dim(` (default: ${opt.default})`) : "";
-          const choicesPart = opt.choices ? chalk20.dim(` [choices: ${opt.choices.join(", ")}]`) : "";
-          console.log(`  ${chalk20.cyan(shortPart + "--" + opt.name.padEnd(16))} ${opt.description}${choicesPart}${defaultPart}`);
+          const defaultPart = opt.default !== void 0 ? chalk22.dim(` (default: ${opt.default})`) : "";
+          const choicesPart = opt.choices ? chalk22.dim(` [choices: ${opt.choices.join(", ")}]`) : "";
+          console.log(`  ${chalk22.cyan(shortPart + "--" + opt.name.padEnd(16))} ${opt.description}${choicesPart}${defaultPart}`);
         }
         console.log("");
       }
       if (cmd.examples && cmd.examples.length > 0) {
-        console.log(chalk20.bold("Examples:"));
+        console.log(chalk22.bold("Examples:"));
         for (const ex of cmd.examples) {
-          console.log(`  ${chalk20.dim("$")} ${chalk20.white(ex)}`);
+          console.log(`  ${chalk22.dim("$")} ${chalk22.white(ex)}`);
         }
         console.log("");
       }
@@ -64744,28 +69242,32 @@ TypeLang Command: ${cmd.name}`));
     }
     console.log(banner());
     console.log("");
-    console.log(chalk20.bold("USAGE:"));
-    console.log(`  ${chalk20.cyan("typelang <command> [file.tl] [options]")}`);
-    console.log(`  ${chalk20.cyan("tlc <command> [file.tl] [options]")}
+    console.log(chalk22.bold("USAGE:"));
+    console.log(`  ${chalk22.cyan("typelang <command> [file.tl] [options]")}`);
+    console.log(`  ${chalk22.cyan("tlc <command> [file.tl] [options]")}
 `);
-    console.log(chalk20.bold("COMMANDS:"));
+    console.log(chalk22.bold("COMMANDS:"));
     const commands = cliRegistry.getAll();
     for (const cmd of commands) {
-      const aliasStr = cmd.aliases ? chalk20.dim(` (${cmd.aliases.join(", ")})`) : "";
-      console.log(`  ${chalk20.bold.green(cmd.name.padEnd(12))}${aliasStr.padEnd(10)} ${chalk20.dim(cmd.description)}`);
+      const aliasPlain = cmd.aliases ? ` (${cmd.aliases.join(", ")})` : "";
+      const paddedName = cmd.name.padEnd(11);
+      const paddedAlias = aliasPlain.padEnd(17);
+      console.log(`  ${chalk22.bold.green(paddedName)}${chalk22.dim(paddedAlias)} ${chalk22.dim(cmd.description)}`);
     }
     console.log("");
-    console.log(chalk20.bold("GLOBAL FLAGS:"));
-    console.log(`  ${chalk20.cyan("-h, --help")}       Show help for command`);
-    console.log(`  ${chalk20.cyan("-v, --version")}    Show TypeLang version
+    console.log(chalk22.bold("GLOBAL FLAGS:"));
+    console.log(`  ${chalk22.cyan("-h, --help")}       Show help for command`);
+    console.log(`  ${chalk22.cyan("-v, --version")}    Show TypeLang version
 `);
-    console.log(chalk20.dim("Run `typelang help <command>` for detailed options and examples on any command."));
+    console.log(chalk22.dim("Run `typelang help <command>` for detailed options and examples on any command."));
     return 0;
   }
 };
 
 // src/cli/index.ts
-cliRegistry.register(initCommand).register(installCommand).register(updateCommand).register(removeCommand).register(outdatedCommand).register(checkCommand).register(buildCommand).register(runCommand).register(debugCommand).register(watchCommand).register(coreCommand).register(formatCommand).register(replCommand).register(docsCommand).register(examplesCommand).register(verifyCommand).register(versionCommand).register(helpCommand);
+init_version();
+init_terminal();
+cliRegistry.register(initCommand).register(installCommand).register(updateCommand).register(removeCommand).register(outdatedCommand).register(upgradeCommand).register(useCommand).register(checkCommand).register(buildCommand).register(runCommand).register(debugCommand).register(watchCommand).register(coreCommand).register(formatCommand).register(replCommand).register(docsCommand).register(examplesCommand).register(verifyCommand).register(versionCommand).register(helpCommand);
 async function runCli(argv = process.argv.slice(2), options = {}) {
   const cwd = options.cwd ?? process.cwd();
   if (argv.includes("--version") || argv.includes("-v")) {
@@ -64846,8 +69348,8 @@ async function runCli(argv = process.argv.slice(2), options = {}) {
   }
   const cmd = cliRegistry.get(commandName);
   if (!cmd) {
-    console.error(chalk21.red(`Unknown command: "${commandName}"`));
-    console.log(chalk21.dim("Run `typelang help` to see all available commands."));
+    console.error(chalk23.red(`Unknown command: "${commandName}"`));
+    console.log(chalk23.dim("Run `typelang help` to see all available commands."));
     return 1;
   }
   if (parsed.flags.help || parsed.flags.h) {
@@ -64875,11 +69377,27 @@ async function runCli(argv = process.argv.slice(2), options = {}) {
     warn: console.warn,
     exit: process.exit
   };
+  const skipPinCheck = /* @__PURE__ */ new Set(["help", "version", "upgrade", "use", "init"]);
+  if (!skipPinCheck.has(cmd.name)) {
+    const pinCheck = checkProjectVersionMismatch(cwd, TYPELANG_VERSION);
+    if (pinCheck.mismatch && pinCheck.message) {
+      if (pinCheck.strict) {
+        console.error(chalk23.red(`${icons.error} ${pinCheck.message}`));
+        console.error(chalk23.dim("  (Blocked because TYPELANG_STRICT_VERSION=1 is set.)"));
+        return 1;
+      }
+      if (!pinCheck.suppressed) {
+        console.error(chalk23.yellow(`${icons.warning} ${pinCheck.message}`));
+      }
+    } else if (!pinCheck.suppressed && pinCheck.message) {
+      console.error(chalk23.yellow(`${icons.warning} ${pinCheck.message}`));
+    }
+  }
   try {
     const exitCode = await cmd.execute(ctx);
     return typeof exitCode === "number" ? exitCode : 0;
   } catch (err) {
-    console.error(chalk21.red(`Command error: ${err.message || String(err)}`));
+    console.error(chalk23.red(`Command error: ${err.message || String(err)}`));
     return 1;
   }
 }

@@ -24,11 +24,16 @@ import { verifyCommand } from './commands/verify';
 import { initCommand } from './commands/init';
 import { installCommand } from './commands/install';
 import { updateCommand } from './commands/update';
+import { upgradeCommand } from './commands/upgrade';
+import { useCommand } from './commands/use';
 import { removeCommand } from './commands/remove';
 import { outdatedCommand } from './commands/outdated';
 import { watchCommand } from './commands/watch';
 import { versionCommand } from './commands/version';
 import { helpCommand } from './commands/help';
+import { checkProjectVersionMismatch } from './version_manager';
+import { TYPELANG_VERSION } from '../lang/version';
+import { icons } from './terminal';
 
 // Register standard commands
 cliRegistry
@@ -37,6 +42,8 @@ cliRegistry
   .register(updateCommand)
   .register(removeCommand)
   .register(outdatedCommand)
+  .register(upgradeCommand)
+  .register(useCommand)
   .register(checkCommand)
   .register(buildCommand)
   .register(runCommand)
@@ -181,6 +188,24 @@ export async function runCli(
     warn: console.warn,
     exit: process.exit
   };
+
+  // Pre-flight project version pin check (stderr-only so stdout & --json stay clean)
+  const skipPinCheck = new Set(['help', 'version', 'upgrade', 'use', 'init']);
+  if (!skipPinCheck.has(cmd.name)) {
+    const pinCheck = checkProjectVersionMismatch(cwd, TYPELANG_VERSION);
+    if (pinCheck.mismatch && pinCheck.message) {
+      if (pinCheck.strict) {
+        console.error(chalk.red(`${icons.error} ${pinCheck.message}`));
+        console.error(chalk.dim('  (Blocked because TYPELANG_STRICT_VERSION=1 is set.)'));
+        return 1;
+      }
+      if (!pinCheck.suppressed) {
+        console.error(chalk.yellow(`${icons.warning} ${pinCheck.message}`));
+      }
+    } else if (!pinCheck.suppressed && pinCheck.message) {
+      console.error(chalk.yellow(`${icons.warning} ${pinCheck.message}`));
+    }
+  }
 
   try {
     const exitCode = await cmd.execute(ctx);

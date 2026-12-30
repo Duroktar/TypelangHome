@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  WASI_SDK_VERSION: '24'
+  WASI_SDK_FULL: '24.0'
+
+jobs:
+  checks:
+    name: Lint, Version & Core Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check (lint)
+        run: npm run lint
+
+      - name: Verify version targets are synced
+        run: npm run version:check
+
+      - name: Run smoke test suite
+        run: npm run test:smoke
+
+      - name: Build web app and CLI bundle
+        run: |
+          npm run build:web
+          npm run build:cli
+
+  cli-native:
+    name: CLI, Native LLVM & Extension Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/vscode-ext/package-lock.json
+
+      - name: Install Clang, LLD, and GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld gcc
+
+      - name: Cache WASI SDK
+        id: cache-wasi
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/wasi-sdk
+          key: wasi-sdk-${{ env.WASI_SDK_FULL }}-linux-x86_64
+
+      - name: Install WASI SDK
+        if: steps.cache-wasi.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_FULL}-x86_64-linux.tar.gz" -o /tmp/wasi-sdk.tar.gz
+          tar -xzf /tmp/wasi-sdk.tar.gz -C ~/.local
+          mv ~/.local/wasi-sdk-${WASI_SDK_FULL}-x86_64-linux ~/.local/wasi-sdk
+          rm -f /tmp/wasi-sdk.tar.gz
+
+      - name: Install root and VS Code extension dependencies
+        run: |
+          npm ci
+          npm --prefix src/vscode-ext ci
+
+      - name: Build CLI and VS Code extension (.vsix + DAP adapter)
+        run: |
+          npm run build:cli
+          npm run build:vsix
+
+      - name: Run CLI integration tests
+        run: npm run test:cli

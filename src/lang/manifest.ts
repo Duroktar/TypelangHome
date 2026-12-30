@@ -21,6 +21,7 @@ export type DependencySpec = string | DependencyTableSpec;
 export interface TypeLangManifest {
   name: string;
   version: string;
+  typelang?: string;
   entry?: string;
   vendor?: boolean;
   paths?: Record<string, string>;
@@ -72,6 +73,7 @@ export interface ParsedGitSpec {
 
 export const MANIFEST_FILENAMES = ['typelang.toml', 'typelang.jsonc', 'typelang.json'] as const;
 export const LOCKFILE_FILENAME = 'typelang.lock';
+export const TYPELANG_VERSION_FILENAME = '.typelang-version';
 
 // ============================================================================
 // JSONC (JSON with Comments & Trailing Commas) Parser
@@ -559,6 +561,13 @@ export function parseManifestText(
 
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'app';
   const version = typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '0.1.0';
+  let typelang: string | undefined;
+  if (raw.typelang !== undefined) {
+    if (typeof raw.typelang !== 'string' || !raw.typelang.trim()) {
+      throw new Error(`${fileLabel}: "typelang" must be a non-empty version string.`);
+    }
+    typelang = raw.typelang.trim();
+  }
   const entry = typeof raw.entry === 'string' && raw.entry.trim() ? raw.entry.trim() : undefined;
   const vendor = typeof raw.vendor === 'boolean' ? raw.vendor : undefined;
 
@@ -608,7 +617,7 @@ export function parseManifestText(
     }
   }
 
-  return { name, version, entry, vendor, paths, dependencies };
+  return { name, version, typelang, entry, vendor, paths, dependencies };
 }
 
 export function stringifyTomlManifest(manifest: TypeLangManifest, includeComments = false): string {
@@ -620,6 +629,9 @@ export function stringifyTomlManifest(manifest: TypeLangManifest, includeComment
   }
   lines.push(`name = ${formatTomlString(manifest.name)}`);
   lines.push(`version = ${formatTomlString(manifest.version)}`);
+  if (manifest.typelang) {
+    lines.push(`typelang = ${formatTomlString(manifest.typelang)}`);
+  }
   if (manifest.entry) {
     lines.push(`entry = ${formatTomlString(manifest.entry)}`);
   }
@@ -657,6 +669,7 @@ export function stringifyJsoncManifest(manifest: TypeLangManifest, includeCommen
     name: manifest.name,
     version: manifest.version,
   };
+  if (manifest.typelang) out.typelang = manifest.typelang;
   if (manifest.entry) out.entry = manifest.entry;
   if (manifest.vendor !== undefined) out.vendor = manifest.vendor;
   out.paths = manifest.paths ?? {};
@@ -673,6 +686,136 @@ export function stringifyJsoncManifest(manifest: TypeLangManifest, includeCommen
     jsonBody,
     ''
   ].join('\n');
+}
+
+/**
+ * Surgically adds or updates the top-level `typelang` compiler version pin
+ * inside an existing manifest file while preserving comments and formatting.
+ */
+export function upsertTypeLangVersionInManifestText(
+  rawText: string,
+  format: ManifestFormat,
+  pinnedVersion: string
+): string {
+  const cleanVersion = pinnedVersion.trim().replace(/^v/i, '');
+  const norm = rawText.replace(/\r\n/g, '\n');
+
+  if (format === 'toml') {
+    const formattedLine = `typelang = ${formatTomlString(cleanVersion)}`;
+    const lines = norm.split('\n');
+    const firstSectionIdx = lines.findIndex(l => /^\s*\[/.test(l));
+    const headerEnd = firstSectionIdx === -1 ? lines.length : firstSectionIdx;
+
+    for (let i = 0; i < headerEnd; i++) {
+      if (/^\s*typelang\s*=/.test(lines[i])) {
+        const commentMatch = lines[i].match(/\s*(#.*)$/);
+        const trailing = commentMatch ? ` ${commentMatch[1]}` : '';
+        lines[i] = `${formattedLine}${trailing}`;
+        return lines.join('\n').replace(/\n*$/, '\n');
+      }
+    }
+
+    // Insert right after `version = ...` if present, else before first section header
+    const versionIdx = lines.slice(0, headerEnd).findIndex(l => /^\s*version\s*=/.test(l));
+    if (versionIdx !== -1) {
+      lines.splice(versionIdx + 1, 0, formattedLine);
+    } else {
+      let insertAt = headerEnd;
+      while (insertAt > 0 && lines[insertAt - 1].trim() === '') {
+        insertAt--;
+      }
+      lines.splice(insertAt, 0, formattedLine);
+    }
+    return lines.join('\n').replace(/\n*$/, '\n');
+  }
+
+  // JSONC: validate first, then update or insert top-level `"typelang"` field preserving comments
+  parseManifestText(norm, 'jsonc');
+  const formattedEntry = `"typelang": ${JSON.stringify(cleanVersion)}`;
+
+  const skipString = (start: number): number => {
+    let p = start + 1;
+    while (p < norm.length) {
+      if (norm[p] === '\\') { p += 2; continue; }
+      if (norm[p] === '"') return p + 1;
+      p++;
+    }
+    return p;
+  };
+
+  let i = 0;
+  let depth = 0;
+  let rootOpenIdx = -1;
+  let versionPropEnd = -1;
+  let existingRange: { start: number; end: number } | null = null;
+
+  while (i < norm.length) {
+    const ch = norm[i];
+    if (ch === '/' && norm[i + 1] === '/') {
+      const nl = norm.indexOf('\n', i);
+      i = nl === -1 ? norm.length : nl + 1;
+      continue;
+    }
+    if (ch === '/' && norm[i + 1] === '*') {
+      const cl = norm.indexOf('*/', i + 2);
+      i = cl === -1 ? norm.length : cl + 2;
+      continue;
+    }
+    if (ch === '"') {
+      const endStr = skipString(i);
+      const rawKey = norm.slice(i, endStr);
+      if (depth === 1 && (rawKey === '"typelang"' || rawKey === '"version"')) {
+        let k = endStr;
+        while (k < norm.length && /[\s]/.test(norm[k])) k++;
+        if (norm[k] === ':') {
+          k++;
+          while (k < norm.length && /[\s]/.test(norm[k])) k++;
+          if (norm[k] === '"') {
+            const valEnd = skipString(k);
+            if (rawKey === '"typelang"') {
+              existingRange = { start: i, end: valEnd };
+              break;
+            } else {
+              versionPropEnd = valEnd;
+              i = valEnd;
+              continue;
+            }
+          }
+        }
+      }
+      i = endStr;
+      continue;
+    }
+    if (ch === '{') {
+      depth++;
+      if (depth === 1 && rootOpenIdx === -1) rootOpenIdx = i;
+    } else if (ch === '}') {
+      depth--;
+    }
+    i++;
+  }
+
+  if (existingRange) {
+    return norm.slice(0, existingRange.start) + formattedEntry + norm.slice(existingRange.end);
+  }
+
+  if (versionPropEnd !== -1) {
+    let commaPos = versionPropEnd;
+    while (commaPos < norm.length && /[ \t]/.test(norm[commaPos])) commaPos++;
+    if (norm[commaPos] === ',') {
+      const afterComma = commaPos + 1;
+      return norm.slice(0, afterComma) + `\n  ${formattedEntry},` + norm.slice(afterComma);
+    }
+    return norm.slice(0, versionPropEnd) + `,\n  ${formattedEntry}` + norm.slice(versionPropEnd);
+  }
+
+  if (rootOpenIdx !== -1) {
+    return norm.slice(0, rootOpenIdx + 1) + `\n  ${formattedEntry},` + norm.slice(rootOpenIdx + 1);
+  }
+
+  const parsed = parseManifestText(norm, 'jsonc');
+  parsed.typelang = cleanVersion;
+  return stringifyJsoncManifest(parsed, false);
 }
 
 /**

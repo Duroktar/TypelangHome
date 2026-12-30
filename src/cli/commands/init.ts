@@ -14,6 +14,7 @@ import {
   stringifyTomlManifest,
   stringifyJsoncManifest,
 } from '../../lang/manifest';
+import { TYPELANG_VERSION } from '../../lang/version';
 import { icons } from '../terminal';
 
 function askPrompt(rl: readline.Interface, question: string): Promise<string> {
@@ -163,6 +164,7 @@ export const initCommand: Command = {
     const manifest: TypeLangManifest = {
       name: pkgName,
       version: '0.1.0',
+      typelang: TYPELANG_VERSION,
       entry,
       paths: pathsMap,
       dependencies: {},

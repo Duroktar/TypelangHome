@@ -69,8 +69,10 @@ export const helpCommand: Command = {
     console.log(chalk.bold('COMMANDS:'));
     const commands = cliRegistry.getAll();
     for (const cmd of commands) {
-      const aliasStr = cmd.aliases ? chalk.dim(` (${cmd.aliases.join(', ')})`) : '';
-      console.log(`  ${chalk.bold.green(cmd.name.padEnd(12))}${aliasStr.padEnd(10)} ${chalk.dim(cmd.description)}`);
+      const aliasPlain = cmd.aliases ? ` (${cmd.aliases.join(', ')})` : '';
+      const paddedName = cmd.name.padEnd(11);
+      const paddedAlias = aliasPlain.padEnd(17);
+      console.log(`  ${chalk.bold.green(paddedName)}${chalk.dim(paddedAlias)} ${chalk.dim(cmd.description)}`);
     }
 
     console.log('');

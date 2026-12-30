@@ -10,8 +10,8 @@ import { icons, formatTime } from '../terminal';
 
 export const updateCommand: Command = {
   name: 'update',
-  aliases: ['up', 'upgrade'],
-  description: 'Refresh locked commits in typelang.lock to latest matching Git refs',
+  aliases: ['up'],
+  description: 'Refresh locked dependency commits in typelang.lock to latest matching Git refs',
   usage: 'typelang update [alias|git-url ...] [options]',
   examples: [
     'typelang update',
