@@ -49,9 +49,13 @@ function readLangVersion(filePath: string): string | null {
   return match ? match[1] : null;
 }
 
-export function checkVersions(rootDir: string = ROOT_DIR): {
+export function checkVersions(
+  rootDir: string = ROOT_DIR,
+  options: { sourcesOnly?: boolean } = {}
+): {
   canonicalVersion: string;
   targets: VersionTargetStatus[];
+  skippedManifests: VersionTargetStatus[];
   ok: boolean;
 } {
   const canonicalVersion = readRootVersion(rootDir);
@@ -76,9 +80,10 @@ export function checkVersions(rootDir: string = ROOT_DIR): {
     },
   ];
 
+  const manifestTargets: VersionTargetStatus[] = [];
   const manifestFile = path.join(rootDir, 'public', 'downloads', 'extension-manifest.json');
   if (fs.existsSync(manifestFile)) {
-    targets.push({
+    manifestTargets.push({
       label: 'public/downloads/extension-manifest.json',
       filePath: manifestFile,
       version: readJsonVersion(manifestFile),
@@ -88,7 +93,7 @@ export function checkVersions(rootDir: string = ROOT_DIR): {
 
   const compilerManifestFile = path.join(rootDir, 'public', 'downloads', 'compiler-manifest.json');
   if (fs.existsSync(compilerManifestFile)) {
-    targets.push({
+    manifestTargets.push({
       label: 'public/downloads/compiler-manifest.json',
       filePath: compilerManifestFile,
       version: readJsonVersion(compilerManifestFile),
@@ -98,7 +103,7 @@ export function checkVersions(rootDir: string = ROOT_DIR): {
 
   const nativeManifestFile = path.join(rootDir, 'public', 'downloads', 'native-manifest.json');
   if (fs.existsSync(nativeManifestFile)) {
-    targets.push({
+    manifestTargets.push({
       label: 'public/downloads/native-manifest.json',
       filePath: nativeManifestFile,
       version: readJsonVersion(nativeManifestFile),
@@ -106,14 +111,18 @@ export function checkVersions(rootDir: string = ROOT_DIR): {
     });
   }
 
-  for (const t of targets) {
+  for (const t of [...targets, ...manifestTargets]) {
     t.matches = t.version === canonicalVersion;
   }
 
+  const enforcedTargets = options.sourcesOnly ? targets : [...targets, ...manifestTargets];
+  const skippedManifests = options.sourcesOnly ? manifestTargets : [];
+
   return {
     canonicalVersion,
-    targets,
-    ok: targets.every(t => t.matches),
+    targets: enforcedTargets,
+    skippedManifests,
+    ok: enforcedTargets.every(t => t.matches),
   };
 }
 
@@ -215,11 +224,15 @@ function main(): void {
   const command = args[0] || 'check';
 
   if (command === 'check') {
-    const result = checkVersions(ROOT_DIR);
+    const sourcesOnly = args.includes('--sources-only');
+    const result = checkVersions(ROOT_DIR, { sourcesOnly });
     console.log(`Canonical version (package.json): ${result.canonicalVersion}`);
     for (const t of result.targets) {
       const status = t.matches ? 'OK' : 'DRIFT';
       console.log(`  [${status}] ${t.label}: ${t.version ?? '(missing)'}`);
+    }
+    for (const t of result.skippedManifests) {
+      console.log(`  [INFO] ${t.label}: ${t.version ?? '(missing)'} (rebuilt on release)`);
     }
     if (!result.ok) {
       console.error('\nVersion drift detected. Run "npm run version:sync" (and "npm run build:vsix" if manifest drifted).');

@@ -40,8 +40,8 @@ jobs:
       - name: Type-check (lint)
         run: npm run lint
 
-      - name: Verify version targets are synced
-        run: npm run version:check
+      - name: Verify source version targets are synced
+        run: npm run version:check -- --sources-only
 
       - name: Run full unit + smoke test suite
         run: npx tsx scripts/test_runner.ts --suite=unit-full,modules,debugger,llvm-unit,core,smoke
