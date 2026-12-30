@@ -38890,7 +38890,7 @@ var Formatter = class _Formatter {
         const exportPrefix = stmt.isExported ? "export " : "";
         const typeParams = stmt.typeParams && stmt.typeParams.length > 0 ? `<${stmt.typeParams.map((tp) => typeParamToString(tp)).join(", ")}>` : "";
         const params = stmt.params.map((p) => `${p.name}: ${this.formatType(p.type)}`).join(", ");
-        const retType = stmt.returnType ? `: ${this.formatType(stmt.returnType)}` : "";
+        const retType = stmt.returnType && !stmt.returnTypeInferred ? `: ${this.formatType(stmt.returnType)}` : "";
         this.indentLevel++;
         let bodyLines;
         if (stmt.body.kind === "e_block") {

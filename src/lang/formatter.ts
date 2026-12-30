@@ -63,7 +63,10 @@ export class Formatter {
         const params = stmt.params
           .map(p => `${p.name}: ${this.formatType(p.type)}`)
           .join(', ');
-        const retType = stmt.returnType ? `: ${this.formatType(stmt.returnType)}` : '';
+        const retType =
+          stmt.returnType && !stmt.returnTypeInferred
+            ? `: ${this.formatType(stmt.returnType)}`
+            : '';
 
         this.indentLevel++;
         let bodyLines: string;

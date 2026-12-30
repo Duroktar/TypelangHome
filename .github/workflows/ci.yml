@@ -43,8 +43,8 @@ jobs:
       - name: Verify version targets are synced
         run: npm run version:check
 
-      - name: Run smoke test suite
-        run: npm run test:smoke
+      - name: Run full unit + smoke test suite
+        run: npx tsx scripts/test_runner.ts --suite=unit-full,modules,debugger,llvm-unit,core,smoke
 
       - name: Build web app and CLI bundle
         run: |
