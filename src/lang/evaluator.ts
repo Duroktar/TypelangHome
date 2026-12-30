@@ -25,6 +25,7 @@ import {
   EXPLICIT_STDLIB_CTORS,
   getExplicitImportOwner,
 } from './stdlibRegistry';
+import { registerRaylibAndImGuiRuntime } from './graphics_stdlib';
 import {
   CoopHostRuntime,
   TLHostRuntime,
@@ -1672,6 +1673,7 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   nodeEnv.vars.set('now', () => Date.now());
   for (const name of nodeEnv.vars.keys()) nodeEnv.exports.add(name);
   registerStdModule('Node', nodeEnv);
+  registerRaylibAndImGuiRuntime(registerStdModule, stdout);
 
   return env;
 }

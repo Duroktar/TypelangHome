@@ -886,6 +886,8 @@ println(to_string(res));
           ['OS', 'let a = OS.args()'],
           ['FS', 'let e = FS.exists("x")'],
           ['DOM', 'let t = DOM.now()'],
+          ['Raylib', 'let w = Raylib.getScreenWidth()'],
+          ['ImGui', 'let b = ImGui.button("Go")'],
           ['Node', 'let t = Node.now()'],
           ['Math', 'let x = Math.sqrt(9)'],
           ['JSON', 'let s = JSON.stringify(1)'],

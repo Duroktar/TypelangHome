@@ -77,6 +77,10 @@ export class JSSandbox {
         }
         win._tl_music_loops = {};
       }
+      if (typeof win._tl_raylib_cleanup === 'function') {
+        try { win._tl_raylib_cleanup(); } catch (_) {}
+        win._tl_raylib_cleanup = null;
+      }
       if (win._tl_actx) {
         try {
           if (win._tl_actx.state === 'running') {

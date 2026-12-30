@@ -2400,6 +2400,104 @@ type Atomic`,
         example: 'let ok = Sync.compareAndSwap(hits, 0, 1)'
       }
     ]
+  },
+  {
+    id: 'Raylib',
+    name: 'Raylib',
+    category: 'Runtime',
+    tagline: '2D Graphics, Game Loop, Input, Collisions & Audio',
+    description: 'Easy-to-use Raylib-inspired graphics standard library for building interactive 2D games, simulations, and visualizations directly on an auto-managed HiDPI canvas in the browser (with headless CLI stubs).',
+    typeDefinition: `module Raylib`,
+    typeLangSource: `module Raylib {
+  export function initWindow(width: number, height: number, title: string): void
+  export function runLoop(updateFn: () => void): void
+  export function beginDrawing(): void
+  export function endDrawing(): void
+  export function clearBackground(col: string): void
+  export function drawCircle(cx: number, cy: number, r: number, col: string): void
+  export function drawRectangle(x: number, y: number, w: number, h: number, col: string): void
+  export function drawText(text: string, x: number, y: number, fontSize: number, col: string): void
+  export function isKeyDown(key: number): boolean
+  export function getMouseX(): number
+  export function getMouseY(): number
+}`,
+    jsSource: `const $Raylib = { initWindow, runLoop, beginDrawing, endDrawing, clearBackground, drawCircle, drawRectangle, drawText, isKeyDown, getMouseX, getMouseY };`,
+    functions: [
+      { name: 'initWindow', signature: 'initWindow(width: number, height: number, title: string): void', description: 'Creates a HiDPI drawing window with chrome and binds keyboard/mouse input.', typeLangImpl: 'function initWindow(width: number, height: number, title: string): void', jsImpl: '(w, h, title) => $Raylib.initWindow(w, h, title)', example: 'Raylib.initWindow(680, 400, "My Game")' },
+      { name: 'closeWindow', signature: 'closeWindow(): void', description: 'Stops the active loop and tears down input listeners.', typeLangImpl: 'function closeWindow(): void', jsImpl: '() => $Raylib.closeWindow()', example: 'Raylib.closeWindow()' },
+      { name: 'setTargetFPS', signature: 'setTargetFPS(fps: number): void', description: 'Sets the target frame rate hint for the window.', typeLangImpl: 'function setTargetFPS(fps: number): void', jsImpl: '(fps) => $Raylib.setTargetFPS(fps)', example: 'Raylib.setTargetFPS(60)' },
+      { name: 'runLoop', signature: 'runLoop(updateFn: () => void): void', description: 'Starts a managed requestAnimationFrame loop that automatically stops on reload.', typeLangImpl: 'function runLoop(updateFn: () => void): void', jsImpl: '(fn) => $Raylib.runLoop(fn)', example: 'Raylib.runLoop(fn() { Raylib.beginDrawing(); Raylib.clearBackground(Raylib.DARKSLATE); Raylib.endDrawing(); })' },
+      { name: 'beginDrawing', signature: 'beginDrawing(): void', description: 'Begins a new frame and updates delta time, FPS, and mouse deltas.', typeLangImpl: 'function beginDrawing(): void', jsImpl: '() => $Raylib.beginDrawing()', example: 'Raylib.beginDrawing()' },
+      { name: 'endDrawing', signature: 'endDrawing(): void', description: 'Finalizes the frame and flushes per-frame pressed/released input queues.', typeLangImpl: 'function endDrawing(): void', jsImpl: '() => $Raylib.endDrawing()', example: 'Raylib.endDrawing()' },
+      { name: 'clearBackground', signature: 'clearBackground(col: string): void', description: 'Clears the entire canvas with the specified color.', typeLangImpl: 'function clearBackground(col: string): void', jsImpl: '(col) => $Raylib.clearBackground(col)', example: 'Raylib.clearBackground(Raylib.DARKSLATE)' },
+      { name: 'getFrameTime', signature: 'getFrameTime(): number', description: 'Returns clamped delta time in seconds for the last frame.', typeLangImpl: 'function getFrameTime(): number', jsImpl: '() => $Raylib.getFrameTime()', example: 'let dt = Raylib.getFrameTime()' },
+      { name: 'getFPS', signature: 'getFPS(): number', description: 'Returns the smoothed current frames per second.', typeLangImpl: 'function getFPS(): number', jsImpl: '() => $Raylib.getFPS()', example: 'let fps = Raylib.getFPS()' },
+      { name: 'color', signature: 'color(r: number, g: number, b: number, a: number): string', description: 'Creates an RGBA color string from 0-255 channels.', typeLangImpl: 'function color(r: number, g: number, b: number, a: number): string', jsImpl: '(r, g, b, a) => $Raylib.color(r, g, b, a)', example: 'Raylib.color(99, 102, 241, 200)' },
+      { name: 'rgb', signature: 'rgb(r: number, g: number, b: number): string', description: 'Creates an opaque RGB color string from 0-255 channels.', typeLangImpl: 'function rgb(r: number, g: number, b: number): string', jsImpl: '(r, g, b) => $Raylib.rgb(r, g, b)', example: 'Raylib.rgb(34, 211, 238)' },
+      { name: 'fade', signature: 'fade(col: string, alpha: number): string', description: 'Returns a color with updated opacity in [0, 1].', typeLangImpl: 'function fade(col: string, alpha: number): string', jsImpl: '(c, a) => $Raylib.fade(c, a)', example: 'Raylib.fade(Raylib.CYAN, 0.35)' },
+      { name: 'drawLine', signature: 'drawLine(x1: number, y1: number, x2: number, y2: number, col: string): void', description: 'Draws a 1px line segment between two points.', typeLangImpl: 'function drawLine(x1: number, y1: number, x2: number, y2: number, col: string): void', jsImpl: '(...a) => $Raylib.drawLine(...a)', example: 'Raylib.drawLine(0, 0, 100, 100, Raylib.CYAN)' },
+      { name: 'drawLineEx', signature: 'drawLineEx(x1: number, y1: number, x2: number, y2: number, thick: number, col: string): void', description: 'Draws a rounded-cap line with custom stroke width.', typeLangImpl: 'function drawLineEx(x1: number, y1: number, x2: number, y2: number, thick: number, col: string): void', jsImpl: '(...a) => $Raylib.drawLineEx(...a)', example: 'Raylib.drawLineEx(10, 10, 120, 80, 3, Raylib.INDIGO)' },
+      { name: 'drawRectangle', signature: 'drawRectangle(x: number, y: number, w: number, h: number, col: string): void', description: 'Draws a filled rectangle.', typeLangImpl: 'function drawRectangle(x: number, y: number, w: number, h: number, col: string): void', jsImpl: '(...a) => $Raylib.drawRectangle(...a)', example: 'Raylib.drawRectangle(20, 20, 120, 60, Raylib.INDIGO)' },
+      { name: 'drawRectangleRounded', signature: 'drawRectangleRounded(x: number, y: number, w: number, h: number, roundness: number, col: string): void', description: 'Draws a filled rounded rectangle.', typeLangImpl: 'function drawRectangleRounded(x: number, y: number, w: number, h: number, roundness: number, col: string): void', jsImpl: '(...a) => $Raylib.drawRectangleRounded(...a)', example: 'Raylib.drawRectangleRounded(20, 20, 120, 40, 0.4, Raylib.INDIGO)' },
+      { name: 'drawRectangleGradientV', signature: 'drawRectangleGradientV(x: number, y: number, w: number, h: number, topCol: string, bottomCol: string): void', description: 'Draws a vertically shaded gradient rectangle.', typeLangImpl: 'function drawRectangleGradientV(x: number, y: number, w: number, h: number, topCol: string, bottomCol: string): void', jsImpl: '(...a) => $Raylib.drawRectangleGradientV(...a)', example: 'Raylib.drawRectangleGradientV(0, 0, 680, 400, "#090f20", "#111b36")' },
+      { name: 'drawCircle', signature: 'drawCircle(cx: number, cy: number, r: number, col: string): void', description: 'Draws a filled circle.', typeLangImpl: 'function drawCircle(cx: number, cy: number, r: number, col: string): void', jsImpl: '(...a) => $Raylib.drawCircle(...a)', example: 'Raylib.drawCircle(200, 150, 24, Raylib.EMERALD)' },
+      { name: 'drawCircleGradient', signature: 'drawCircleGradient(cx: number, cy: number, r: number, innerCol: string, outerCol: string): void', description: 'Draws a radial glow/gradient circle.', typeLangImpl: 'function drawCircleGradient(cx: number, cy: number, r: number, innerCol: string, outerCol: string): void', jsImpl: '(...a) => $Raylib.drawCircleGradient(...a)', example: 'Raylib.drawCircleGradient(200, 150, 48, Raylib.fade(Raylib.CYAN, 0.4), Raylib.BLANK)' },
+      { name: 'drawPoly', signature: 'drawPoly(cx: number, cy: number, sides: number, r: number, rotDeg: number, col: string): void', description: 'Draws a regular filled polygon.', typeLangImpl: 'function drawPoly(cx: number, cy: number, sides: number, r: number, rotDeg: number, col: string): void', jsImpl: '(...a) => $Raylib.drawPoly(...a)', example: 'Raylib.drawPoly(320, 200, 6, 30, 0, Raylib.GOLD)' },
+      { name: 'drawGrid', signature: 'drawGrid(slices: number, spacing: number, col: string): void', description: 'Draws a 2D reference grid across the viewport.', typeLangImpl: 'function drawGrid(slices: number, spacing: number, col: string): void', jsImpl: '(...a) => $Raylib.drawGrid(...a)', example: 'Raylib.drawGrid(20, 32, "rgba(148,163,184,0.12)")' },
+      { name: 'drawText', signature: 'drawText(text: string, x: number, y: number, fontSize: number, col: string): void', description: 'Draws crisp monospace text at the given position.', typeLangImpl: 'function drawText(text: string, x: number, y: number, fontSize: number, col: string): void', jsImpl: '(...a) => $Raylib.drawText(...a)', example: 'Raylib.drawText("Hello Raylib!", 20, 20, 18, Raylib.RAYWHITE)' },
+      { name: 'drawFPS', signature: 'drawFPS(x: number, y: number): void', description: 'Draws a color-coded FPS readout.', typeLangImpl: 'function drawFPS(x: number, y: number): void', jsImpl: '(x, y) => $Raylib.drawFPS(x, y)', example: 'Raylib.drawFPS(16, 16)' },
+      { name: 'isKeyDown', signature: 'isKeyDown(key: number): boolean', description: 'Returns true while the specified key code is held.', typeLangImpl: 'function isKeyDown(key: number): boolean', jsImpl: '(k) => $Raylib.isKeyDown(k)', example: 'if (Raylib.isKeyDown(Raylib.KEY_D)) { x = x + 4 }' },
+      { name: 'isKeyPressed', signature: 'isKeyPressed(key: number): boolean', description: 'Returns true on the frame a key was pressed.', typeLangImpl: 'function isKeyPressed(key: number): boolean', jsImpl: '(k) => $Raylib.isKeyPressed(k)', example: 'if (Raylib.isKeyPressed(Raylib.KEY_SPACE)) { jump() }' },
+      { name: 'getMouseX', signature: 'getMouseX(): number', description: 'Returns cursor X position in canvas coordinates.', typeLangImpl: 'function getMouseX(): number', jsImpl: '() => $Raylib.getMouseX()', example: 'let mx = Raylib.getMouseX()' },
+      { name: 'getMouseY', signature: 'getMouseY(): number', description: 'Returns cursor Y position in canvas coordinates.', typeLangImpl: 'function getMouseY(): number', jsImpl: '() => $Raylib.getMouseY()', example: 'let my = Raylib.getMouseY()' },
+      { name: 'checkCollisionCircleRec', signature: 'checkCollisionCircleRec(cx: number, cy: number, r: number, rx: number, ry: number, rw: number, rh: number): boolean', description: 'Checks overlap between a circle and an axis-aligned rectangle.', typeLangImpl: 'function checkCollisionCircleRec(cx: number, cy: number, r: number, rx: number, ry: number, rw: number, rh: number): boolean', jsImpl: '(...a) => $Raylib.checkCollisionCircleRec(...a)', example: 'Raylib.checkCollisionCircleRec(bx, by, br, px, py, pw, ph)' },
+      { name: 'playSound', signature: 'playSound(freq: number, duration: number, waveType: string, volume: number): void', description: 'Plays a synthesized Web Audio tone for game SFX.', typeLangImpl: 'function playSound(freq: number, duration: number, waveType: string, volume: number): void', jsImpl: '(...a) => $Raylib.playSound(...a)', example: 'Raylib.playSound(440, 0.06, "triangle", 0.05)' }
+    ]
+  },
+  {
+    id: 'ImGui',
+    name: 'ImGui',
+    category: 'Runtime',
+    tagline: 'Immediate-Mode GUI (Dear ImGui style) for Tools & HUDs',
+    description: 'Canvas-rendered immediate-mode UI library inspired by Dear ImGui. Supports draggable floating windows, collapsible panels, tabs, sliders, drag floats, combos, text inputs, color swatches, progress bars, and live plots. Attaches directly to Raylib or runs standalone.',
+    typeDefinition: `module ImGui`,
+    typeLangSource: `module ImGui {
+  export function init(width: number, height: number, title: string): void
+  export function newFrame(): void
+  export function begin(title: string, x: number, y: number, w: number, h: number): boolean
+  export function end(): void
+  export function render(): void
+  export function button(label: string): boolean
+  export function checkbox(label: string, checked: boolean): boolean
+  export function sliderFloat(label: string, value: number, min: number, max: number): number
+  export function sliderInt(label: string, value: number, min: number, max: number): number
+  export function plotLines(label: string, values: number[], min: number, max: number, height: number): void
+}`,
+    jsSource: `const $ImGui = { init, newFrame, begin, end, render, button, checkbox, sliderFloat, sliderInt, plotLines };`,
+    functions: [
+      { name: 'init', signature: 'init(width: number, height: number, title: string): void', description: 'Initializes a standalone ImGui window backed by Raylib.', typeLangImpl: 'function init(width: number, height: number, title: string): void', jsImpl: '(w, h, t) => $ImGui.init(w, h, t)', example: 'ImGui.init(720, 440, "Tool Studio")' },
+      { name: 'runLoop', signature: 'runLoop(drawFn: () => void): void', description: 'Runs an immediate-mode loop with automatic beginDrawing/newFrame/render/endDrawing.', typeLangImpl: 'function runLoop(drawFn: () => void): void', jsImpl: '(fn) => $ImGui.runLoop(fn)', example: 'ImGui.runLoop(fn() { if (ImGui.begin("Panel", 20, 20, 260, 200)) { ImGui.text("Hello!") }; ImGui.end() })' },
+      { name: 'newFrame', signature: 'newFrame(): void', description: 'Begins an ImGui pass inside an existing Raylib frame.', typeLangImpl: 'function newFrame(): void', jsImpl: '() => $ImGui.newFrame()', example: 'ImGui.newFrame()' },
+      { name: 'begin', signature: 'begin(title: string, x: number, y: number, w: number, h: number): boolean', description: 'Starts a draggable, collapsible window; returns true if expanded.', typeLangImpl: 'function begin(title: string, x: number, y: number, w: number, h: number): boolean', jsImpl: '(...a) => $ImGui.begin(...a)', example: 'if (ImGui.begin("Inspector", 16, 16, 250, 320)) { ... }' },
+      { name: 'end', signature: 'end(): void', description: 'Closes the current ImGui window.', typeLangImpl: 'function end(): void', jsImpl: '() => $ImGui.end()', example: 'ImGui.end()' },
+      { name: 'render', signature: 'render(): void', description: 'Flushes deferred combo dropdowns and color picker overlays.', typeLangImpl: 'function render(): void', jsImpl: '() => $ImGui.render()', example: 'ImGui.render()' },
+      { name: 'setTheme', signature: 'setTheme(name: string): void', description: 'Switches theme between "dark", "indigo", "classic", and "light".', typeLangImpl: 'function setTheme(name: string): void', jsImpl: '(n) => $ImGui.setTheme(n)', example: 'ImGui.setTheme("indigo")' },
+      { name: 'text', signature: 'text(label: string): void', description: 'Draws a line of text inside the current window.', typeLangImpl: 'function text(label: string): void', jsImpl: '(s) => $ImGui.text(s)', example: 'ImGui.text("Hello ImGui")' },
+      { name: 'textColored', signature: 'textColored(label: string, col: string): void', description: 'Draws colored text.', typeLangImpl: 'function textColored(label: string, col: string): void', jsImpl: '(s, c) => $ImGui.textColored(s, c)', example: 'ImGui.textColored("Status: OK", "#34d399")' },
+      { name: 'button', signature: 'button(label: string): boolean', description: 'Draws a clickable button and returns true on the click frame.', typeLangImpl: 'function button(label: string): boolean', jsImpl: '(l) => $ImGui.button(l)', example: 'if (ImGui.button("Spawn")) { spawn() }' },
+      { name: 'checkbox', signature: 'checkbox(label: string, checked: boolean): boolean', description: 'Draws a toggle checkbox and returns the updated boolean.', typeLangImpl: 'function checkbox(label: string, checked: boolean): boolean', jsImpl: '(l, c) => $ImGui.checkbox(l, c)', example: 'paused = ImGui.checkbox("Paused", paused)' },
+      { name: 'sliderFloat', signature: 'sliderFloat(label: string, value: number, min: number, max: number): number', description: 'Draws a floating-point slider and returns the updated value.', typeLangImpl: 'function sliderFloat(label: string, value: number, min: number, max: number): number', jsImpl: '(...a) => $ImGui.sliderFloat(...a)', example: 'speed = ImGui.sliderFloat("Speed", speed, 0.1, 5.0)' },
+      { name: 'sliderInt', signature: 'sliderInt(label: string, value: number, min: number, max: number): number', description: 'Draws an integer slider and returns the updated integer.', typeLangImpl: 'function sliderInt(label: string, value: number, min: number, max: number): number', jsImpl: '(...a) => $ImGui.sliderInt(...a)', example: 'count = ImGui.sliderInt("Count", count, 1, 50)' },
+      { name: 'dragFloat', signature: 'dragFloat(label: string, value: number, speed: number, min: number, max: number): number', description: 'Draws a horizontal drag-to-scrub numeric box.', typeLangImpl: 'function dragFloat(label: string, value: number, speed: number, min: number, max: number): number', jsImpl: '(...a) => $ImGui.dragFloat(...a)', example: 'fov = ImGui.dragFloat("FOV", fov, 0.1, 20, 120)' },
+      { name: 'inputText', signature: 'inputText(label: string, text: string): string', description: 'Draws an editable single-line text input returning the updated string.', typeLangImpl: 'function inputText(label: string, text: string): string', jsImpl: '(l, t) => $ImGui.inputText(l, t)', example: 'title = ImGui.inputText("Title", title)' },
+      { name: 'combo', signature: 'combo(label: string, currentIdx: number, items: string[]): number', description: 'Draws a dropdown selector returning the selected index.', typeLangImpl: 'function combo(label: string, currentIdx: number, items: string[]): number', jsImpl: '(...a) => $ImGui.combo(...a)', example: 'mode = ImGui.combo("Mode", mode, ["A", "B", "C"])' },
+      { name: 'colorEdit', signature: 'colorEdit(label: string, colorHex: string): string', description: 'Draws a color swatch with a quick palette picker.', typeLangImpl: 'function colorEdit(label: string, colorHex: string): string', jsImpl: '(l, c) => $ImGui.colorEdit(l, c)', example: 'accent = ImGui.colorEdit("Accent", accent)' },
+      { name: 'collapsingHeader', signature: 'collapsingHeader(label: string, defaultOpen: boolean): boolean', description: 'Draws a collapsible section header returning whether it is open.', typeLangImpl: 'function collapsingHeader(label: string, defaultOpen: boolean): boolean', jsImpl: '(l, o) => $ImGui.collapsingHeader(l, o)', example: 'if (ImGui.collapsingHeader("Stats", true)) { ... }' },
+      { name: 'tabBar', signature: 'tabBar(id: string, tabs: string[], activeIdx: number): number', description: 'Draws a horizontal tab selector returning the active tab index.', typeLangImpl: 'function tabBar(id: string, tabs: string[], activeIdx: number): number', jsImpl: '(...a) => $ImGui.tabBar(...a)', example: 'tab = ImGui.tabBar("tabs", ["General", "Style"], tab)' },
+      { name: 'progressBar', signature: 'progressBar(fraction: number, label: string): void', description: 'Draws a filled progress bar in [0, 1].', typeLangImpl: 'function progressBar(fraction: number, label: string): void', jsImpl: '(f, l) => $ImGui.progressBar(f, l)', example: 'ImGui.progressBar(0.65, "Loading 65%")' },
+      { name: 'plotLines', signature: 'plotLines(label: string, values: number[], min: number, max: number, height: number): void', description: 'Draws a live line sparkline plot.', typeLangImpl: 'function plotLines(label: string, values: number[], min: number, max: number, height: number): void', jsImpl: '(...a) => $ImGui.plotLines(...a)', example: 'ImGui.plotLines("FPS", fpsHist, 0, 75, 44)' },
+      { name: 'plotHistogram', signature: 'plotHistogram(label: string, values: number[], min: number, max: number, height: number): void', description: 'Draws a bar histogram chart.', typeLangImpl: 'function plotHistogram(label: string, values: number[], min: number, max: number, height: number): void', jsImpl: '(...a) => $ImGui.plotHistogram(...a)', example: 'ImGui.plotHistogram("Bins", bars, 0, 1, 56)' }
+    ]
   }
 ];
 

@@ -76,6 +76,8 @@ const DOM_SIGNATURES = [
   'window.',
   'getContext',
   'DOM.',
+  'Raylib.',
+  'ImGui.',
   'Canvas.',
   'requestAnimationFrame',
   'alert(',

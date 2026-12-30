@@ -1,6 +1,7 @@
 // Complete ES2022 / JavaScript Code Generator for TypeLang
 import { ALL_STDLIB_MODULE_SET } from './stdlibRegistry';
 import { STDLIB_MODULES } from './stdlibDocs';
+import { getRaylibJSRuntimeLines, getImGuiJSRuntimeLines } from './graphics_runtime_js';
 import {
   Program,
   Statement,
@@ -1534,7 +1535,10 @@ export class JSCodeGenerator {
       'const Node$envGet = $Node.envGet, Node$readFile = $Node.readFile, Node$writeFile = $Node.writeFile;',
       'const Node$stringify = $Node.stringify, Node$parse = $Node.parse, Node$now = $Node.now, Node$createApp = $Node.createApp;',
       'const Node$get = $Node.get, Node$post = $Node.post, Node$use = $Node.use, Node$listen = $Node.listen;',
-      'const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;'
+      'const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;',
+      '',
+      ...getRaylibJSRuntimeLines(),
+      ...getImGuiJSRuntimeLines()
     ];
 
     return lines.join('\n');

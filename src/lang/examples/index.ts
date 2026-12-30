@@ -56,6 +56,9 @@ import { example52ExportPrivacyAndModules } from "./52_export_privacy_and_module
 import { example53PureSwitchLoopsRanges } from "./53_pure_switch_loops_ranges";
 import { example54CoreIrLlvmParity } from "./54_core_ir_llvm_parity";
 import { example55ExternFfiAndDomPreview } from "./55_extern_ffi_and_dom_preview";
+import { example56RaylibBouncePlayground } from "./56_raylib_bounce_playground";
+import { example57ImguiControlStudio } from "./57_imgui_control_studio";
+import { example58RaylibImguiSceneEditor } from "./58_raylib_imgui_scene_editor";
 
 export const EXAMPLES: ExampleProgram[] = [
   example01GadtEval,
@@ -113,6 +116,9 @@ export const EXAMPLES: ExampleProgram[] = [
   example53PureSwitchLoopsRanges,
   example54CoreIrLlvmParity,
   example55ExternFfiAndDomPreview,
+  example56RaylibBouncePlayground,
+  example57ImguiControlStudio,
+  example58RaylibImguiSceneEditor,
 ];
 
 export {
@@ -171,4 +177,7 @@ export {
   example53PureSwitchLoopsRanges,
   example54CoreIrLlvmParity,
   example55ExternFfiAndDomPreview,
+  example56RaylibBouncePlayground,
+  example57ImguiControlStudio,
+  example58RaylibImguiSceneEditor,
 };

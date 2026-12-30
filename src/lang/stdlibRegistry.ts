@@ -39,6 +39,8 @@ export const EXPLICIT_IMPORT_STDLIB_MODULES = [
   'Net',
   'HTTP',
   'DOM',
+  'Raylib',
+  'ImGui',
   'Node',
   'IO',
   'Task',
