@@ -59,6 +59,11 @@ import { example55ExternFfiAndDomPreview } from "./55_extern_ffi_and_dom_preview
 import { example56RaylibBouncePlayground } from "./56_raylib_bounce_playground";
 import { example57ImguiControlStudio } from "./57_imgui_control_studio";
 import { example58RaylibImguiSceneEditor } from "./58_raylib_imgui_scene_editor";
+import { example59AsyncFuturesFanout } from "./59_async_futures_fanout";
+import { example60ParallelThreadsMapreduce } from "./60_parallel_threads_mapreduce";
+import { example61ChannelProducerConsumer } from "./61_channel_producer_consumer";
+import { example62SyncMutexAndAtomics } from "./62_sync_mutex_and_atomics";
+import { example63ConcurrentWorkerPool } from "./63_concurrent_worker_pool";
 
 export const EXAMPLES: ExampleProgram[] = [
   example01GadtEval,
@@ -119,6 +124,11 @@ export const EXAMPLES: ExampleProgram[] = [
   example56RaylibBouncePlayground,
   example57ImguiControlStudio,
   example58RaylibImguiSceneEditor,
+  example59AsyncFuturesFanout,
+  example60ParallelThreadsMapreduce,
+  example61ChannelProducerConsumer,
+  example62SyncMutexAndAtomics,
+  example63ConcurrentWorkerPool,
 ];
 
 export {
@@ -180,4 +190,9 @@ export {
   example56RaylibBouncePlayground,
   example57ImguiControlStudio,
   example58RaylibImguiSceneEditor,
+  example59AsyncFuturesFanout,
+  example60ParallelThreadsMapreduce,
+  example61ChannelProducerConsumer,
+  example62SyncMutexAndAtomics,
+  example63ConcurrentWorkerPool,
 };

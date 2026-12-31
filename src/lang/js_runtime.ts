@@ -229,6 +229,9 @@ export class JSSandbox {
           JSSandbox.activeTimeouts.push(id as any);
           return id;
         }
+        if (typeof globalThis.setTimeout === 'function') {
+          return globalThis.setTimeout(handler, timeout, ...args);
+        }
         return 0;
       };
 
@@ -236,6 +239,8 @@ export class JSSandbox {
         if (typeof window !== 'undefined' && id !== undefined) {
           window.clearTimeout(id);
           JSSandbox.activeTimeouts = JSSandbox.activeTimeouts.filter(x => x !== id);
+        } else if (id !== undefined && typeof globalThis.clearTimeout === 'function') {
+          globalThis.clearTimeout(id);
         }
       };
 

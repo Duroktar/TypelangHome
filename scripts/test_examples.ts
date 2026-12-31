@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { EXAMPLES } from '../src/lang/examples';
-import { checkSingleExample, ExampleCheckResult } from './example_worker';
+import { checkSingleExampleAsync, ExampleCheckResult } from './example_worker';
 
 export const SMOKE_EXAMPLE_IDS = new Set([
   'gadt_eval',
@@ -31,7 +31,7 @@ async function runIndicesInWorkers(indices: number[]): Promise<ExampleCheckResul
   const cpuCount = Math.max(1, Math.min(4, os.cpus().length || 2));
   const workerCount = Math.min(cpuCount, indices.length);
   if (workerCount <= 1) {
-    return indices.map(idx => checkSingleExample(EXAMPLES[idx], idx));
+    return Promise.all(indices.map(idx => checkSingleExampleAsync(EXAMPLES[idx], idx)));
   }
 
   const buckets: number[][] = Array.from({ length: workerCount }, () => []);
@@ -85,10 +85,10 @@ export async function runExampleTests(options: ExampleSuiteOptions = {}): Promis
       results = await runIndicesInWorkers(selectedIndices);
     } catch {
       // Safe fallback to single-process execution if worker loader flags differ
-      results = selectedIndices.map(idx => checkSingleExample(EXAMPLES[idx], idx));
+      results = await Promise.all(selectedIndices.map(idx => checkSingleExampleAsync(EXAMPLES[idx], idx)));
     }
   } else {
-    results = selectedIndices.map(idx => checkSingleExample(EXAMPLES[idx], idx));
+    results = await Promise.all(selectedIndices.map(idx => checkSingleExampleAsync(EXAMPLES[idx], idx)));
   }
 
   const errors: string[] = [];
