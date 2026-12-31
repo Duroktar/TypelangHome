@@ -21666,7 +21666,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.8.0";
+    TYPELANG_VERSION = "0.9.0";
   }
 });
 

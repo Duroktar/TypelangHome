@@ -2,6 +2,14 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.9.0] - 2026-12-31
+
+Added a complete Standard Library Reference page on the website and a GitHub Pages deployment workflow with subpath-safe asset and manifest loading.
+
+- Added the dedicated Standard Library Reference page (`?view=stdlib` / `#stdlib`) covering all 42 modules (298 APIs, including newly documented `Map`, `Set`, `JSON`, `OS`, `FS`, and full `Array`, `String`, and `Math` surfaces), built-in types/constructors, and 22 global prelude functions with search (`/`), scope filtering, deep links, and Playground snippets.
+- Added `.github/workflows/pages.yml` to type-check, build, and deploy the static site to GitHub Pages on pushes to `main` (and manual dispatch) with `.nojekyll` and `404.html` SPA fallback.
+- Updated `vite.config.ts`, `src/lang/releases.ts`, and `TargetBenchmarksSection.tsx` to respect `BASE_URL` / `VITE_BASE_PATH` on GitHub Pages subpath deployments.
+
 ## [0.8.0] - 2026-12-30
 
 Added `Path`, `Base64`, `URL`, and `Time` standard library modules with full multi-target parity (TypeScript evaluator, ES2022 JS, LLVM IR / SSA VM, strict ISO C11, WASI, and freestanding Browser WASM), upgraded tuple/record exhaustiveness and switch diagnostics, added CLI shell completions, and pointed website downloads directly to GitHub Releases.
