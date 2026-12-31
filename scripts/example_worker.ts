@@ -5,6 +5,7 @@ import { Lexer } from '../src/lang/lexer';
 import { Parser } from '../src/lang/parser';
 import { JSCodeGenerator } from '../src/lang/codegen_js';
 import { JSSandbox } from '../src/lang/js_runtime';
+import { sharedNetBridge } from '../src/lang/net_bridge';
 
 export interface ExampleCheckResult {
   index: number;
@@ -108,6 +109,10 @@ export async function checkSingleExampleAsync(ex: ExampleProgram, index: number)
 }
 
 if (parentPort && workerData && Array.isArray(workerData.indices)) {
+  if (process.env.TYPELANG_REAL_SLEEP !== '1') {
+    (globalThis as any).__tlMockSleep = true;
+    sharedNetBridge.setSleepOverride(() => {});
+  }
   const indices: number[] = workerData.indices;
   Promise.all(indices.map(idx => checkSingleExampleAsync(EXAMPLES[idx], idx))).then(results => {
     parentPort!.postMessage(results);

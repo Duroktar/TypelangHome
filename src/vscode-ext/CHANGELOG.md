@@ -2,6 +2,15 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.9.1] - 2026-12-31
+
+Updated the native compiler installer to download directly from GitHub Releases by default, added live streaming stdout in the CLI and playground, and fixed the WASI runtime build.
+
+- Defaulted `TypeLang: Install Native Compiler` to fetch `native-manifest.json` from GitHub Releases latest when `typelang.compiler.downloadBaseUrl` is empty, updated the setting description, and pointed non-`linux-x64` build instructions to `selfhost/pass7_bootstrap.tl` with an **Open Releases** button.
+- Fixed WASI compilation in `runtime/tl_llvm_runtime.c` by exposing `tl_trim_ascii_span` when `__wasi__` is defined.
+- Added live stdout streaming to `typelang run` (LLVM VM and `--engine=js`) and the web playground worker, plus a mock sleep override enabled automatically in the test runner (opt out with `TYPELANG_REAL_SLEEP=1`).
+- Updated `.github/workflows/pages.yml` to sync the latest release manifests before building and trigger manually via `workflow_dispatch` only.
+
 ## [0.9.0] - 2026-12-31
 
 Added a complete Standard Library Reference page on the website and a GitHub Pages deployment workflow with subpath-safe asset and manifest loading.

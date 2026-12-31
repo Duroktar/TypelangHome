@@ -30,6 +30,8 @@ export interface WorkerResponse {
   nodeCode?: string;
   formattedCode?: string;
   error?: string;
+  partial?: boolean;
+  stdoutChunk?: string;
 }
 
 const processDiagnostics = (rawDiagnostics: Diagnostic[], combinedSource: string, mapEntries: { fileId: string; filename: string; startLine: number; endLine: number; content: string }[]) => {
@@ -136,7 +138,18 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
         return;
       }
 
-      const evaluator = new Evaluator();
+      const evaluator = new Evaluator({
+        onStdout: (chunk) => {
+          const partialMsg: WorkerResponse = {
+            id: req.id,
+            action: 'eval',
+            success: true,
+            partial: true,
+            stdoutChunk: chunk
+          };
+          self.postMessage(partialMsg);
+        }
+      });
       const evalResult = evaluator.evalProgram(ast);
 
       const response: WorkerResponse = {

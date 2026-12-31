@@ -3,6 +3,8 @@ import { Parser } from './parser';
 import { CoreLowerer } from './core_lower';
 import { CoreLLVMCodeGen } from './core_codegen_llvm';
 import { LLVMInterpreter } from './llvm_interpreter';
+import { Evaluator } from './evaluator';
+import { sharedNetBridge } from './net_bridge';
 
 export interface LLVMTestCase {
   name: string;
@@ -759,6 +761,72 @@ export const llvmTestCases: LLVMTestCase[] = [
       const expected = ['2', '10', 'true', '30', '9', '-99', '21'].join('\n');
       if (out !== expected) {
         throw new Error(`Expected LLVM VM output ${JSON.stringify(expected)}, got ${JSON.stringify(out)}`);
+      }
+    }
+  },
+  {
+    name: 'Streaming stdout interleaves with mocked sleep (Evaluator & LLVM VM)',
+    stage: 12,
+    code: `
+import Async;
+import OS;
+import Time;
+println("start");
+Async.await(Async.sleep(1000));
+println("once");
+OS.sleep(500);
+println("twice");
+Time.sleep(250);
+println("done");
+    `,
+    validate: (llvmIR: string) => {
+      const expectedEvents = [
+        'out:start\n',
+        'sleep:1000',
+        'out:once\n',
+        'sleep:500',
+        'out:twice\n',
+        'sleep:250',
+        'out:done\n',
+      ];
+      const prevOverride = sharedNetBridge.getSleepOverride();
+      const events: string[] = [];
+      try {
+        sharedNetBridge.setSleepOverride((ms) => events.push(`sleep:${ms}`));
+
+        // 1. LLVMInterpreter streaming order
+        const llvmRes = new LLVMInterpreter().execute(llvmIR, {
+          onStdout: (chunk) => events.push(`out:${chunk}`),
+        });
+        if (llvmRes.exitCode !== 0 || llvmRes.error) {
+          throw new Error(`LLVM VM failed: ${llvmRes.error || llvmRes.exitCode}`);
+        }
+        if (JSON.stringify(events) !== JSON.stringify(expectedEvents)) {
+          throw new Error(`LLVM VM stream order mismatch:\n  expected: ${JSON.stringify(expectedEvents)}\n  got:      ${JSON.stringify(events)}`);
+        }
+
+        // 2. Evaluator streaming order
+        events.length = 0;
+        const ast = new Parser(new Lexer(`
+import Async;
+import OS;
+import Time;
+println("start");
+Async.await(Async.sleep(1000));
+println("once");
+OS.sleep(500);
+println("twice");
+Time.sleep(250);
+println("done");
+        `).tokenize()).parseProgram();
+        new Evaluator({
+          onStdout: (chunk) => events.push(`out:${chunk}`),
+        }).evalProgram(ast);
+        if (JSON.stringify(events) !== JSON.stringify(expectedEvents)) {
+          throw new Error(`Evaluator stream order mismatch:\n  expected: ${JSON.stringify(expectedEvents)}\n  got:      ${JSON.stringify(events)}`);
+        }
+      } finally {
+        sharedNetBridge.setSleepOverride(prevOverride);
       }
     }
   }

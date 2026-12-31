@@ -26,6 +26,7 @@ import { runCodegenTestSuite } from '../src/lang/tests_codegen';
 import { runCoreTests } from './test_core';
 import { runCliTests } from './test_cli';
 import { runExampleTests } from './test_examples';
+import { sharedNetBridge } from '../src/lang/net_bridge';
 
 export type SuiteName =
   | 'unit'
@@ -123,6 +124,14 @@ export async function runTestSuites(options: UnifiedRunOptions = {}): Promise<{
   const records: SuiteExecutionRecord[] = [];
   let aborted = false;
 
+  const useRealSleep = process.env.TYPELANG_REAL_SLEEP === '1';
+  const prevGlobalMock = (globalThis as any).__tlMockSleep;
+  if (!useRealSleep) {
+    (globalThis as any).__tlMockSleep = true;
+    sharedNetBridge.setSleepOverride(() => {});
+  }
+
+  try {
   for (const suite of suites) {
     if (aborted) break;
     const t0 = performance.now();
@@ -258,6 +267,16 @@ export async function runTestSuites(options: UnifiedRunOptions = {}): Promise<{
     } else {
       const noteStr = rec.notes ? ` (${rec.notes})` : '';
       console.log(`✅ [${rec.suite}] ${rec.passed}/${rec.total} passed in ${formatMs(rec.durationMs)}${noteStr}`);
+    }
+  }
+  } finally {
+    if (!useRealSleep) {
+      sharedNetBridge.setSleepOverride(null);
+      if (prevGlobalMock === undefined) {
+        delete (globalThis as any).__tlMockSleep;
+      } else {
+        (globalThis as any).__tlMockSleep = prevGlobalMock;
+      }
     }
   }
 

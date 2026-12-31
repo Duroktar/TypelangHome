@@ -17487,7 +17487,10 @@ function buildInlineNetBridgeJS(varName = "$netBridge") {
   const _pairsToMap = (pairs) => { const m = new Map(); if (Array.isArray(pairs)) { for (const p of pairs) { if (Array.isArray(p) && p.length >= 2) m.set(String(p[0]).toLowerCase(), String(p[1])); } } return m; };
   const _hdrsToPairs = (h) => { if (h instanceof Map) return Array.from(h.entries()).map(([k, v]) => [String(k), String(v)]); if (h && typeof h === 'object') return Object.entries(h).map(([k, v]) => [String(k), String(v)]); return []; };
   const _sleep = (ms) => {
-    const d = Math.max(0, Math.trunc(Number(ms) || 0)); if (d <= 0) return;
+    const d = Math.max(0, Math.trunc(Number(ms) || 0));
+    const m = typeof globalThis !== 'undefined' ? globalThis.__tlMockSleep : undefined;
+    if (typeof m === 'function') { m(d); return; }
+    if (m === true || d <= 0) return;
     if (typeof SharedArrayBuffer !== 'undefined' && typeof Atomics !== 'undefined') { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, d); return; } catch {} }
     const end = Date.now() + Math.min(d, 5000); while (Date.now() < end) {}
   };
@@ -18007,6 +18010,7 @@ parentPort.on('message', async (msg) => {
         this.ctrl = null;
         this.dataView = null;
         this.lastErr = "";
+        this.sleepOverride = null;
       }
       ensureWorker() {
         if (this.worker) return true;
@@ -18168,8 +18172,24 @@ parentPort.on('message', async (msg) => {
         const n = this.send(sock, raw);
         return n > 0;
       }
+      setSleepOverride(fn) {
+        this.sleepOverride = fn;
+      }
+      getSleepOverride() {
+        return this.sleepOverride;
+      }
       sleep(ms) {
         const delay = Math.max(0, Math.trunc(Number(ms) || 0));
+        if (this.sleepOverride) {
+          this.sleepOverride(delay);
+          return;
+        }
+        const mock = typeof globalThis !== "undefined" ? globalThis.__tlMockSleep : void 0;
+        if (typeof mock === "function") {
+          mock(delay);
+          return;
+        }
+        if (mock === true) return;
         if (delay <= 0) return;
         if (typeof SharedArrayBuffer !== "undefined" && typeof Atomics !== "undefined") {
           try {
@@ -20199,7 +20219,7 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   for (const name of nodeEnv.vars.keys()) nodeEnv.exports.add(name);
   registerStdModule("Node", nodeEnv);
   registerRaylibAndImGuiRuntime(registerStdModule, stdout);
-  registerPathAndBase64Runtime(registerStdModule);
+  registerPathAndBase64Runtime(registerStdModule, (ms) => sharedNetBridge.sleep(ms));
   return env;
 }
 function formatValue(val, visited = /* @__PURE__ */ new Set()) {
@@ -20257,6 +20277,7 @@ var init_evaluator = __esm({
         this.allowUnsafeEval = Boolean(options.allowUnsafeEval);
         this.debugHook = options.debugHook;
         this.runtime = options.runtime;
+        this.onStdout = options.onStdout;
       }
       evalExpression(expr, env) {
         const prevHook = this.debugHook;
@@ -20277,9 +20298,9 @@ var init_evaluator = __esm({
         } else {
           this.stdout = [];
         }
-        if (this.debugHook?.onStdout) {
-          const hookOnStdout = this.debugHook.onStdout;
-          const origPush = this.stdout.push.bind(this.stdout);
+        const hookOnStdout = this.onStdout ?? this.debugHook?.onStdout;
+        const origPush = hookOnStdout ? this.stdout.push.bind(this.stdout) : null;
+        if (hookOnStdout && origPush) {
           this.stdout.push = (...items) => {
             const res = origPush(...items);
             for (const item of items) {
@@ -20303,6 +20324,10 @@ var init_evaluator = __esm({
             }
           }
           throw err;
+        } finally {
+          if (origPush) {
+            this.stdout.push = origPush;
+          }
         }
         const end = performance.now();
         return {
@@ -21666,7 +21691,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.9.0";
+    TYPELANG_VERSION = "0.9.1";
   }
 });
 
@@ -27911,6 +27936,7 @@ var init_llvm_interpreter = __esm({
         this.virtualFiles = new Map(Object.entries(options.files || {}));
         this.onReadFile = options.onReadFile;
         this.onWriteFile = options.onWriteFile;
+        this.onStdout = options.onStdout;
         this.virtualStdin = typeof options.stdin === "string" ? options.stdin : null;
         this.onReadLine = options.onReadLine;
         this.hostRuntime = options.runtime || getRegisteredHostRuntime() || new CoopHostRuntime((fn, fnArgs) => this.invokeClosure(fn, fnArgs), "llvm-ssa-coop");
@@ -30401,6 +30427,7 @@ var init_llvm_interpreter = __esm({
           case "IO_prompt": {
             const msg = this.unwrapString(args[0]);
             if (msg.length > 0) {
+              if (this.onStdout) this.onStdout(msg);
               this.currentStdoutBuffer += msg;
             }
             if (this.onReadLine) {
@@ -30896,10 +30923,12 @@ var init_llvm_interpreter = __esm({
           case "puts": {
             const str = this.unwrapString(args[0]);
             this.stdout.push(str);
+            if (this.onStdout) this.onStdout(str + "\n");
             return { handled: true, value: str.length + 1 };
           }
           case "putchar": {
             const ch = String.fromCharCode(Number(args[0] || 0));
+            if (this.onStdout) this.onStdout(ch);
             this.currentStdoutBuffer += ch;
             if (ch === "\n") {
               this.stdout.push(this.currentStdoutBuffer.slice(0, -1));
@@ -31597,6 +31626,9 @@ var init_llvm_interpreter = __esm({
         return formatted;
       }
       appendStdout(text) {
+        if (this.onStdout && text.length > 0) {
+          this.onStdout(text);
+        }
         this.currentStdoutBuffer += text;
         if (this.currentStdoutBuffer.includes("\n")) {
           const parts = this.currentStdoutBuffer.split("\n");
@@ -31708,10 +31740,18 @@ ${icons.error} Run aborted due to type errors.`));
       programAst = proj.linkedProgram;
     }
     if (engine === "js") {
-      const evaluator = new Evaluator();
+      let streamed2 = false;
+      const evaluator = new Evaluator({
+        onStdout: (chunk) => {
+          streamed2 = true;
+          process.stdout.write(chunk);
+        }
+      });
       const evalRes = evaluator.evalProgram(programAst);
-      for (const chunk of evalRes.stdout) {
-        process.stdout.write(chunk);
+      if (!streamed2) {
+        for (const chunk of evalRes.stdout) {
+          process.stdout.write(chunk);
+        }
       }
       if (showTiming) {
         console.log(chalk3.dim(`
@@ -31723,9 +31763,15 @@ Finished in ${formatTime(performance.now() - totalStart)}`));
     const coreProgram = lowerer.lower(programAst);
     const codegen = new CoreLLVMCodeGen();
     const llvmIR = codegen.generate(coreProgram);
+    let streamed = false;
     const interpreter = new LLVMInterpreter();
-    const execResult = interpreter.execute(llvmIR);
-    if (execResult.stdout && execResult.stdout.length > 0) {
+    const execResult = interpreter.execute(llvmIR, {
+      onStdout: (chunk) => {
+        streamed = true;
+        process.stdout.write(chunk);
+      }
+    });
+    if (!streamed && execResult.stdout && execResult.stdout.length > 0) {
       for (const line of execResult.stdout) {
         process.stdout.write(line + "\n");
       }
@@ -38176,7 +38222,7 @@ var JSCodeGenerator = class _JSCodeGenerator {
       '  blockOn: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.blockOn === "function") return await crt.async.blockOn(f); return await $unwrapFuture(f); },',
       '  all: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.all === "function") return $tlFuture(crt.async.all(arr)); return $tlFuture(Promise.all((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
       '  race: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.race === "function") return $tlFuture(crt.async.race(arr)); return $tlFuture(Promise.race((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
-      "  sleep: (ms) => $tlFuture(new Promise((r) => setTimeout(() => r(null), Math.max(0, Number(ms) || 0)))),",
+      '  sleep: (ms) => { const d = Math.max(0, Number(ms) || 0); const m = typeof globalThis !== "undefined" ? globalThis.__tlMockSleep : undefined; if (typeof m === "function") { m(d); return $tlFuture(Promise.resolve(null)); } if (m === true || d <= 0) return $tlFuture(Promise.resolve(null)); return $tlFuture(new Promise((r) => setTimeout(() => r(null), d))); },',
       "  yieldNow: () => $tlFuture(Promise.resolve(null))",
       "};",
       "const Async$spawn = $Async.spawn, Async$resolve = $Async.resolve, Async$await = $Async.await, Async$blockOn = $Async.blockOn, Async$all = $Async.all, Async$race = $Async.race, Async$sleep = $Async.sleep, Async$yieldNow = $Async.yieldNow;",
@@ -67824,6 +67870,359 @@ Raylib.runLoop(fn() {
 `
 };
 
+// src/lang/examples/59_async_futures_fanout.ts
+var example59AsyncFuturesFanout = {
+  id: "async_futures_fanout",
+  name: "59. Async Futures & Fan-Out",
+  category: "Concurrency",
+  description: "Demonstrates Async.spawn, Async.resolve, Async.await, Async.blockOn, Async.all, Async.race, Async.sleep, and Async.yieldNow for structured async pipelines.",
+  verificationKind: "console",
+  expectedStdout: [
+    "=== Async Futures & Fan-Out ===",
+    "Resolved = 42",
+    "BlockOn = 99",
+    "Fan-out squares = [1, 4, 9, 16]",
+    "Fan-out sum = 30",
+    "Race winner = fast",
+    "Yield & sleep complete"
+  ],
+  code: `// 59. Async Futures & Fan-Out
+// Demonstrates every primitive in the Async module:
+// resolve, spawn, await, blockOn, all, race, yieldNow, and sleep.
+import Async
+
+println("=== Async Futures & Fan-Out ===");
+
+// 1. Lift an immediate value into a Future and await it.
+let ready = Async.resolve(42);
+println(concat("Resolved = ", to_string(Async.await(ready))));
+
+// 2. Spawn a deferred computation and wait with blockOn.
+let task = Async.spawn(() => 33 * 3);
+println(concat("BlockOn = ", to_string(Async.blockOn(task))));
+
+// 3. Fan-out multiple Futures concurrently and gather results with Async.all.
+function square(n: number): number {
+  n * n
+}
+
+let jobs = [
+  Async.spawn(() => square(1)),
+  Async.spawn(() => square(2)),
+  Async.spawn(() => square(3)),
+  Async.spawn(() => square(4))
+];
+let results = Async.await(Async.all(jobs));
+println(concat("Fan-out squares = ", to_string(results)));
+
+let total = Array.reduce(results, 0, (acc: number, x: number) => acc + x);
+println(concat("Fan-out sum = ", to_string(total)));
+
+// 4. Race multiple Futures and consume the first resolved value.
+let winner = Async.await(Async.race([
+  Async.resolve("fast"),
+  Async.spawn(() => "backup")
+]));
+println(concat("Race winner = ", winner));
+
+// 5. Cooperatively yield and pause with Async.yieldNow and Async.sleep.
+Async.await(Async.yieldNow());
+Async.await(Async.sleep(1));
+println("Yield & sleep complete");
+`
+};
+
+// src/lang/examples/60_parallel_threads_mapreduce.ts
+var example60ParallelThreadsMapreduce = {
+  id: "parallel_threads_mapreduce",
+  name: "60. Parallel Threads Map-Reduce",
+  category: "Concurrency",
+  description: "Spawns worker threads with Thread.spawn to sum numeric ranges in parallel, joins Result handles safely, and inspects cpuCount and currentId.",
+  verificationKind: "console",
+  expectedStdout: [
+    "=== Parallel Threads Map-Reduce ===",
+    "Workers available > 0 = true",
+    "Main thread id valid = true",
+    "Chunk sums = 1275, 3775, 6275, 8775",
+    "Parallel total (1..200) = 20100",
+    "Expected formula = 20100"
+  ],
+  code: `// 60. Parallel Threads Map-Reduce
+// Uses Thread.spawn, Thread.join, Thread.cpuCount, Thread.currentId, and Thread.yieldNow.
+import Thread
+
+println("=== Parallel Threads Map-Reduce ===");
+
+let cpus = Thread.cpuCount();
+let mainId = Thread.currentId();
+println(concat("Workers available > 0 = ", to_string(cpus > 0)));
+println(concat("Main thread id valid = ", to_string(mainId >= 0)));
+
+function sumRange(start: number, endInclusive: number): number {
+  let mut acc = 0;
+  let mut i = start;
+  while (i <= endInclusive) {
+    acc = acc + i;
+    i = i + 1;
+  }
+  acc
+}
+
+function joinOrZero(handle: ThreadHandle<number>): number {
+  match (Thread.join(handle)) {
+    Ok(v) => v
+    Err(msg) => {
+      eprintln(concat("Worker failed: ", msg));
+      0
+    }
+  }
+}
+
+// Spawn four independent worker threads covering [1..200].
+let w1 = Thread.spawn(() => sumRange(1, 50));
+let w2 = Thread.spawn(() => sumRange(51, 100));
+let w3 = Thread.spawn(() => sumRange(101, 150));
+let w4 = Thread.spawn(() => sumRange(151, 200));
+
+Thread.yieldNow();
+
+let s1 = joinOrZero(w1);
+let s2 = joinOrZero(w2);
+let s3 = joinOrZero(w3);
+let s4 = joinOrZero(w4);
+
+println(concat(
+  "Chunk sums = ",
+  Array.join([to_string(s1), to_string(s2), to_string(s3), to_string(s4)], ", ")
+));
+
+let parallelTotal = s1 + s2 + s3 + s4;
+let expected = (200 * 201) / 2;
+println(concat("Parallel total (1..200) = ", to_string(parallelTotal)));
+println(concat("Expected formula = ", to_string(expected)));
+`
+};
+
+// src/lang/examples/61_channel_producer_consumer.ts
+var example61ChannelProducerConsumer = {
+  id: "channel_producer_consumer",
+  name: "61. Channel Producer-Consumer Pipeline",
+  category: "Concurrency",
+  description: "Builds a two-stage FIFO pipeline using bounded and unbounded Channels, Option-based recv/tryRecv draining, length checks, and graceful closing.",
+  verificationKind: "console",
+  expectedStdout: [
+    "=== Channel Producer-Consumer Pipeline ===",
+    "Queued in stage1 = 4",
+    "Closed stage1 = true",
+    "Drained stage2 = [1, 4, 9, 16]",
+    "Pipeline sum = 30",
+    "Empty tryRecv = None",
+    "Send after close = false"
+  ],
+  code: `// 61. Channel Producer-Consumer Pipeline
+// Demonstrates Channel.bounded, unbounded, send, recv, tryRecv, len, close, and isClosed.
+import Channel
+
+println("=== Channel Producer-Consumer Pipeline ===");
+
+let stage1 = Channel.bounded(4);
+let stage2 = Channel.unbounded();
+
+// Stage 1: Producer pushes 4 jobs into the bounded FIFO channel.
+let _ok1 = Channel.send(stage1, 1);
+let _ok2 = Channel.send(stage1, 2);
+let _ok3 = Channel.send(stage1, 3);
+let _ok4 = Channel.send(stage1, 4);
+println(concat("Queued in stage1 = ", to_string(Channel.len(stage1))));
+
+// Signal end-of-stream before draining stage 1.
+Channel.close(stage1);
+println(concat("Closed stage1 = ", to_string(Channel.isClosed(stage1))));
+
+// Stage 2: Transformer reads from stage1, squares each item, and forwards to stage2.
+let mut reading = true;
+while (reading) {
+  match (Channel.recv(stage1)) {
+    Some(n) => {
+      let _fwd = Channel.send(stage2, n * n);
+    }
+    None => {
+      reading = false;
+    }
+  }
+}
+Channel.close(stage2);
+
+// Stage 3: Consumer drains stage2 with non-blocking tryRecv.
+let mut collected: number[] = [];
+let mut total = 0;
+let mut draining = true;
+while (draining) {
+  match (Channel.tryRecv(stage2)) {
+    Some(val) => {
+      collected = Array.push(collected, val);
+      total = total + val;
+    }
+    None => {
+      draining = false;
+    }
+  }
+}
+
+println(concat("Drained stage2 = ", to_string(collected)));
+println(concat("Pipeline sum = ", to_string(total)));
+
+// Confirm closed channel rejects new sends and returns None on tryRecv.
+let empty = match (Channel.tryRecv(stage2)) {
+  Some(v) => concat("Some(", concat(to_string(v), ")"))
+  None => "None"
+};
+let sendAfterClose = Channel.send(stage2, 99);
+println(concat("Empty tryRecv = ", empty));
+println(concat("Send after close = ", to_string(sendAfterClose)));
+`
+};
+
+// src/lang/examples/62_sync_mutex_and_atomics.ts
+var example62SyncMutexAndAtomics = {
+  id: "sync_mutex_and_atomics",
+  name: "62. Sync Mutex & Atomic CAS",
+  category: "Concurrency",
+  description: "Protects shared state with Sync Mutex (withLock, get, set, update) and implements lock-free counters and compare-and-swap transitions with Atomics.",
+  verificationKind: "console",
+  expectedStdout: [
+    "=== Sync Mutex & Atomic CAS ===",
+    "Mutex initial = 100",
+    "Mutex after set+update = 175",
+    "WithLock audit = balance=175",
+    "Atomic add result = 15",
+    "Atomic after add = 15",
+    "CAS 99->21 ok = false",
+    "CAS 15->21 ok = true",
+    "Atomic final = 21",
+    "After store = 0"
+  ],
+  code: `// 62. Sync Mutex & Atomic CAS
+// Demonstrates Mutex (newMutex, get, set, update, withLock)
+// and Atomic (newAtomic, load, store, add, compareAndSwap).
+import Sync
+
+println("=== Sync Mutex & Atomic CAS ===");
+
+// 1. Mutex-protected shared ledger balance.
+let balance = Sync.newMutex(100);
+println(concat("Mutex initial = ", to_string(Sync.get(balance))));
+
+// Replace and atomically update the protected value under the lock.
+Sync.set(balance, 150);
+let _after = Sync.update(balance, (v: number) => v + 25);
+println(concat("Mutex after set+update = ", to_string(Sync.get(balance))));
+
+// Compute a derived read-only snapshot while holding the lock.
+let audit = Sync.withLock(balance, (v: number) => concat("balance=", to_string(v)));
+println(concat("WithLock audit = ", audit));
+
+// 2. Lock-free Atomic counter and Compare-And-Swap transition.
+// Sync.add returns the updated value after adding delta.
+let counter = Sync.newAtomic(10);
+let updated = Sync.add(counter, 5);
+println(concat("Atomic add result = ", to_string(updated)));
+println(concat("Atomic after add = ", to_string(Sync.load(counter))));
+
+// Failing CAS leaves the value untouched.
+let badCas = Sync.compareAndSwap(counter, 99, 21);
+println(concat("CAS 99->21 ok = ", to_string(badCas)));
+
+// Succeeding CAS transitions atomically from 15 to 21.
+let goodCas = Sync.compareAndSwap(counter, 15, 21);
+println(concat("CAS 15->21 ok = ", to_string(goodCas)));
+println(concat("Atomic final = ", to_string(Sync.load(counter))));
+
+// Direct atomic reset.
+Sync.store(counter, 0);
+println(concat("After store = ", to_string(Sync.load(counter))));
+`
+};
+
+// src/lang/examples/63_concurrent_worker_pool.ts
+var example63ConcurrentWorkerPool = {
+  id: "concurrent_worker_pool",
+  name: "63. Structured Worker Pool",
+  category: "Concurrency",
+  description: "Combines Channel, Thread, Sync (Mutex + Atomic), and Async to dispatch a batch of jobs, process them across workers, and aggregate a deterministic report.",
+  verificationKind: "console",
+  expectedStdout: [
+    "=== Structured Worker Pool ===",
+    "Dispatched jobs = 6",
+    "Completed count = 6",
+    "Checksum (sum of cubes) = 441",
+    "Async audit = verified:6"
+  ],
+  code: `// 63. Structured Worker Pool
+// Combines Async, Thread, Channel, and Sync into one coordinated job runner.
+import Async
+import Thread
+import Channel
+import Sync
+
+println("=== Structured Worker Pool ===");
+
+let jobs = Channel.bounded(8);
+let completed = Sync.newAtomic(0);
+let checksum = Sync.newMutex(0);
+
+// Enqueue 6 deterministic tasks and close the channel so workers stop cleanly.
+let inputs = [1, 2, 3, 4, 5, 6];
+let mut i = 0;
+while (i < Array.len(inputs)) {
+  let _sent = Channel.send(jobs, inputs[i]);
+  i = i + 1;
+}
+Channel.close(jobs);
+println(concat("Dispatched jobs = ", to_string(Array.len(inputs))));
+
+function runWorker(): number {
+  let mut handled = 0;
+  let mut active = true;
+  while (active) {
+    match (Channel.tryRecv(jobs)) {
+      Some(n) => {
+        let cube = n * n * n;
+        let _sum = Sync.update(checksum, (acc: number) => acc + cube);
+        let _prev = Sync.add(completed, 1);
+        handled = handled + 1;
+      }
+      None => {
+        active = false;
+      }
+    }
+  }
+  handled
+}
+
+// Spawn two worker threads draining the shared job queue.
+let w1 = Thread.spawn(() => runWorker());
+let w2 = Thread.spawn(() => runWorker());
+
+let _r1 = Thread.join(w1);
+let _r2 = Thread.join(w2);
+
+let doneCount = Sync.load(completed);
+let finalSum = Sync.get(checksum);
+println(concat("Completed count = ", to_string(doneCount)));
+println(concat("Checksum (sum of cubes) = ", to_string(finalSum)));
+
+// Final async verification step using Async.all + Async.spawn.
+let checks = Async.await(Async.all([
+  Async.spawn(() => doneCount == 6),
+  Async.spawn(() => finalSum == 441)
+]));
+let ok = Array.every(checks, (b: boolean) => b);
+let status = if (ok) { concat("verified:", to_string(doneCount)) } else { "failed" };
+println(concat("Async audit = ", status));
+`
+};
+
 // src/lang/examples/index.ts
 var EXAMPLES = [
   example01GadtEval,
@@ -67883,7 +68282,12 @@ var EXAMPLES = [
   example55ExternFfiAndDomPreview,
   example56RaylibBouncePlayground,
   example57ImguiControlStudio,
-  example58RaylibImguiSceneEditor
+  example58RaylibImguiSceneEditor,
+  example59AsyncFuturesFanout,
+  example60ParallelThreadsMapreduce,
+  example61ChannelProducerConsumer,
+  example62SyncMutexAndAtomics,
+  example63ConcurrentWorkerPool
 ];
 
 // src/cli/commands/examples.ts
@@ -68221,12 +68625,17 @@ var JSSandbox = class _JSSandbox {
           _JSSandbox.activeTimeouts.push(id);
           return id;
         }
+        if (typeof globalThis.setTimeout === "function") {
+          return globalThis.setTimeout(handler, timeout, ...args);
+        }
         return 0;
       };
       const sandboxedClearTimeout = (id) => {
         if (typeof window !== "undefined" && id !== void 0) {
           window.clearTimeout(id);
           _JSSandbox.activeTimeouts = _JSSandbox.activeTimeouts.filter((x) => x !== id);
+        } else if (id !== void 0 && typeof globalThis.clearTimeout === "function") {
+          globalThis.clearTimeout(id);
         }
       };
       const sandboxedRequestAnimationFrame = (callback) => {

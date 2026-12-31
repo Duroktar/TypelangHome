@@ -237,26 +237,24 @@ export function activate(context: vscode.ExtensionContext) {
     }
 
     if (process.platform !== 'linux' || process.arch !== 'x64') {
-      vscode.window.showInformationMessage(
-        'Prebuilt native binaries are currently published for linux-x64. On macOS or Windows, build from source with `typelang build selfhost/pass6_compiler.tl --target native -o ~/.local/bin/typelang-native` and select the binary here.'
+      const action = await vscode.window.showInformationMessage(
+        'Prebuilt native compiler executables are currently published for linux-x64. On macOS, Windows, or arm64 Linux, build from source with `typelang build selfhost/pass7_bootstrap.tl --target native -o ~/.local/bin/typelang-native` and select the binary here.',
+        'Open Releases'
       );
+      if (action === 'Open Releases') {
+        await vscode.env.openExternal(vscode.Uri.parse('https://github.com/Duroktar/TypelangHome/releases/latest'));
+      }
       return;
     }
 
+    const DEFAULT_NATIVE_MANIFEST_URL =
+      'https://github.com/Duroktar/TypelangHome/releases/latest/download/native-manifest.json';
     const configuredBase = cfg.get<string>('compiler.downloadBaseUrl', '').trim();
-    const baseUrl =
-      configuredBase ||
-      (
-        await vscode.window.showInputBox({
-          prompt: 'Enter TypeLang Downloads server base URL',
-          placeHolder: 'http://localhost:3000',
-          value: 'http://localhost:3000',
-          ignoreFocusOut: true,
-        })
-      )?.trim();
-    if (!baseUrl) return;
+    const normalizedBase = configuredBase.replace(/\/+$/, '');
+    const manifestUrl = normalizedBase
+      ? `${normalizedBase}/downloads/native-manifest.json`
+      : DEFAULT_NATIVE_MANIFEST_URL;
 
-    const normalizedBase = baseUrl.replace(/\/+$/, '');
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -265,7 +263,6 @@ export function activate(context: vscode.ExtensionContext) {
       },
       async () => {
         try {
-          const manifestUrl = `${normalizedBase}/downloads/native-manifest.json`;
           const manifestRes = await fetch(manifestUrl);
           if (!manifestRes.ok) {
             throw new Error(`Failed to fetch ${manifestUrl} (HTTP ${manifestRes.status})`);
@@ -280,7 +277,9 @@ export function activate(context: vscode.ExtensionContext) {
           }
           const binUrl = linuxArt.downloadUrl.startsWith('http')
             ? linuxArt.downloadUrl
-            : `${normalizedBase}${linuxArt.downloadUrl}`;
+            : normalizedBase
+              ? `${normalizedBase}${linuxArt.downloadUrl.startsWith('/') ? '' : '/'}${linuxArt.downloadUrl}`
+              : `https://github.com/Duroktar/TypelangHome/releases/latest/download/${linuxArt.filename ?? linuxArt.downloadUrl.replace(/^\/+/, '')}`;
           const binRes = await fetch(binUrl);
           if (!binRes.ok) {
             throw new Error(`Failed to download ${binUrl} (HTTP ${binRes.status})`);
@@ -297,7 +296,6 @@ export function activate(context: vscode.ExtensionContext) {
           fs.writeFileSync(installPath, buf, { mode: 0o755 });
           fs.chmodSync(installPath, 0o755);
 
-          await cfg.update('compiler.downloadBaseUrl', normalizedBase, vscode.ConfigurationTarget.Global);
           await cfg.update('compiler.nativePath', installPath, vscode.ConfigurationTarget.Global);
           await applyEngineSelection('native');
           vscode.window.showInformationMessage(

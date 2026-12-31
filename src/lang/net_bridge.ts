@@ -871,8 +871,28 @@ class NetBridgeRuntime {
     return n > 0;
   }
 
+  private sleepOverride: ((ms: number) => void) | null = null;
+
+  public setSleepOverride(fn: ((ms: number) => void) | null): void {
+    this.sleepOverride = fn;
+  }
+
+  public getSleepOverride(): ((ms: number) => void) | null {
+    return this.sleepOverride;
+  }
+
   public sleep(ms: number): void {
     const delay = Math.max(0, Math.trunc(Number(ms) || 0));
+    if (this.sleepOverride) {
+      this.sleepOverride(delay);
+      return;
+    }
+    const mock = typeof globalThis !== 'undefined' ? (globalThis as any).__tlMockSleep : undefined;
+    if (typeof mock === 'function') {
+      mock(delay);
+      return;
+    }
+    if (mock === true) return;
     if (delay <= 0) return;
     if (typeof SharedArrayBuffer !== 'undefined' && typeof Atomics !== 'undefined') {
       try {
@@ -993,7 +1013,10 @@ export function buildInlineNetBridgeJS(varName = '$netBridge'): string {
   const _pairsToMap = (pairs) => { const m = new Map(); if (Array.isArray(pairs)) { for (const p of pairs) { if (Array.isArray(p) && p.length >= 2) m.set(String(p[0]).toLowerCase(), String(p[1])); } } return m; };
   const _hdrsToPairs = (h) => { if (h instanceof Map) return Array.from(h.entries()).map(([k, v]) => [String(k), String(v)]); if (h && typeof h === 'object') return Object.entries(h).map(([k, v]) => [String(k), String(v)]); return []; };
   const _sleep = (ms) => {
-    const d = Math.max(0, Math.trunc(Number(ms) || 0)); if (d <= 0) return;
+    const d = Math.max(0, Math.trunc(Number(ms) || 0));
+    const m = typeof globalThis !== 'undefined' ? globalThis.__tlMockSleep : undefined;
+    if (typeof m === 'function') { m(d); return; }
+    if (m === true || d <= 0) return;
     if (typeof SharedArrayBuffer !== 'undefined' && typeof Atomics !== 'undefined') { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, d); return; } catch {} }
     const end = Date.now() + Math.min(d, 5000); while (Date.now() < end) {}
   };

@@ -64,11 +64,19 @@ export async function executeRunWithWorkspace(
     }
 
     if (engine === 'js') {
-      const evaluator = new Evaluator();
+      let streamed = false;
+      const evaluator = new Evaluator({
+        onStdout: (chunk) => {
+          streamed = true;
+          process.stdout.write(chunk);
+        },
+      });
       const evalRes = evaluator.evalProgram(programAst);
 
-      for (const chunk of evalRes.stdout) {
-        process.stdout.write(chunk);
+      if (!streamed) {
+        for (const chunk of evalRes.stdout) {
+          process.stdout.write(chunk);
+        }
       }
 
       if (showTiming) {
@@ -83,10 +91,16 @@ export async function executeRunWithWorkspace(
     const codegen = new CoreLLVMCodeGen();
     const llvmIR = codegen.generate(coreProgram);
 
+    let streamed = false;
     const interpreter = new LLVMInterpreter();
-    const execResult = interpreter.execute(llvmIR);
+    const execResult = interpreter.execute(llvmIR, {
+      onStdout: (chunk) => {
+        streamed = true;
+        process.stdout.write(chunk);
+      },
+    });
 
-    if (execResult.stdout && execResult.stdout.length > 0) {
+    if (!streamed && execResult.stdout && execResult.stdout.length > 0) {
       for (const line of execResult.stdout) {
         process.stdout.write(line + '\n');
       }

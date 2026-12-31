@@ -539,6 +539,7 @@ export default function App() {
     setIsExecuting(true);
     setHasError(false);
     setLastError(null);
+    setStdout([]);
 
     taskManager.runWorkerTask(
       `Eval: ${activeFile?.name || 'main.tl'}`,
@@ -562,6 +563,9 @@ export default function App() {
       (err) => {
         setIsExecuting(false);
         setHasError(true);
+      },
+      (chunk) => {
+        setStdout(prev => [...prev, chunk]);
       }
     );
   };

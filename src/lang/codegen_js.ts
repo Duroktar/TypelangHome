@@ -874,7 +874,7 @@ export class JSCodeGenerator {
       '  blockOn: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.blockOn === "function") return await crt.async.blockOn(f); return await $unwrapFuture(f); },',
       '  all: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.all === "function") return $tlFuture(crt.async.all(arr)); return $tlFuture(Promise.all((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
       '  race: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.race === "function") return $tlFuture(crt.async.race(arr)); return $tlFuture(Promise.race((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
-      '  sleep: (ms) => $tlFuture(new Promise((r) => setTimeout(() => r(null), Math.max(0, Number(ms) || 0)))),',
+      '  sleep: (ms) => { const d = Math.max(0, Number(ms) || 0); const m = typeof globalThis !== "undefined" ? globalThis.__tlMockSleep : undefined; if (typeof m === "function") { m(d); return $tlFuture(Promise.resolve(null)); } if (m === true || d <= 0) return $tlFuture(Promise.resolve(null)); return $tlFuture(new Promise((r) => setTimeout(() => r(null), d))); },',
       '  yieldNow: () => $tlFuture(Promise.resolve(null))',
       '};',
       'const Async$spawn = $Async.spawn, Async$resolve = $Async.resolve, Async$await = $Async.await, Async$blockOn = $Async.blockOn, Async$all = $Async.all, Async$race = $Async.race, Async$sleep = $Async.sleep, Async$yieldNow = $Async.yieldNow;',

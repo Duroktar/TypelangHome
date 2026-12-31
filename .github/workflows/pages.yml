@@ -1,8 +1,6 @@
 name: Deploy to GitHub Pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -41,6 +39,21 @@ jobs:
 
       - name: Type-check (lint)
         run: npm run lint
+
+      - name: Sync latest release manifests
+        run: |
+          BASE_URL="https://github.com/${{ github.repository }}/releases/latest/download"
+          for name in compiler-manifest.json native-manifest.json extension-manifest.json; do
+            TMP_FILE="$(mktemp)"
+            if curl -fsSL "${BASE_URL}/${name}" -o "$TMP_FILE" && node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); if (!d.version) process.exit(1);" "$TMP_FILE"; then
+              mv "$TMP_FILE" "public/downloads/${name}"
+              VER="$(node -p "require('./public/downloads/${name}').version")"
+              echo "Synced ${name} from latest release (v${VER})"
+            else
+              rm -f "$TMP_FILE"
+              echo "Keeping committed public/downloads/${name} (latest release asset unavailable)"
+            fi
+          done
 
       - name: Build web app for GitHub Pages
         env:

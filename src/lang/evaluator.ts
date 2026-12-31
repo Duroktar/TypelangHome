@@ -65,6 +65,7 @@ export interface RuntimeEnvOptions {
   allowUnsafeEval?: boolean;
   debugHook?: DebugHook;
   runtime?: TLHostRuntime;
+  onStdout?: (chunk: string) => void;
 }
 
 export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOptions = {}): RuntimeEnv {
@@ -1675,7 +1676,7 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   for (const name of nodeEnv.vars.keys()) nodeEnv.exports.add(name);
   registerStdModule('Node', nodeEnv);
   registerRaylibAndImGuiRuntime(registerStdModule, stdout);
-  registerPathAndBase64Runtime(registerStdModule);
+  registerPathAndBase64Runtime(registerStdModule, (ms) => sharedNetBridge.sleep(ms));
 
   return env;
 }
@@ -1734,6 +1735,7 @@ export class Evaluator {
   public allowUnsafeEval: boolean;
   public debugHook?: DebugHook;
   public runtime?: TLHostRuntime;
+  public onStdout?: (chunk: string) => void;
   private activeThrowReported = false;
   private currentLoc?: SourceLoc;
 
@@ -1741,6 +1743,7 @@ export class Evaluator {
     this.allowUnsafeEval = Boolean(options.allowUnsafeEval);
     this.debugHook = options.debugHook;
     this.runtime = options.runtime;
+    this.onStdout = options.onStdout;
   }
 
   public evalExpression(expr: Expr, env: RuntimeEnv): any {
@@ -1763,9 +1766,9 @@ export class Evaluator {
     } else {
       this.stdout = [];
     }
-    if (this.debugHook?.onStdout) {
-      const hookOnStdout = this.debugHook.onStdout;
-      const origPush = this.stdout.push.bind(this.stdout);
+    const hookOnStdout = this.onStdout ?? this.debugHook?.onStdout;
+    const origPush = hookOnStdout ? this.stdout.push.bind(this.stdout) : null;
+    if (hookOnStdout && origPush) {
       this.stdout.push = (...items: string[]) => {
         const res = origPush(...items);
         for (const item of items) {
@@ -1790,6 +1793,10 @@ export class Evaluator {
         }
       }
       throw err;
+    } finally {
+      if (origPush) {
+        this.stdout.push = origPush;
+      }
     }
 
     const end = performance.now();

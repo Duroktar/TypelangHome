@@ -3,7 +3,7 @@
   "publisher": "typelang",
   "displayName": "TypeLang",
   "description": "Syntax highlighting, incremental type checking, diagnostics, refactoring, and DAP debugging for TypeLang (.tl).",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "license": "MIT",
   "engines": {
     "vscode": "^1.75.0"
@@ -98,7 +98,7 @@
         "typelang.compiler.downloadBaseUrl": {
           "type": "string",
           "default": "",
-          "description": "Optional base URL of a TypeLang Downloads server hosting /downloads/native-manifest.json for one-click native compiler installation."
+          "description": "Optional base URL of a TypeLang Downloads server hosting /downloads/native-manifest.json (for example https://duroktar.github.io/TypelangHome). Leave empty to install the latest release directly from GitHub Releases."
         }
       }
     },

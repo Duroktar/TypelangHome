@@ -133,7 +133,8 @@ class TaskManagerService {
     type: TaskItem['type'],
     requestData: Omit<WorkerRequest, 'id'>,
     onSuccess: (res: WorkerResponse) => void,
-    onError?: (err: any) => void
+    onError?: (err: any) => void,
+    onStdoutChunk?: (chunk: string) => void
   ): { taskId: string; kill: () => void } {
     // Kill any existing task of the same type if it's debounced live typecheck or format
     if (type === 'typecheck' || type === 'format') {
@@ -158,6 +159,12 @@ class TaskManagerService {
       worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
         const res = e.data;
         if (res.id === taskId) {
+          if (res.partial) {
+            if (onStdoutChunk && res.stdoutChunk !== undefined) {
+              onStdoutChunk(res.stdoutChunk);
+            }
+            return;
+          }
           if (res.success) {
             this.updateTask(taskId, { status: 'completed' });
             onSuccess(res);

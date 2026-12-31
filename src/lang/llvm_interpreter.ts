@@ -65,6 +65,7 @@ export interface LLVMExecuteOptions {
   files?: Record<string, string>;
   onReadFile?: (path: string) => string | undefined;
   onWriteFile?: (path: string, content: string) => void;
+  onStdout?: (chunk: string) => void;
   stdin?: string;
   onReadLine?: () => string | undefined;
   runtime?: TLHostRuntime;
@@ -112,6 +113,7 @@ export class LLVMInterpreter {
   private virtualFiles: Map<string, string> = new Map();
   private onReadFile?: (path: string) => string | undefined;
   private onWriteFile?: (path: string, content: string) => void;
+  private onStdout?: (chunk: string) => void;
   private virtualStdin: string | null = null;
   private onReadLine?: () => string | undefined;
   private hostRuntime!: TLHostRuntime;
@@ -182,6 +184,7 @@ export class LLVMInterpreter {
     this.virtualFiles = new Map(Object.entries(options.files || {}));
     this.onReadFile = options.onReadFile;
     this.onWriteFile = options.onWriteFile;
+    this.onStdout = options.onStdout;
     this.virtualStdin = typeof options.stdin === 'string' ? options.stdin : null;
     this.onReadLine = options.onReadLine;
     this.hostRuntime =
@@ -2874,6 +2877,7 @@ export class LLVMInterpreter {
       case 'IO_prompt': {
         const msg = this.unwrapString(args[0]);
         if (msg.length > 0) {
+          if (this.onStdout) this.onStdout(msg);
           this.currentStdoutBuffer += msg;
         }
         if (this.onReadLine) {
@@ -3401,10 +3405,12 @@ export class LLVMInterpreter {
       case 'puts': {
         const str = this.unwrapString(args[0]);
         this.stdout.push(str);
+        if (this.onStdout) this.onStdout(str + '\n');
         return { handled: true, value: str.length + 1 };
       }
       case 'putchar': {
         const ch = String.fromCharCode(Number(args[0] || 0));
+        if (this.onStdout) this.onStdout(ch);
         this.currentStdoutBuffer += ch;
         if (ch === '\n') {
           this.stdout.push(this.currentStdoutBuffer.slice(0, -1));
@@ -4184,6 +4190,9 @@ export class LLVMInterpreter {
   }
 
   private appendStdout(text: string): void {
+    if (this.onStdout && text.length > 0) {
+      this.onStdout(text);
+    }
     this.currentStdoutBuffer += text;
     if (this.currentStdoutBuffer.includes('\n')) {
       const parts = this.currentStdoutBuffer.split('\n');
