@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 export type CompilerEngine = 'typescript' | 'native';
 
@@ -339,3 +339,145 @@ export function runNativeCompilerCheck(
     };
   }
 }
+
+/**
+ * Non-blocking async variant of `runNativeCompilerCheck` for the LSP server
+ * so native checking never stalls hover/completion/didChange on the event loop.
+ */
+export function runNativeCompilerCheckAsync(
+  binaryPath: string,
+  filePath: string,
+  cwd?: string,
+  timeoutMs = 3000,
+  signal?: AbortSignal
+): Promise<NativeCheckResult> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({
+        ran: false,
+        ok: false,
+        structured: false,
+        engineId: null,
+        diagnostics: [],
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        fallbackReason: 'Native compiler check superseded by a newer edit.',
+      });
+      return;
+    }
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let child: ReturnType<typeof spawn> | null = null;
+
+    const finish = (result: NativeCheckResult) => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      resolve(result);
+    };
+
+    const killChild = () => {
+      if (child && !child.killed) {
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const onAbort = () => {
+      killChild();
+      finish({
+        ran: false,
+        ok: false,
+        structured: false,
+        engineId: null,
+        diagnostics: [],
+        stdout,
+        stderr,
+        exitCode: null,
+        fallbackReason: 'Native compiler check superseded by a newer edit.',
+      });
+    };
+
+    try {
+      child = spawn(binaryPath, ['--check', '--json', filePath], {
+        cwd: cwd || path.dirname(filePath),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err: any) {
+      finish({
+        ran: false,
+        ok: false,
+        structured: false,
+        engineId: null,
+        diagnostics: [],
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        fallbackReason: `Native compiler execution error: ${err?.message || String(err)}`,
+      });
+      return;
+    }
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    timer = setTimeout(() => {
+      killChild();
+      finish({
+        ran: false,
+        ok: false,
+        structured: false,
+        engineId: null,
+        diagnostics: [],
+        stdout,
+        stderr,
+        exitCode: null,
+        fallbackReason: `Native compiler timed out after ${timeoutMs}ms.`,
+      });
+    }, timeoutMs);
+
+    child.stdout?.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on('error', (err: Error) => {
+      finish({
+        ran: false,
+        ok: false,
+        structured: false,
+        engineId: null,
+        diagnostics: [],
+        stdout,
+        stderr,
+        exitCode: null,
+        fallbackReason: `Failed to invoke native compiler (${binaryPath}): ${err.message}`,
+      });
+    });
+    child.on('close', (code) => {
+      const parsed = parseNativeDiagnosticsOutput(stdout, stderr, code);
+      finish({
+        ...parsed,
+        stdout,
+        stderr,
+        exitCode: code,
+      });
+    });
+  });
+}
+

@@ -11,6 +11,7 @@ import {
   parseNativeDiagnosticsOutput,
   computeImmutableToMutFix,
   runNativeCompilerCheck,
+  runNativeCompilerCheckAsync,
 } from './engine';
 
 test('normalizeEngine defaults unknown values to typescript', () => {
@@ -183,6 +184,82 @@ exit 2
     assert.equal(res.ok, false);
     assert.equal(res.diagnostics.length, 1);
     assert.equal(res.diagnostics[0].message, 'Test error');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('runNativeCompilerCheckAsync parses JSON non-blockingly and honors AbortSignal', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'typelang-lsp-engine-async-'));
+  try {
+    const fakeBin = path.join(tmpDir, 'typelang-native');
+    const script = `#!/usr/bin/env sh
+if [ "$1" = "--check" ] && [ "$2" = "--json" ]; then
+  printf '{"engine":"typelang-native-pass7","ok":true,"diagnostics":[]}\\n'
+  exit 0
+fi
+exit 2
+`;
+    fs.writeFileSync(fakeBin, script, { mode: 0o755 });
+    fs.chmodSync(fakeBin, 0o755);
+
+    const slowBin = path.join(tmpDir, 'typelang-slow');
+    fs.writeFileSync(slowBin, '#!/usr/bin/env sh\nsleep 5\n', { mode: 0o755 });
+    fs.chmodSync(slowBin, 0o755);
+
+    const sample = path.join(tmpDir, 'sample.tl');
+    fs.writeFileSync(sample, 'let x = 1;\n', 'utf8');
+
+    const okRes = await runNativeCompilerCheckAsync(fakeBin, sample, tmpDir);
+    assert.equal(okRes.ran, true);
+    assert.equal(okRes.structured, true);
+    assert.equal(okRes.ok, true);
+
+    const ac = new AbortController();
+    const start = Date.now();
+    const abortTimer = setTimeout(() => ac.abort(), 50);
+    const abortedRes = await runNativeCompilerCheckAsync(slowBin, sample, tmpDir, 3000, ac.signal);
+    clearTimeout(abortTimer);
+    assert.equal(abortedRes.ran, false);
+    assert.ok(Date.now() - start < 1500, 'Aborted native check should exit promptly');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('runNativeCompilerCheckAsync parses JSON non-blockingly and honors AbortSignal', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'typelang-lsp-engine-async-'));
+  try {
+    const fakeBin = path.join(tmpDir, 'typelang-native');
+    const script = `#!/usr/bin/env sh
+if [ "$1" = "--check" ] && [ "$2" = "--json" ]; then
+  printf '{"engine":"typelang-native-pass7","ok":true,"diagnostics":[]}\\n'
+  exit 0
+fi
+exit 2
+`;
+    fs.writeFileSync(fakeBin, script, { mode: 0o755 });
+    fs.chmodSync(fakeBin, 0o755);
+
+    const slowBin = path.join(tmpDir, 'typelang-slow');
+    fs.writeFileSync(slowBin, '#!/usr/bin/env sh\nsleep 5\n', { mode: 0o755 });
+    fs.chmodSync(slowBin, 0o755);
+
+    const sample = path.join(tmpDir, 'sample.tl');
+    fs.writeFileSync(sample, 'let x = 1;\n', 'utf8');
+
+    const okRes = await runNativeCompilerCheckAsync(fakeBin, sample, tmpDir);
+    assert.equal(okRes.ran, true);
+    assert.equal(okRes.structured, true);
+    assert.equal(okRes.ok, true);
+
+    const ac = new AbortController();
+    const start = Date.now();
+    const abortTimer = setTimeout(() => ac.abort(), 50);
+    const abortedRes = await runNativeCompilerCheckAsync(slowBin, sample, tmpDir, 3000, ac.signal);
+    clearTimeout(abortTimer);
+    assert.equal(abortedRes.ran, false);
+    assert.ok(Date.now() - start < 1500, 'Aborted native check should exit promptly');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

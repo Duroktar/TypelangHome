@@ -2,6 +2,17 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.10.0] - 2026-12-31
+
+Added incremental compilation with module interface early cutoff, per-declaration typecheck caching, incremental ranged LSP document sync, non-blocking native LSP checks, schema v2 disk cache snapshots, and improved parenthesis syntax diagnostics.
+
+- Added canonical module interface hashing (`src/lang/incremental.ts`) and two-phase dirty propagation in `ProjectWorkspace` so edits that preserve exported signatures leave all downstream dependents cached (25-file fan-out private body edit: 27 -> 1 rechecked file, ~17.7ms -> ~0.6ms median).
+- Added per-declaration typecheck caching in `TypeChecker` with location-independent streaming 128-bit AST fingerprinting, line-delta symbol relocation on comment/blank-line shifts, and automatic bulk fallback when >50% of declarations change.
+- Switched the LSP server to incremental ranged document sync (`TextDocumentSyncKind.Incremental`), made native compiler checks non-blocking and abortable with stale-diagnostic clearing on save, and removed a duplicate `runNativeCompilerCheckAsync` definition in `src/lsp/src/engine.ts`.
+- Improved parser diagnostics for unclosed `(` and stray/unmatched `)` to point directly at the opening parenthesis line and column.
+- Upgraded persistent incremental cache snapshots to schema v2 with per-file `interfaceHash`, `depInterfaceHashes`, and strict validation (rejecting v1 and corrupt entries cleanly).
+- Added strict incremental-vs-cold parity tests and the `scripts/bench_incremental.ts` edit-latency benchmark harness.
+
 ## [0.9.1] - 2026-12-31
 
 Updated the native compiler installer to download directly from GitHub Releases by default, added live streaming stdout in the CLI and playground, and fixed the WASI runtime build.

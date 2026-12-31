@@ -7,16 +7,19 @@
 
 import { Diagnostic } from './types';
 import { sha256Text } from './sha256';
+import { computeModuleInterfaceHash } from './incremental';
 import { TYPELANG_VERSION } from './version';
 import { MANIFEST_FILENAMES, LOCKFILE_FILENAME } from './manifest';
 import type { ProjectWorkspace, SystemHost } from './workspace';
 
-export const INCREMENTAL_CACHE_SCHEMA_VERSION = 1;
+export const INCREMENTAL_CACHE_SCHEMA_VERSION = 2;
 export const INCREMENTAL_CACHE_FILENAME = 'typelang-incremental.json';
 
 export interface CachedFileEntry {
   contentHash: string;
+  interfaceHash: string;
   dependencyPaths: string[];
+  depInterfaceHashes: Record<string, string>;
   diagnostics: Diagnostic[];
   exportedNames: string[];
   hasErrors: boolean;
@@ -49,7 +52,7 @@ export function computeProjectManifestHash(host: SystemHost, rootDir: string): s
 }
 
 /**
- * Exports a JSON-safe snapshot of all currently compiled records in `workspace`.
+ * Exports a JSON-safe v2 snapshot of all currently compiled records in `workspace`.
  */
 export function createCacheSnapshot(
   workspace: ProjectWorkspace,
@@ -78,10 +81,21 @@ export function createCacheSnapshot(
     const contentHash = rec.contentHash || (source !== null ? sha256Text(source) : '');
     if (!contentHash) continue;
 
+    const interfaceHash =
+      rec.interfaceHash || computeModuleInterfaceHash(rec.exportedEnv, rec.unwrappedModuleName);
+    const depInterfaceHashes: Record<string, string> = {};
+    if (rec.depInterfaceHashes) {
+      for (const [depPath, depHash] of Object.entries(rec.depInterfaceHashes)) {
+        depInterfaceHashes[host.resolvePath(depPath, '.')] = depHash;
+      }
+    }
+
     const fileDiags = diagsByFile.get(normPath) || [];
     files[normPath] = {
       contentHash,
+      interfaceHash,
       dependencyPaths: rec.dependencies.map(d => host.resolvePath(d.targetFilePath, '.')),
+      depInterfaceHashes,
       diagnostics: fileDiags,
       exportedNames: Array.from(rec.exportedEnv.exports).sort(),
       hasErrors: fileDiags.some(d => d.severity === 'error'),
@@ -98,19 +112,37 @@ export function createCacheSnapshot(
   };
 }
 
+function isValidCachedFileEntry(entry: unknown): entry is CachedFileEntry {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const e = entry as Partial<CachedFileEntry>;
+  if (typeof e.contentHash !== 'string' || !e.contentHash) return false;
+  if (typeof e.interfaceHash !== 'string' || !e.interfaceHash) return false;
+  if (!Array.isArray(e.dependencyPaths)) return false;
+  if (!e.depInterfaceHashes || typeof e.depInterfaceHashes !== 'object' || Array.isArray(e.depInterfaceHashes)) {
+    return false;
+  }
+  if (!Array.isArray(e.diagnostics)) return false;
+  if (!Array.isArray(e.exportedNames)) return false;
+  if (typeof e.hasErrors !== 'boolean') return false;
+  return true;
+}
+
 /**
  * Parses and validates an untrusted JSON cache snapshot string.
- * Returns null if corrupt, incompatible, or created by a different compiler version.
+ * Returns null if corrupt, schema v1/incompatible, or created by a different compiler version.
  */
 export function parseCacheSnapshot(raw: string): IncrementalCacheSnapshot | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const obj = parsed as Partial<IncrementalCacheSnapshot>;
     if (obj.schemaVersion !== INCREMENTAL_CACHE_SCHEMA_VERSION) return null;
     if (obj.compilerVersion !== TYPELANG_VERSION) return null;
     if (typeof obj.manifestHash !== 'string' || typeof obj.entryFilePath !== 'string') return null;
     if (!obj.files || typeof obj.files !== 'object' || Array.isArray(obj.files)) return null;
+    for (const entry of Object.values(obj.files)) {
+      if (!isValidCachedFileEntry(entry)) return null;
+    }
     return obj as IncrementalCacheSnapshot;
   } catch {
     return null;
@@ -118,8 +150,8 @@ export function parseCacheSnapshot(raw: string): IncrementalCacheSnapshot | null
 }
 
 /**
- * Returns true iff `snapshot` matches the current compiler version, manifest/lockfile hash,
- * entry file, and exact SHA-256 content hash of every reachable file on `host`.
+ * Returns true iff `snapshot` matches the current schema v2, compiler version, manifest/lockfile hash,
+ * entry file, exact SHA-256 content hash of every tracked file, and consistent dependency interface hashes.
  */
 export function isSnapshotProjectFresh(
   snapshot: IncrementalCacheSnapshot | null,
@@ -141,10 +173,16 @@ export function isSnapshotProjectFresh(
   if (entries.length === 0 || !snapshot.files[normalizedEntry]) return false;
 
   for (const [filePath, meta] of entries) {
-    if (!meta || typeof meta.contentHash !== 'string') return false;
+    if (!isValidCachedFileEntry(meta)) return false;
     const content = host.readFile(filePath);
     if (content === null) return false;
     if (sha256Text(content) !== meta.contentHash) return false;
+    for (const [depPath, expectedIfaceHash] of Object.entries(meta.depInterfaceHashes)) {
+      const depMeta = snapshot.files[depPath];
+      if (!depMeta || depMeta.interfaceHash !== expectedIfaceHash) {
+        return false;
+      }
+    }
   }
 
   return true;

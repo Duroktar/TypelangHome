@@ -33,6 +33,7 @@ import { Token, Lexer } from './lexer';
 export class Parser {
   private tokens: Token[];
   private pos: number = 0;
+  private parenStack: SourceLoc[] = [];
 
   constructor(tokens: Token[]) {
     this.tokens = tokens;
@@ -122,17 +123,37 @@ export class Parser {
     return this.previous();
   }
 
+  private syntaxError(message: string, loc?: SourceLoc): Error {
+    const err: any = new Error(message);
+    err.loc = loc ?? this.peek()?.loc;
+    return err;
+  }
+
   private consume(type: string, value?: string, message?: string): Token {
     if (this.check(type, value)) {
       return this.advance();
     }
     const tok = this.peek();
-    const err: any = new Error(
+    throw this.syntaxError(
       message ||
-        `Expected '${value || type}' but got '${tok.value}' at line ${tok.loc.line}, col ${tok.loc.col}`
+        `Expected '${value || type}' but got '${tok.value}' at line ${tok.loc.line}, col ${tok.loc.col}`,
+      tok.loc
     );
-    err.loc = tok.loc;
-    throw err;
+  }
+
+  private consumeClosingParen(openLoc: SourceLoc, message: string): Token {
+    if (this.check('SYMBOL', ')')) {
+      return this.advance();
+    }
+    const tok = this.peek();
+    const foundDesc =
+      !tok || tok.type === 'EOF' || !tok.loc
+        ? 'end of file'
+        : `'${tok.value}' at line ${tok.loc.line}, col ${tok.loc.col}`;
+    throw this.syntaxError(
+      `Unclosed '(' opened at line ${openLoc.line}, col ${openLoc.col}: ${message}, but found ${foundDesc}`,
+      tok?.loc ?? openLoc
+    );
   }
 
   private consumeIdentOrKeyword(message?: string): string {
@@ -157,12 +178,12 @@ export class Parser {
     const docComment = leadingDocComment || this.peek().docComment;
 
     if (this.check('KEYWORD', 'extern')) {
-      if (isExported) throw new Error("Cannot export an extern statement directly");
+      if (isExported) throw this.syntaxError("Cannot export an extern statement directly", this.peek().loc);
       return this.parseExternStatement();
     }
 
     if (this.check('KEYWORD', 'import')) {
-      if (isExported) throw new Error("Cannot export an import statement");
+      if (isExported) throw this.syntaxError("Cannot export an import statement", this.peek().loc);
       return this.parseImportStatement();
     }
 
@@ -183,7 +204,7 @@ export class Parser {
     }
 
     // Expression statement
-    if (isExported) throw new Error("Cannot export an expression statement");
+    if (isExported) throw this.syntaxError("Cannot export an expression statement", this.peek().loc);
     const expr = this.parseExpr();
     this.match('SYMBOL', ';');
     return { kind: 's_expr', expr, loc: expr.loc };
@@ -274,7 +295,7 @@ export class Parser {
       return { ...v, loc: v.loc || tok.loc };
     }
 
-    throw new Error(`Unexpected token after 'extern' at line ${tok.loc.line}`);
+    throw this.syntaxError(`Unexpected token after 'extern' at line ${tok.loc.line}`, this.peek().loc);
   }
 
   // ==================== TYPE PARAMETER & KIND PARSING ====================
@@ -386,7 +407,7 @@ export class Parser {
     const fnName = this.consumeIdentOrKeyword("Expected function name in extern declaration");
     const typeParams = this.parseTypeParams();
 
-    this.consume('SYMBOL', '(', "Expected '(' for extern function parameters");
+    const openLoc = this.consume('SYMBOL', '(', "Expected '(' for extern function parameters").loc;
     const params: { name: string; type: TypeAST; isOptional?: boolean; loc?: SourceLoc }[] = [];
     if (!this.check('SYMBOL', ')')) {
       do {
@@ -398,7 +419,7 @@ export class Parser {
         params.push({ name: pName, type: pType, isOptional, loc: pTok.loc });
       } while (this.match('SYMBOL', ','));
     }
-    this.consume('SYMBOL', ')', "Expected ')' after parameters");
+    this.consumeClosingParen(openLoc, "Expected ')' after parameters");
 
     let returnType: TypeAST = { kind: 'base', name: 'void' };
     if (this.match('SYMBOL', ':')) {
@@ -743,7 +764,7 @@ export class Parser {
     const name = this.consumeIdentOrKeyword("Expected function name");
     const typeParams = this.parseTypeParams();
 
-    this.consume('SYMBOL', '(', "Expected '(' for function parameters");
+    const openLoc = this.consume('SYMBOL', '(', "Expected '(' for function parameters").loc;
     const params: { name: string; type: TypeAST; loc?: SourceLoc }[] = [];
     if (!this.check('SYMBOL', ')')) {
       do {
@@ -754,7 +775,7 @@ export class Parser {
         params.push({ name: pName, type: pType, loc: pTok.loc });
       } while (this.match('SYMBOL', ','));
     }
-    this.consume('SYMBOL', ')', "Expected ')' after parameters");
+    this.consumeClosingParen(openLoc, "Expected ')' after parameters");
 
     let returnType: TypeAST = { kind: 'base', name: 'void' };
     let returnTypeInferred = true;
@@ -924,8 +945,9 @@ export class Parser {
 
     // Parenthesized type: (A)
     if (this.match('SYMBOL', '(')) {
+      const openLoc = this.previous().loc;
       const inner = this.parseTypeAST();
-      this.consume('SYMBOL', ')', "Expected ')' after parenthesized type");
+      this.consumeClosingParen(openLoc, "Expected ')' after parenthesized type");
       return inner;
     }
 
@@ -990,7 +1012,7 @@ export class Parser {
       }
     }
 
-    throw new Error(`Unexpected token '${tok.value}' in type signature at line ${tok.loc.line}, col ${tok.loc.col}`);
+    throw this.syntaxError(`Unexpected token '${tok.value}' in type signature at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
   }
 
   // ==================== EXPRESSION PARSER ====================
@@ -1146,13 +1168,19 @@ export class Parser {
     while (true) {
       // Call: expr(...)
       if (this.match('SYMBOL', '(')) {
+        const openLoc = this.previous().loc;
         const args: Expr[] = [];
-        if (!this.check('SYMBOL', ')')) {
-          do {
-            args.push(this.parseExpr());
-          } while (this.match('SYMBOL', ','));
+        this.parenStack.push(openLoc);
+        try {
+          if (!this.check('SYMBOL', ')')) {
+            do {
+              args.push(this.parseExpr());
+            } while (this.match('SYMBOL', ','));
+          }
+          this.consumeClosingParen(openLoc, "Expected ')' after argument list");
+        } finally {
+          this.parenStack.pop();
         }
-        this.consume('SYMBOL', ')', "Expected ')' after argument list");
         expr = { kind: 'e_call', callee: expr, args, loc: expr.loc };
         continue;
       }
@@ -1168,13 +1196,19 @@ export class Parser {
         if (isNextOnSameLine && !isStatementKeyword && (this.check('IDENT') || this.check('KEYWORD'))) {
           const nameTokValue = this.consumeIdentOrKeyword("Expected field or method identifier");
           if (this.match('SYMBOL', '(')) {
+            const openLoc = this.previous().loc;
             const args: Expr[] = [];
-            if (!this.check('SYMBOL', ')')) {
-              do {
-                args.push(this.parseExpr());
-              } while (this.match('SYMBOL', ','));
+            this.parenStack.push(openLoc);
+            try {
+              if (!this.check('SYMBOL', ')')) {
+                do {
+                  args.push(this.parseExpr());
+                } while (this.match('SYMBOL', ','));
+              }
+              this.consumeClosingParen(openLoc, "Expected ')' after method arguments");
+            } finally {
+              this.parenStack.pop();
             }
-            this.consume('SYMBOL', ')', "Expected ')' after method arguments");
             expr = {
               kind: 'e_method_call',
               object: expr,
@@ -1323,9 +1357,14 @@ export class Parser {
     if (this.match('KEYWORD', 'switch')) {
       let discriminant: Expr;
       if (this.check('SYMBOL', '(')) {
-        this.advance();
-        discriminant = this.parseExpr();
-        this.consume('SYMBOL', ')', "Expected ')' after switch discriminant");
+        const openLoc = this.advance().loc;
+        this.parenStack.push(openLoc);
+        try {
+          discriminant = this.parseExpr();
+          this.consumeClosingParen(openLoc, "Expected ')' after switch discriminant");
+        } finally {
+          this.parenStack.pop();
+        }
       } else {
         discriminant = this.parseExpr();
       }
@@ -1356,7 +1395,8 @@ export class Parser {
           this.consume('SYMBOL', ':', "Expected ':' after default");
           defaultCase = this.parseExpr();
         } else {
-          throw new Error(`Expected 'case' or 'default' in switch block at line ${this.peek().loc.line}, col ${this.peek().loc.col}`);
+          const badTok = this.peek();
+          throw this.syntaxError(`Expected 'case' or 'default' in switch block at line ${badTok.loc.line}, col ${badTok.loc.col}`, badTok.loc);
         }
       }
       this.consume('SYMBOL', '}', "Expected '}' to end switch block");
@@ -1367,9 +1407,14 @@ export class Parser {
     if (this.match('KEYWORD', 'if')) {
       let cond: Expr;
       if (this.check('SYMBOL', '(')) {
-        this.advance();
-        cond = this.parseExpr();
-        this.consume('SYMBOL', ')', "Expected ')' after if condition");
+        const openLoc = this.advance().loc;
+        this.parenStack.push(openLoc);
+        try {
+          cond = this.parseExpr();
+          this.consumeClosingParen(openLoc, "Expected ')' after if condition");
+        } finally {
+          this.parenStack.pop();
+        }
       } else {
         cond = this.parseExpr();
         this.match('KEYWORD', 'then');
@@ -1387,29 +1432,34 @@ export class Parser {
     // For loop: for (let i = 0; i < 10; i = i + 1) { ... }
     if (this.match('KEYWORD', 'for') || this.match('IDENT', 'for')) {
       const tok = this.previous();
-      this.consume('SYMBOL', '(', "Expected '(' after 'for'");
+      const openLoc = this.consume('SYMBOL', '(', "Expected '(' after 'for'").loc;
 
       let init: Statement | Expr | undefined;
-      if (this.check('KEYWORD', 'let')) {
-        init = this.parseLetStatement(false);
-      } else if (!this.check('SYMBOL', ';')) {
-        init = this.parseExpr();
-        if (this.check('SYMBOL', ';')) this.advance();
-      } else {
-        this.consume('SYMBOL', ';');
-      }
-
       let cond: Expr | undefined;
-      if (!this.check('SYMBOL', ';')) {
-        cond = this.parseExpr();
-      }
-      this.consume('SYMBOL', ';', "Expected ';' after for loop condition");
-
       let update: Expr | undefined;
-      if (!this.check('SYMBOL', ')')) {
-        update = this.parseExpr();
+      this.parenStack.push(openLoc);
+      try {
+        if (this.check('KEYWORD', 'let')) {
+          init = this.parseLetStatement(false);
+        } else if (!this.check('SYMBOL', ';')) {
+          init = this.parseExpr();
+          if (this.check('SYMBOL', ';')) this.advance();
+        } else {
+          this.consume('SYMBOL', ';');
+        }
+
+        if (!this.check('SYMBOL', ';')) {
+          cond = this.parseExpr();
+        }
+        this.consume('SYMBOL', ';', "Expected ';' after for loop condition");
+
+        if (!this.check('SYMBOL', ')')) {
+          update = this.parseExpr();
+        }
+        this.consumeClosingParen(openLoc, "Expected ')' after for loop update");
+      } finally {
+        this.parenStack.pop();
       }
-      this.consume('SYMBOL', ')', "Expected ')' after for loop update");
 
       this.consume('SYMBOL', '{', "Expected '{' for loop body");
       const body = this.parseBlockBody(tok.loc);
@@ -1422,9 +1472,14 @@ export class Parser {
       const tok = this.previous();
       let cond: Expr;
       if (this.check('SYMBOL', '(')) {
-        this.advance();
-        cond = this.parseExpr();
-        this.consume('SYMBOL', ')', "Expected ')' after while condition");
+        const openLoc = this.advance().loc;
+        this.parenStack.push(openLoc);
+        try {
+          cond = this.parseExpr();
+          this.consumeClosingParen(openLoc, "Expected ')' after while condition");
+        } finally {
+          this.parenStack.pop();
+        }
       } else {
         cond = this.parseExpr();
       }
@@ -1439,8 +1494,14 @@ export class Parser {
     if (this.match('KEYWORD', 'do')) {
       let monad: Expr | undefined;
       if (this.match('SYMBOL', '(')) {
-        monad = this.parseExpr();
-        this.consume('SYMBOL', ')', "Expected ')' after do monad parameter");
+        const openLoc = this.previous().loc;
+        this.parenStack.push(openLoc);
+        try {
+          monad = this.parseExpr();
+          this.consumeClosingParen(openLoc, "Expected ')' after do monad parameter");
+        } finally {
+          this.parenStack.pop();
+        }
       }
       this.consume('SYMBOL', '{', "Expected '{' to start do block");
       const items: DoItem[] = [];
@@ -1520,7 +1581,7 @@ export class Parser {
         this.advance(); // consume '{'
         body = this.parseBlockBody(tok.loc);
       } else {
-        throw new Error(`Expected '=>' or '{' for lambda body at line ${tok.loc.line}, col ${tok.loc.col}`);
+        throw this.syntaxError(`Expected '=>' or '{' for lambda body at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
       }
 
       return {
@@ -1535,42 +1596,48 @@ export class Parser {
 
     // Tuple or Parenthesized expression or Lambda (x: number) => expr
     if (this.match('SYMBOL', '(')) {
+      const openLoc = this.previous().loc;
       if (this.match('SYMBOL', ')')) {
         // () -> void literal
         if (this.match('SYMBOL', '=>')) {
           const body = this.parseExpr();
-          return { kind: 'e_lambda', typeParams: [], params: [], body, loc: tok.loc };
+          return { kind: 'e_lambda', typeParams: [], params: [], body, loc: openLoc };
         }
-        return { kind: 'e_literal', value: null, loc: tok.loc };
+        return { kind: 'e_literal', value: null, loc: openLoc };
       }
 
       // Check if Lambda parameter list e.g. (x: number, y: string) => expr
       if (this.check('IDENT') && this.lookaheadSymbol(':')) {
         const params = this.parseLambdaParams();
-        this.consume('SYMBOL', ')');
+        this.consumeClosingParen(openLoc, "Expected ')' after lambda parameters");
         let returnType: TypeAST | undefined;
         if (this.match('SYMBOL', ':')) {
           returnType = this.parseTypeAST();
         }
         this.consume('SYMBOL', '=>', "Expected '=>' in lambda expression");
         const body = this.parseExpr();
-        return { kind: 'e_lambda', typeParams: [], params, returnType, body, loc: tok.loc };
+        return { kind: 'e_lambda', typeParams: [], params, returnType, body, loc: openLoc };
       }
 
-      const firstExpr = this.parseExpr();
+      this.parenStack.push(openLoc);
+      try {
+        const firstExpr = this.parseExpr();
 
-      if (this.match('SYMBOL', ',')) {
-        // Tuple expression [e1, e2]
-        const elements: Expr[] = [firstExpr];
-        do {
-          elements.push(this.parseExpr());
-        } while (this.match('SYMBOL', ','));
-        this.consume('SYMBOL', ')', "Expected ')' at end of tuple");
-        return { kind: 'e_tuple', elements, loc: tok.loc };
+        if (this.match('SYMBOL', ',')) {
+          // Tuple expression [e1, e2]
+          const elements: Expr[] = [firstExpr];
+          do {
+            elements.push(this.parseExpr());
+          } while (this.match('SYMBOL', ','));
+          this.consumeClosingParen(openLoc, "Expected ')' at end of tuple");
+          return { kind: 'e_tuple', elements, loc: openLoc };
+        }
+
+        this.consumeClosingParen(openLoc, "Expected ')' after expression");
+        return firstExpr;
+      } finally {
+        this.parenStack.pop();
       }
-
-      this.consume('SYMBOL', ')', "Expected ')' after expression");
-      return firstExpr;
     }
 
     // Array / Tuple bracket literal [a, b] or [a for x in arr if x > 0]
@@ -1684,10 +1751,29 @@ export class Parser {
       return { kind: 'e_var', name, loc: tok.loc };
     }
 
-    if (!tok.loc) {
-      throw new Error(`Unexpected token '${tok.value}' in expression at end of file`);
+    if (tok.type === 'SYMBOL' && tok.value === ')') {
+      throw this.syntaxError(
+        `Unmatched ')' at line ${tok.loc.line}, col ${tok.loc.col} (no matching opening '(')`,
+        tok.loc
+      );
     }
-    throw new Error(`Unexpected token '${tok.value}' in expression at line ${tok.loc.line}, col ${tok.loc.col}`);
+
+    if (this.parenStack.length > 0) {
+      const openLoc = this.parenStack[this.parenStack.length - 1];
+      const foundDesc =
+        !tok || tok.type === 'EOF' || !tok.loc
+          ? 'end of file'
+          : `'${tok.value}' in expression at line ${tok.loc.line}, col ${tok.loc.col}`;
+      throw this.syntaxError(
+        `Unclosed '(' opened at line ${openLoc.line}, col ${openLoc.col}: Unexpected token ${foundDesc}`,
+        openLoc
+      );
+    }
+
+    if (!tok.loc) {
+      throw this.syntaxError(`Unexpected token '${tok.value}' in expression at end of file`, tok.loc);
+    }
+    throw this.syntaxError(`Unexpected token '${tok.value}' in expression at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
   }
 
   private parseDoItem(): DoItem {
@@ -2047,6 +2133,6 @@ export class Parser {
       return { kind: 'p_var', name, loc: tok.loc };
     }
 
-    throw new Error(`Unexpected token '${tok.value}' in pattern at line ${tok.loc.line}, col ${tok.loc.col}`);
+    throw this.syntaxError(`Unexpected token '${tok.value}' in pattern at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
   }
 }

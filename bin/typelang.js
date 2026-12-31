@@ -484,6 +484,7 @@ var init_parser = __esm({
     Parser = class {
       constructor(tokens) {
         this.pos = 0;
+        this.parenStack = [];
         this.tokens = tokens;
       }
       parseProgram(resilient = false) {
@@ -557,16 +558,31 @@ var init_parser = __esm({
         if (!this.isAtEnd()) this.pos++;
         return this.previous();
       }
+      syntaxError(message, loc) {
+        const err = new Error(message);
+        err.loc = loc ?? this.peek()?.loc;
+        return err;
+      }
       consume(type, value, message) {
         if (this.check(type, value)) {
           return this.advance();
         }
         const tok = this.peek();
-        const err = new Error(
-          message || `Expected '${value || type}' but got '${tok.value}' at line ${tok.loc.line}, col ${tok.loc.col}`
+        throw this.syntaxError(
+          message || `Expected '${value || type}' but got '${tok.value}' at line ${tok.loc.line}, col ${tok.loc.col}`,
+          tok.loc
         );
-        err.loc = tok.loc;
-        throw err;
+      }
+      consumeClosingParen(openLoc, message) {
+        if (this.check("SYMBOL", ")")) {
+          return this.advance();
+        }
+        const tok = this.peek();
+        const foundDesc = !tok || tok.type === "EOF" || !tok.loc ? "end of file" : `'${tok.value}' at line ${tok.loc.line}, col ${tok.loc.col}`;
+        throw this.syntaxError(
+          `Unclosed '(' opened at line ${openLoc.line}, col ${openLoc.col}: ${message}, but found ${foundDesc}`,
+          tok?.loc ?? openLoc
+        );
       }
       consumeIdentOrKeyword(message) {
         const tok = this.peek();
@@ -586,11 +602,11 @@ var init_parser = __esm({
         const isExported = this.match("KEYWORD", "export");
         const docComment = leadingDocComment || this.peek().docComment;
         if (this.check("KEYWORD", "extern")) {
-          if (isExported) throw new Error("Cannot export an extern statement directly");
+          if (isExported) throw this.syntaxError("Cannot export an extern statement directly", this.peek().loc);
           return this.parseExternStatement();
         }
         if (this.check("KEYWORD", "import")) {
-          if (isExported) throw new Error("Cannot export an import statement");
+          if (isExported) throw this.syntaxError("Cannot export an import statement", this.peek().loc);
           return this.parseImportStatement();
         }
         if (this.check("KEYWORD", "module")) {
@@ -605,7 +621,7 @@ var init_parser = __esm({
         if (this.check("KEYWORD", "let")) {
           return this.parseLetStatement(isExported, docComment);
         }
-        if (isExported) throw new Error("Cannot export an expression statement");
+        if (isExported) throw this.syntaxError("Cannot export an expression statement", this.peek().loc);
         const expr = this.parseExpr();
         this.match("SYMBOL", ";");
         return { kind: "s_expr", expr, loc: expr.loc };
@@ -681,7 +697,7 @@ var init_parser = __esm({
           const v = this.parseExternValue(void 0, void 0, leadingDocComment);
           return { ...v, loc: v.loc || tok.loc };
         }
-        throw new Error(`Unexpected token after 'extern' at line ${tok.loc.line}`);
+        throw this.syntaxError(`Unexpected token after 'extern' at line ${tok.loc.line}`, this.peek().loc);
       }
       // ==================== TYPE PARAMETER & KIND PARSING ====================
       parseTypeParams() {
@@ -778,7 +794,7 @@ var init_parser = __esm({
         const fnNameTok = this.peek();
         const fnName = this.consumeIdentOrKeyword("Expected function name in extern declaration");
         const typeParams = this.parseTypeParams();
-        this.consume("SYMBOL", "(", "Expected '(' for extern function parameters");
+        const openLoc = this.consume("SYMBOL", "(", "Expected '(' for extern function parameters").loc;
         const params = [];
         if (!this.check("SYMBOL", ")")) {
           do {
@@ -790,7 +806,7 @@ var init_parser = __esm({
             params.push({ name: pName, type: pType, isOptional, loc: pTok.loc });
           } while (this.match("SYMBOL", ","));
         }
-        this.consume("SYMBOL", ")", "Expected ')' after parameters");
+        this.consumeClosingParen(openLoc, "Expected ')' after parameters");
         let returnType = { kind: "base", name: "void" };
         if (this.match("SYMBOL", ":")) {
           returnType = this.parseTypeAST();
@@ -1085,7 +1101,7 @@ var init_parser = __esm({
         const tok = this.consume("KEYWORD", "function");
         const name = this.consumeIdentOrKeyword("Expected function name");
         const typeParams = this.parseTypeParams();
-        this.consume("SYMBOL", "(", "Expected '(' for function parameters");
+        const openLoc = this.consume("SYMBOL", "(", "Expected '(' for function parameters").loc;
         const params = [];
         if (!this.check("SYMBOL", ")")) {
           do {
@@ -1096,7 +1112,7 @@ var init_parser = __esm({
             params.push({ name: pName, type: pType, loc: pTok.loc });
           } while (this.match("SYMBOL", ","));
         }
-        this.consume("SYMBOL", ")", "Expected ')' after parameters");
+        this.consumeClosingParen(openLoc, "Expected ')' after parameters");
         let returnType = { kind: "base", name: "void" };
         let returnTypeInferred = true;
         if (this.match("SYMBOL", ":")) {
@@ -1235,8 +1251,9 @@ var init_parser = __esm({
       parsePrimaryType() {
         const tok = this.peek();
         if (this.match("SYMBOL", "(")) {
+          const openLoc = this.previous().loc;
           const inner = this.parseTypeAST();
-          this.consume("SYMBOL", ")", "Expected ')' after parenthesized type");
+          this.consumeClosingParen(openLoc, "Expected ')' after parenthesized type");
           return inner;
         }
         if (this.match("SYMBOL", "[")) {
@@ -1288,7 +1305,7 @@ var init_parser = __esm({
             return { kind: "app", name, args: [], loc: tok.loc };
           }
         }
-        throw new Error(`Unexpected token '${tok.value}' in type signature at line ${tok.loc.line}, col ${tok.loc.col}`);
+        throw this.syntaxError(`Unexpected token '${tok.value}' in type signature at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
       }
       // ==================== EXPRESSION PARSER ====================
       parseExpr() {
@@ -1414,13 +1431,19 @@ var init_parser = __esm({
         let expr = this.parsePrimary();
         while (true) {
           if (this.match("SYMBOL", "(")) {
+            const openLoc = this.previous().loc;
             const args = [];
-            if (!this.check("SYMBOL", ")")) {
-              do {
-                args.push(this.parseExpr());
-              } while (this.match("SYMBOL", ","));
+            this.parenStack.push(openLoc);
+            try {
+              if (!this.check("SYMBOL", ")")) {
+                do {
+                  args.push(this.parseExpr());
+                } while (this.match("SYMBOL", ","));
+              }
+              this.consumeClosingParen(openLoc, "Expected ')' after argument list");
+            } finally {
+              this.parenStack.pop();
             }
-            this.consume("SYMBOL", ")", "Expected ')' after argument list");
             expr = { kind: "e_call", callee: expr, args, loc: expr.loc };
             continue;
           }
@@ -1432,13 +1455,19 @@ var init_parser = __esm({
             if (isNextOnSameLine && !isStatementKeyword && (this.check("IDENT") || this.check("KEYWORD"))) {
               const nameTokValue = this.consumeIdentOrKeyword("Expected field or method identifier");
               if (this.match("SYMBOL", "(")) {
+                const openLoc = this.previous().loc;
                 const args = [];
-                if (!this.check("SYMBOL", ")")) {
-                  do {
-                    args.push(this.parseExpr());
-                  } while (this.match("SYMBOL", ","));
+                this.parenStack.push(openLoc);
+                try {
+                  if (!this.check("SYMBOL", ")")) {
+                    do {
+                      args.push(this.parseExpr());
+                    } while (this.match("SYMBOL", ","));
+                  }
+                  this.consumeClosingParen(openLoc, "Expected ')' after method arguments");
+                } finally {
+                  this.parenStack.pop();
                 }
-                this.consume("SYMBOL", ")", "Expected ')' after method arguments");
                 expr = {
                   kind: "e_method_call",
                   object: expr,
@@ -1551,9 +1580,14 @@ var init_parser = __esm({
         if (this.match("KEYWORD", "switch")) {
           let discriminant;
           if (this.check("SYMBOL", "(")) {
-            this.advance();
-            discriminant = this.parseExpr();
-            this.consume("SYMBOL", ")", "Expected ')' after switch discriminant");
+            const openLoc = this.advance().loc;
+            this.parenStack.push(openLoc);
+            try {
+              discriminant = this.parseExpr();
+              this.consumeClosingParen(openLoc, "Expected ')' after switch discriminant");
+            } finally {
+              this.parenStack.pop();
+            }
           } else {
             discriminant = this.parseExpr();
           }
@@ -1579,7 +1613,8 @@ var init_parser = __esm({
               this.consume("SYMBOL", ":", "Expected ':' after default");
               defaultCase = this.parseExpr();
             } else {
-              throw new Error(`Expected 'case' or 'default' in switch block at line ${this.peek().loc.line}, col ${this.peek().loc.col}`);
+              const badTok = this.peek();
+              throw this.syntaxError(`Expected 'case' or 'default' in switch block at line ${badTok.loc.line}, col ${badTok.loc.col}`, badTok.loc);
             }
           }
           this.consume("SYMBOL", "}", "Expected '}' to end switch block");
@@ -1588,9 +1623,14 @@ var init_parser = __esm({
         if (this.match("KEYWORD", "if")) {
           let cond;
           if (this.check("SYMBOL", "(")) {
-            this.advance();
-            cond = this.parseExpr();
-            this.consume("SYMBOL", ")", "Expected ')' after if condition");
+            const openLoc = this.advance().loc;
+            this.parenStack.push(openLoc);
+            try {
+              cond = this.parseExpr();
+              this.consumeClosingParen(openLoc, "Expected ')' after if condition");
+            } finally {
+              this.parenStack.pop();
+            }
           } else {
             cond = this.parseExpr();
             this.match("KEYWORD", "then");
@@ -1604,26 +1644,31 @@ var init_parser = __esm({
         }
         if (this.match("KEYWORD", "for") || this.match("IDENT", "for")) {
           const tok2 = this.previous();
-          this.consume("SYMBOL", "(", "Expected '(' after 'for'");
+          const openLoc = this.consume("SYMBOL", "(", "Expected '(' after 'for'").loc;
           let init;
-          if (this.check("KEYWORD", "let")) {
-            init = this.parseLetStatement(false);
-          } else if (!this.check("SYMBOL", ";")) {
-            init = this.parseExpr();
-            if (this.check("SYMBOL", ";")) this.advance();
-          } else {
-            this.consume("SYMBOL", ";");
-          }
           let cond;
-          if (!this.check("SYMBOL", ";")) {
-            cond = this.parseExpr();
-          }
-          this.consume("SYMBOL", ";", "Expected ';' after for loop condition");
           let update;
-          if (!this.check("SYMBOL", ")")) {
-            update = this.parseExpr();
+          this.parenStack.push(openLoc);
+          try {
+            if (this.check("KEYWORD", "let")) {
+              init = this.parseLetStatement(false);
+            } else if (!this.check("SYMBOL", ";")) {
+              init = this.parseExpr();
+              if (this.check("SYMBOL", ";")) this.advance();
+            } else {
+              this.consume("SYMBOL", ";");
+            }
+            if (!this.check("SYMBOL", ";")) {
+              cond = this.parseExpr();
+            }
+            this.consume("SYMBOL", ";", "Expected ';' after for loop condition");
+            if (!this.check("SYMBOL", ")")) {
+              update = this.parseExpr();
+            }
+            this.consumeClosingParen(openLoc, "Expected ')' after for loop update");
+          } finally {
+            this.parenStack.pop();
           }
-          this.consume("SYMBOL", ")", "Expected ')' after for loop update");
           this.consume("SYMBOL", "{", "Expected '{' for loop body");
           const body = this.parseBlockBody(tok2.loc);
           return { kind: "e_for", init, cond, update, body, loc: tok2.loc };
@@ -1632,9 +1677,14 @@ var init_parser = __esm({
           const tok2 = this.previous();
           let cond;
           if (this.check("SYMBOL", "(")) {
-            this.advance();
-            cond = this.parseExpr();
-            this.consume("SYMBOL", ")", "Expected ')' after while condition");
+            const openLoc = this.advance().loc;
+            this.parenStack.push(openLoc);
+            try {
+              cond = this.parseExpr();
+              this.consumeClosingParen(openLoc, "Expected ')' after while condition");
+            } finally {
+              this.parenStack.pop();
+            }
           } else {
             cond = this.parseExpr();
           }
@@ -1645,8 +1695,14 @@ var init_parser = __esm({
         if (this.match("KEYWORD", "do")) {
           let monad;
           if (this.match("SYMBOL", "(")) {
-            monad = this.parseExpr();
-            this.consume("SYMBOL", ")", "Expected ')' after do monad parameter");
+            const openLoc = this.previous().loc;
+            this.parenStack.push(openLoc);
+            try {
+              monad = this.parseExpr();
+              this.consumeClosingParen(openLoc, "Expected ')' after do monad parameter");
+            } finally {
+              this.parenStack.pop();
+            }
           }
           this.consume("SYMBOL", "{", "Expected '{' to start do block");
           const items = [];
@@ -1711,7 +1767,7 @@ var init_parser = __esm({
             this.advance();
             body = this.parseBlockBody(tok.loc);
           } else {
-            throw new Error(`Expected '=>' or '{' for lambda body at line ${tok.loc.line}, col ${tok.loc.col}`);
+            throw this.syntaxError(`Expected '=>' or '{' for lambda body at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
           }
           return {
             kind: "e_lambda",
@@ -1723,35 +1779,41 @@ var init_parser = __esm({
           };
         }
         if (this.match("SYMBOL", "(")) {
+          const openLoc = this.previous().loc;
           if (this.match("SYMBOL", ")")) {
             if (this.match("SYMBOL", "=>")) {
               const body = this.parseExpr();
-              return { kind: "e_lambda", typeParams: [], params: [], body, loc: tok.loc };
+              return { kind: "e_lambda", typeParams: [], params: [], body, loc: openLoc };
             }
-            return { kind: "e_literal", value: null, loc: tok.loc };
+            return { kind: "e_literal", value: null, loc: openLoc };
           }
           if (this.check("IDENT") && this.lookaheadSymbol(":")) {
             const params = this.parseLambdaParams();
-            this.consume("SYMBOL", ")");
+            this.consumeClosingParen(openLoc, "Expected ')' after lambda parameters");
             let returnType;
             if (this.match("SYMBOL", ":")) {
               returnType = this.parseTypeAST();
             }
             this.consume("SYMBOL", "=>", "Expected '=>' in lambda expression");
             const body = this.parseExpr();
-            return { kind: "e_lambda", typeParams: [], params, returnType, body, loc: tok.loc };
+            return { kind: "e_lambda", typeParams: [], params, returnType, body, loc: openLoc };
           }
-          const firstExpr = this.parseExpr();
-          if (this.match("SYMBOL", ",")) {
-            const elements = [firstExpr];
-            do {
-              elements.push(this.parseExpr());
-            } while (this.match("SYMBOL", ","));
-            this.consume("SYMBOL", ")", "Expected ')' at end of tuple");
-            return { kind: "e_tuple", elements, loc: tok.loc };
+          this.parenStack.push(openLoc);
+          try {
+            const firstExpr = this.parseExpr();
+            if (this.match("SYMBOL", ",")) {
+              const elements = [firstExpr];
+              do {
+                elements.push(this.parseExpr());
+              } while (this.match("SYMBOL", ","));
+              this.consumeClosingParen(openLoc, "Expected ')' at end of tuple");
+              return { kind: "e_tuple", elements, loc: openLoc };
+            }
+            this.consumeClosingParen(openLoc, "Expected ')' after expression");
+            return firstExpr;
+          } finally {
+            this.parenStack.pop();
           }
-          this.consume("SYMBOL", ")", "Expected ')' after expression");
-          return firstExpr;
         }
         if (this.match("SYMBOL", "[")) {
           const elements = [];
@@ -1841,10 +1903,24 @@ var init_parser = __esm({
           }
           return { kind: "e_var", name, loc: tok.loc };
         }
-        if (!tok.loc) {
-          throw new Error(`Unexpected token '${tok.value}' in expression at end of file`);
+        if (tok.type === "SYMBOL" && tok.value === ")") {
+          throw this.syntaxError(
+            `Unmatched ')' at line ${tok.loc.line}, col ${tok.loc.col} (no matching opening '(')`,
+            tok.loc
+          );
         }
-        throw new Error(`Unexpected token '${tok.value}' in expression at line ${tok.loc.line}, col ${tok.loc.col}`);
+        if (this.parenStack.length > 0) {
+          const openLoc = this.parenStack[this.parenStack.length - 1];
+          const foundDesc = !tok || tok.type === "EOF" || !tok.loc ? "end of file" : `'${tok.value}' in expression at line ${tok.loc.line}, col ${tok.loc.col}`;
+          throw this.syntaxError(
+            `Unclosed '(' opened at line ${openLoc.line}, col ${openLoc.col}: Unexpected token ${foundDesc}`,
+            openLoc
+          );
+        }
+        if (!tok.loc) {
+          throw this.syntaxError(`Unexpected token '${tok.value}' in expression at end of file`, tok.loc);
+        }
+        throw this.syntaxError(`Unexpected token '${tok.value}' in expression at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
       }
       parseDoItem() {
         const tok = this.peek();
@@ -2136,7 +2212,7 @@ var init_parser = __esm({
           }
           return { kind: "p_var", name, loc: tok.loc };
         }
-        throw new Error(`Unexpected token '${tok.value}' in pattern at line ${tok.loc.line}, col ${tok.loc.col}`);
+        throw this.syntaxError(`Unexpected token '${tok.value}' in pattern at line ${tok.loc.line}, col ${tok.loc.col}`, tok.loc);
       }
     };
   }
@@ -5709,6 +5785,11 @@ function kindArity(k) {
   }
   return count;
 }
+function kindToString(k) {
+  if (k.kind === "star") return "*";
+  const fromStr = k.from.kind === "arrow" ? `(${kindToString(k.from)})` : kindToString(k.from);
+  return `${fromStr} -> ${kindToString(k.to)}`;
+}
 function freshTypeVar(name, typeKind = KIND_STAR) {
   return {
     kind: "var",
@@ -7139,6 +7220,529 @@ var init_stdlibRegistry = __esm({
       ["Left", "Either"],
       ["Right", "Either"]
     ]);
+  }
+});
+
+// src/lang/sha256.ts
+function sha256Bytes(data) {
+  const bitLen = BigInt(data.length) * 8n;
+  const zeroPadLen = (55 - data.length % 64 + 64) % 64;
+  const totalLen = data.length + 1 + zeroPadLen + 8;
+  const padded = new Uint8Array(totalLen);
+  padded.set(data, 0);
+  padded[data.length] = 128;
+  const view = new DataView(padded.buffer);
+  view.setBigUint64(totalLen - 8, bitLen, false);
+  let h0 = 1779033703;
+  let h1 = 3144134277;
+  let h2 = 1013904242;
+  let h3 = 2773480762;
+  let h4 = 1359893119;
+  let h5 = 2600822924;
+  let h6 = 528734635;
+  let h7 = 1541459225;
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => x >>> n | x << 32 - n;
+  for (let offset = 0; offset < totalLen; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+    }
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = e & f ^ ~e & g;
+      const temp1 = h + S1 + ch + K[i] + w[i] >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = a & b ^ a & c ^ b & c;
+      const temp2 = S0 + maj >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = d + temp1 >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = temp1 + temp2 >>> 0;
+    }
+    h0 = h0 + a >>> 0;
+    h1 = h1 + b >>> 0;
+    h2 = h2 + c >>> 0;
+    h3 = h3 + d >>> 0;
+    h4 = h4 + e >>> 0;
+    h5 = h5 + f >>> 0;
+    h6 = h6 + g >>> 0;
+    h7 = h7 + h >>> 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7].map((v) => v.toString(16).padStart(8, "0")).join("");
+}
+function sha256Text(text) {
+  return sha256Bytes(textEncoder.encode(text));
+}
+function concatUint8Arrays(chunks) {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+var K, textEncoder;
+var init_sha256 = __esm({
+  "src/lang/sha256.ts"() {
+    K = new Uint32Array([
+      1116352408,
+      1899447441,
+      3049323471,
+      3921009573,
+      961987163,
+      1508970993,
+      2453635748,
+      2870763221,
+      3624381080,
+      310598401,
+      607225278,
+      1426881987,
+      1925078388,
+      2162078206,
+      2614888103,
+      3248222580,
+      3835390401,
+      4022224774,
+      264347078,
+      604807628,
+      770255983,
+      1249150122,
+      1555081692,
+      1996064986,
+      2554220882,
+      2821834349,
+      2952996808,
+      3210313671,
+      3336571891,
+      3584528711,
+      113926993,
+      338241895,
+      666307205,
+      773529912,
+      1294757372,
+      1396182291,
+      1695183700,
+      1986661051,
+      2177026350,
+      2456956037,
+      2730485921,
+      2820302411,
+      3259730800,
+      3345764771,
+      3516065817,
+      3600352804,
+      4094571909,
+      275423344,
+      430227734,
+      506948616,
+      659060556,
+      883997877,
+      958139571,
+      1322822218,
+      1537002063,
+      1747873779,
+      1955562222,
+      2024104815,
+      2227730452,
+      2361852424,
+      2428436474,
+      2756734187,
+      3204031479,
+      3329325298
+    ]);
+    textEncoder = new TextEncoder();
+  }
+});
+
+// src/lang/incremental.ts
+function canonicalizeKind(k) {
+  return k ? kindToString(k) : "*";
+}
+function canonicalizeTypeInner(type, varIds, exIds, active) {
+  let curr = type;
+  const seenVars = /* @__PURE__ */ new Set();
+  while (curr.kind === "var" && curr.instance) {
+    if (seenVars.has(curr)) return "<cycle>";
+    seenVars.add(curr);
+    curr = curr.instance;
+  }
+  if (active.has(curr)) return "<rec>";
+  active.add(curr);
+  let out;
+  switch (curr.kind) {
+    case "prim":
+      out = `P:${curr.name}`;
+      break;
+    case "var": {
+      let norm = varIds.get(curr.id);
+      if (norm === void 0) {
+        norm = varIds.size;
+        varIds.set(curr.id, norm);
+      }
+      const k = canonicalizeKind(curr.typeKind);
+      out = `V:${norm}:${curr.name ?? ""}:${k}`;
+      break;
+    }
+    case "existential": {
+      let norm = exIds.get(curr.id);
+      if (norm === void 0) {
+        norm = exIds.size;
+        exIds.set(curr.id, norm);
+      }
+      out = `E:${norm}:${curr.name}`;
+      break;
+    }
+    case "poly": {
+      const qs = curr.quantifiers.map((q) => {
+        const k = curr.quantifierKinds?.get(q);
+        return `${q}:${canonicalizeKind(k)}`;
+      });
+      out = `Q<${qs.join(",")}>(${canonicalizeTypeInner(curr.type, varIds, exIds, active)})`;
+      break;
+    }
+    case "fun": {
+      const ps = curr.params.map(
+        (p) => `${p.name ?? ""}:${canonicalizeTypeInner(p.type, varIds, exIds, active)}`
+      );
+      out = `F(${ps.join(",")})->${canonicalizeTypeInner(curr.returnType, varIds, exIds, active)}`;
+      break;
+    }
+    case "rec": {
+      const sorted = [...curr.fields].sort((a, b) => a.name.localeCompare(b.name));
+      const fs11 = sorted.map(
+        (f) => `${f.isMut ? "m" : ""}${f.isOptional ? "?" : ""}${f.name}:${canonicalizeTypeInner(
+          f.type,
+          varIds,
+          exIds,
+          active
+        )}`
+      );
+      out = `R${curr.isModule ? "M" : ""}{${fs11.join(",")}}`;
+      break;
+    }
+    case "tup": {
+      const els = curr.elements.map((el) => canonicalizeTypeInner(el, varIds, exIds, active));
+      out = `T(${els.join(",")})`;
+      break;
+    }
+    case "cons": {
+      const args = curr.args.map((a) => canonicalizeTypeInner(a, varIds, exIds, active));
+      const k = curr.typeKind ? `:${canonicalizeKind(curr.typeKind)}` : "";
+      out = `C:${curr.name}${k}<${args.join(",")}>`;
+      break;
+    }
+    case "hkt_app": {
+      const ctor = canonicalizeTypeInner(curr.constructor, varIds, exIds, active);
+      const args = curr.args.map((a) => canonicalizeTypeInner(a, varIds, exIds, active));
+      out = `H(${ctor})<${args.join(",")}>`;
+      break;
+    }
+    case "type_lambda": {
+      const k = curr.kindSig ? `:${canonicalizeKind(curr.kindSig)}` : "";
+      const body = canonicalizeTypeInner(curr.body, varIds, exIds, active);
+      out = `L(${curr.params.join(",")})${k}=>${body}`;
+      break;
+    }
+    default:
+      out = "U";
+      break;
+  }
+  active.delete(curr);
+  return out;
+}
+function canonicalizeType(type) {
+  return canonicalizeTypeInner(type, /* @__PURE__ */ new Map(), /* @__PURE__ */ new Map(), /* @__PURE__ */ new Set());
+}
+function hashAstValueInto(val, h) {
+  if (val === null) {
+    h.mixInt(1);
+    return;
+  }
+  const t = typeof val;
+  if (t === "undefined") {
+    h.mixInt(2);
+    return;
+  }
+  if (t === "boolean") {
+    h.mixInt(val ? 3 : 4);
+    return;
+  }
+  if (t === "number") {
+    h.mixInt(5);
+    h.mixNumber(val);
+    return;
+  }
+  if (t === "string") {
+    h.mixInt(6);
+    h.mixString(val);
+    return;
+  }
+  if (Array.isArray(val)) {
+    h.mixInt(7);
+    h.mixInt(val.length);
+    for (let i = 0; i < val.length; i++) {
+      hashAstValueInto(val[i], h);
+    }
+    return;
+  }
+  if (t === "object") {
+    const obj = val;
+    h.mixInt(8);
+    const keys = Object.keys(obj);
+    let count = 0;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (IGNORED_AST_KEYS.has(k) || obj[k] === void 0) continue;
+      count++;
+      h.mixString(k);
+      hashAstValueInto(obj[k], h);
+    }
+    h.mixInt(count);
+    return;
+  }
+  h.mixInt(9);
+}
+function hashAstStructural(node) {
+  const h = new StreamingHash128();
+  hashAstValueInto(node, h);
+  return h.digest();
+}
+function serializeTypeParam(tp) {
+  if (typeof tp === "string") return tp;
+  return `${tp.name}|${tp.arity ?? 0}|${tp.kindAnnotation ? hashAstStructural(tp.kindAnnotation) : ""}`;
+}
+function serializeTypeAST(ast) {
+  return ast ? hashAstStructural(ast) : "";
+}
+function serializeGadtConstructor(c) {
+  const tps = c.typeParams.map(serializeTypeParam).join(",");
+  const ps = c.params.map((p) => `${p.name}:${serializeTypeAST(p.type)}`).join(",");
+  return `${c.name}<${tps}>(${ps})->${serializeTypeAST(c.returnType)}`;
+}
+function computeModuleInterfaceHash(exportedEnv, unwrappedModuleName) {
+  return computeModuleInterfaceHashInner(exportedEnv, unwrappedModuleName, /* @__PURE__ */ new Set());
+}
+function computeModuleInterfaceHashInner(env, unwrappedModuleName, active) {
+  if (active.has(env)) return "<mod-cycle>";
+  active.add(env);
+  const exportsSorted = Array.from(env.exports).sort();
+  const parts = [];
+  parts.push(`MOD:${unwrappedModuleName ?? ""}:${env.isFileModule ? "1" : "0"}`);
+  parts.push(`EXP:[${exportsSorted.join(",")}]`);
+  for (const name of exportsSorted) {
+    if (env.vars.has(name)) {
+      const t = env.vars.get(name);
+      const isMut = env.mutVars.has(name) ? "mut" : "imm";
+      parts.push(`VAR:${name}:${isMut}:${canonicalizeType(t)}`);
+    }
+    if (env.typeAliases.has(name)) {
+      const alias = env.typeAliases.get(name);
+      const tps = alias.typeParams.map(serializeTypeParam).join(",");
+      parts.push(`ALIAS:${name}<${tps}>=${canonicalizeType(alias.type)}`);
+    }
+    if (env.gadts.has(name)) {
+      const gadt = env.gadts.get(name);
+      const tps = gadt.typeParams.map(serializeTypeParam).join(",");
+      const ctors = gadt.constructors.map(serializeGadtConstructor).join("|");
+      parts.push(`GADT:${name}<${tps}>=${ctors}`);
+    }
+    if (env.modules.has(name)) {
+      const sub = env.modules.get(name);
+      parts.push(`SUB:${name}=${computeModuleInterfaceHashInner(sub, void 0, active)}`);
+    }
+  }
+  active.delete(env);
+  return sha256Text(parts.join("\n"));
+}
+function getDeclarationKey(stmt) {
+  if (stmt.kind === "s_function") return `fn:${stmt.name}`;
+  if (stmt.kind === "s_let") return `let:${stmt.name}`;
+  return null;
+}
+function hashDeclarationHeader(stmt) {
+  const h = new StreamingHash128();
+  switch (stmt.kind) {
+    case "s_function": {
+      h.mixString("s_function");
+      h.mixString(stmt.name);
+      h.mixInt(stmt.isExported ? 1 : 0);
+      h.mixInt(stmt.typeParams.length);
+      for (const tp of stmt.typeParams) h.mixString(serializeTypeParam(tp));
+      h.mixInt(stmt.params.length);
+      for (const p of stmt.params) {
+        h.mixString(p.name);
+        hashAstValueInto(p.type, h);
+      }
+      if (stmt.returnTypeInferred) {
+        h.mixString("<inferred>");
+      } else {
+        hashAstValueInto(stmt.returnType, h);
+      }
+      return h.digest();
+    }
+    case "s_let": {
+      h.mixString("s_let");
+      h.mixString(stmt.name);
+      h.mixInt(stmt.isExported ? 1 : 0);
+      h.mixInt(stmt.isMut ? 1 : 0);
+      if (stmt.typeAnnotation) {
+        hashAstValueInto(stmt.typeAnnotation, h);
+      } else {
+        h.mixString("<inferred>");
+      }
+      return h.digest();
+    }
+    default:
+      return hashAstStructural(stmt);
+  }
+}
+function hashDeclarationBody(stmt) {
+  return hashAstStructural(stmt);
+}
+function getDeclarationSpan(stmt) {
+  const startLine = stmt.loc?.line;
+  if (!startLine) return null;
+  let endLine = stmt.loc?.endLine;
+  if (stmt.kind === "s_function" && stmt.body?.loc?.endLine) {
+    endLine = Math.max(endLine ?? 0, stmt.body.loc.endLine);
+  } else if (stmt.kind === "s_let" && stmt.init?.loc?.endLine) {
+    endLine = Math.max(endLine ?? 0, stmt.init.loc.endLine);
+  }
+  const finalEnd = endLine ?? startLine;
+  return { startLine, spanLines: Math.max(0, finalEnd - startLine) };
+}
+function collectReferencedIdentifiers(node) {
+  const names = /* @__PURE__ */ new Set();
+  const stack = [node];
+  while (stack.length > 0) {
+    const curr = stack.pop();
+    if (!curr || typeof curr !== "object") continue;
+    if (Array.isArray(curr)) {
+      for (let i = 0; i < curr.length; i++) stack.push(curr[i]);
+      continue;
+    }
+    const obj = curr;
+    const kind = obj.kind;
+    if (kind === "e_var" && typeof obj.name === "string") {
+      names.add(obj.name);
+    } else if (kind === "e_ctor" && typeof obj.name === "string") {
+      names.add(obj.name);
+    } else if (kind === "p_ctor" && typeof obj.name === "string") {
+      names.add(obj.name);
+    } else if (kind === "app" && typeof obj.name === "string") {
+      names.add(obj.name);
+    } else if (kind === "e_module_access") {
+      if (typeof obj.moduleName === "string") names.add(obj.moduleName);
+      if (typeof obj.member === "string") names.add(obj.member);
+    } else if (kind === "e_field") {
+      const target = obj.target;
+      if (target && target.kind === "e_var" && typeof target.name === "string") {
+        names.add(target.name);
+      }
+    }
+    for (const key of Object.keys(obj)) {
+      if (IGNORED_AST_KEYS.has(key)) continue;
+      const val = obj[key];
+      if (val && typeof val === "object") {
+        stack.push(val);
+      }
+    }
+  }
+  return names;
+}
+function relocateScopeSymbol(sym, lineDelta) {
+  if (lineDelta === 0) return sym;
+  const nextLoc = sym.loc ? {
+    ...sym.loc,
+    line: sym.loc.line + lineDelta,
+    endLine: sym.loc.endLine !== void 0 ? sym.loc.endLine + lineDelta : void 0
+  } : void 0;
+  const nextScopeRange = sym.scopeRange ? {
+    ...sym.scopeRange,
+    startLine: sym.scopeRange.startLine + lineDelta,
+    endLine: sym.scopeRange.endLine + lineDelta
+  } : void 0;
+  return {
+    ...sym,
+    loc: nextLoc,
+    scopeRange: nextScopeRange
+  };
+}
+var IGNORED_AST_KEYS, StreamingHash128;
+var init_incremental = __esm({
+  "src/lang/incremental.ts"() {
+    init_types();
+    init_sha256();
+    IGNORED_AST_KEYS = /* @__PURE__ */ new Set([
+      "loc",
+      "endLoc",
+      "docComment",
+      "leadingComments",
+      "trailingComments",
+      "comments",
+      "_id"
+    ]);
+    StreamingHash128 = class {
+      constructor() {
+        this.h1 = 2166136261;
+        this.h2 = 16777619;
+        this.h3 = 2654435769;
+        this.h4 = 2246822507;
+      }
+      mixInt(v) {
+        const x = v | 0;
+        this.h1 = Math.imul(this.h1 ^ x, 16777619) | 0;
+        this.h2 = Math.imul(this.h2 ^ x + 2654435769, 2246822507) | 0;
+        this.h3 = Math.imul(this.h3 ^ (x ^ 3266489909), 668265263) | 0;
+        this.h4 = Math.imul(this.h4 ^ x + 374761393, 461845907) | 0;
+      }
+      mixNumber(n) {
+        if (Number.isInteger(n) && n >= -2147483648 && n <= 2147483647) {
+          this.mixInt(35);
+          this.mixInt(n);
+        } else {
+          this.mixString(String(n));
+        }
+      }
+      mixString(s) {
+        this.mixInt(s.length);
+        for (let i = 0; i < s.length; i++) {
+          const c = s.charCodeAt(i);
+          this.h1 = Math.imul(this.h1 ^ c, 16777619) | 0;
+          this.h2 = Math.imul(this.h2 ^ c + i, 2246822507) | 0;
+          this.h3 = Math.imul(this.h3 ^ (c ^ i * 31), 668265263) | 0;
+          this.h4 = Math.imul(this.h4 ^ c + (i << 1), 461845907) | 0;
+        }
+        this.mixInt(255);
+      }
+      digest() {
+        this.h1 = Math.imul(this.h1 ^ this.h1 >>> 16, 2246822507) | 0;
+        this.h2 = Math.imul(this.h2 ^ this.h2 >>> 13, 3266489909) | 0;
+        this.h3 = Math.imul(this.h3 ^ this.h3 >>> 16, 2246822507) | 0;
+        this.h4 = Math.imul(this.h4 ^ this.h4 >>> 13, 3266489909) | 0;
+        return (this.h1 >>> 0).toString(16).padStart(8, "0") + (this.h2 >>> 0).toString(16).padStart(8, "0") + (this.h3 >>> 0).toString(16).padStart(8, "0") + (this.h4 >>> 0).toString(16).padStart(8, "0");
+      }
+    };
   }
 });
 
@@ -11119,6 +11723,8 @@ var init_checker = __esm({
     init_graphics_stdlib();
     init_extra_stdlib();
     init_stdlibRegistry();
+    init_incremental();
+    init_sha256();
     init_ast();
     init_types();
     cachedInitialEnvTemplate = null;
@@ -11157,11 +11763,11 @@ var init_checker = __esm({
           env.filePath = this.options.currentFile;
         }
         this.env = env;
-        this.checkStatementList(program.statements, env);
+        this.checkStatementList(program.statements, env, true);
         this.flushPendingHoles();
         return env;
       }
-      checkStatementList(statements, env) {
+      checkStatementList(statements, env, isTopLevel = false) {
         const localModuleNames = /* @__PURE__ */ new Set();
         for (const stmt of statements) {
           if (stmt.kind === "s_module") {
@@ -11283,9 +11889,214 @@ var init_checker = __esm({
             if (stmt.isExported) env.exports.add(stmt.name);
           }
         }
+        const useDeclCache = isTopLevel && Boolean(this.options.onDeclCacheReady || this.options.previousDeclCache);
+        if (!useDeclCache) {
+          for (const stmt of statements) {
+            if (hoistedImports.has(stmt)) continue;
+            this.checkStatement(stmt, env);
+          }
+          return;
+        }
+        const stats = this.options.cacheStats;
+        const prevTable = this.options.previousDeclCache;
+        const contextParts = [this.options.getImportedInterfaceHash?.() ?? ""];
+        const nameCounts = /* @__PURE__ */ new Map();
+        const topLevelNames = [];
+        const preHeaderHashes = /* @__PURE__ */ new Map();
+        const cacheableMeta = [];
+        let hasDuplicateNames = false;
+        for (const stmt of statements) {
+          const key = getDeclarationKey(stmt);
+          if (key && (stmt.kind === "s_function" || stmt.kind === "s_let")) {
+            const count = (nameCounts.get(stmt.name) ?? 0) + 1;
+            nameCounts.set(stmt.name, count);
+            if (count > 1) hasDuplicateNames = true;
+            topLevelNames.push(key);
+            const headerHash = hashDeclarationHeader(stmt);
+            preHeaderHashes.set(stmt.name, headerHash);
+            cacheableMeta.push({
+              stmt,
+              key,
+              headerHash,
+              bodyHash: hashDeclarationBody(stmt),
+              span: getDeclarationSpan(stmt)
+            });
+          } else {
+            contextParts.push(hashAstStructural(stmt));
+          }
+        }
+        const contextHash = sha256Text(contextParts.join("\n"));
+        const topLevelNamesHash = sha256Text(topLevelNames.join("\n"));
+        const canTryIncremental = Boolean(prevTable) && !hasDuplicateNames && prevTable.contextHash === contextHash && prevTable.topLevelNamesHash === topLevelNamesHash;
+        let changedCount = 0;
+        const metaByStmt = /* @__PURE__ */ new Map();
+        for (const m of cacheableMeta) {
+          metaByStmt.set(m.stmt, m);
+          if (canTryIncremental) {
+            const prev = prevTable.entries.get(m.key);
+            if (!prev || prev.bodyHash !== m.bodyHash || prev.headerHash !== m.headerHash || prev.hasDiagnostics || !m.span || prev.spanLines !== m.span.spanLines) {
+              changedCount++;
+            }
+          }
+        }
+        const isBulkFallback = canTryIncremental && cacheableMeta.length > 0 && changedCount / cacheableMeta.length > 0.5;
+        if (isBulkFallback && stats) {
+          stats.bulkFallbacks++;
+        }
+        const incrementalActive = canTryIncremental && !isBulkFallback;
+        const outEntries = /* @__PURE__ */ new Map();
+        const outHeaderHashesByName = /* @__PURE__ */ new Map();
+        const effectiveChangedNames = /* @__PURE__ */ new Set();
+        const hitRecords = [];
+        const recordDeclEntry = (meta, diagCount, symbols) => {
+          const { stmt, key, headerHash, bodyHash, span } = meta;
+          const valueType = env.vars.get(stmt.name) ?? PRIM_VOID;
+          const isInferred = stmt.kind === "s_function" && Boolean(stmt.returnTypeInferred) || stmt.kind === "s_let" && !stmt.typeAnnotation;
+          const effectiveHeaderHash = isInferred ? `${headerHash}:${canonicalizeType(valueType)}` : headerHash;
+          const refSet = collectReferencedIdentifiers(stmt);
+          refSet.delete(stmt.name);
+          const referencedNames = Array.from(refSet);
+          const referencedHeaderHashes = {};
+          for (const rn of referencedNames) {
+            const h = outHeaderHashesByName.get(rn) ?? preHeaderHashes.get(rn);
+            if (h) referencedHeaderHashes[rn] = h;
+          }
+          const entry = {
+            key,
+            name: stmt.name,
+            kind: stmt.kind,
+            headerHash,
+            effectiveHeaderHash,
+            bodyHash,
+            spanStartLine: span?.startLine ?? 1,
+            spanLines: span?.spanLines ?? 0,
+            referencedNames,
+            referencedHeaderHashes,
+            hasDiagnostics: diagCount > 0,
+            isExported: Boolean(stmt.isExported),
+            isMut: stmt.kind === "s_let" ? Boolean(stmt.isMut) : false,
+            valueType,
+            returnTypeInferred: stmt.kind === "s_function" ? Boolean(stmt.returnTypeInferred) : void 0,
+            symbols,
+            doc: env.docs?.get(stmt.name),
+            loc: stmt.loc
+          };
+          outEntries.set(key, entry);
+          outHeaderHashesByName.set(stmt.name, effectiveHeaderHash);
+          return entry;
+        };
+        const canHitEntry = (meta, prev) => {
+          if (!incrementalActive) return false;
+          if (prev.bodyHash !== meta.bodyHash) return false;
+          if (prev.headerHash !== meta.headerHash) return false;
+          if (prev.hasDiagnostics) return false;
+          if (!meta.span || prev.spanLines !== meta.span.spanLines) return false;
+          for (const rn of prev.referencedNames) {
+            if (effectiveChangedNames.has(rn)) return false;
+            const currHash = outHeaderHashesByName.get(rn) ?? preHeaderHashes.get(rn);
+            const prevRefHash = prev.referencedHeaderHashes[rn];
+            if (prevRefHash !== void 0 && currHash !== void 0 && currHash !== prevRefHash) {
+              return false;
+            }
+            if (prevRefHash === void 0 && currHash !== void 0) {
+              return false;
+            }
+          }
+          return true;
+        };
         for (const stmt of statements) {
           if (hoistedImports.has(stmt)) continue;
-          this.checkStatement(stmt, env);
+          const meta = metaByStmt.get(stmt);
+          if (!meta) {
+            this.checkStatement(stmt, env);
+            continue;
+          }
+          const prev = prevTable?.entries.get(meta.key);
+          if (prev && canHitEntry(meta, prev)) {
+            const lineDelta = meta.span.startLine - prev.spanStartLine;
+            env.vars.set(meta.stmt.name, prev.valueType);
+            if (prev.isMut) env.mutVars.add(meta.stmt.name);
+            if (prev.isExported) env.exports.add(meta.stmt.name);
+            if (meta.stmt.loc) env.defLocs?.set(meta.stmt.name, meta.stmt.loc);
+            if (prev.doc) env.docs?.set(meta.stmt.name, prev.doc);
+            const relocatedSymbols = prev.symbols.map((sym) => relocateScopeSymbol(sym, lineDelta));
+            const symbolIndices = [];
+            for (const sym of relocatedSymbols) {
+              symbolIndices.push(this.symbols.length);
+              this.symbols.push(sym);
+            }
+            const updatedEntry = {
+              ...prev,
+              spanStartLine: meta.span.startLine,
+              loc: meta.stmt.loc,
+              symbols: relocatedSymbols
+            };
+            outEntries.set(meta.key, updatedEntry);
+            outHeaderHashesByName.set(meta.stmt.name, prev.effectiveHeaderHash);
+            hitRecords.push({
+              meta,
+              symbolIndices,
+              referencedNames: new Set(prev.referencedNames),
+              prev
+            });
+            if (stats) stats.declCacheHits++;
+          } else {
+            const diagStart = this.diagnostics.length;
+            const symStart = this.symbols.length;
+            this.checkStatement(meta.stmt, env);
+            const diagCount = this.diagnostics.length - diagStart;
+            const emittedSymbols = this.symbols.slice(symStart);
+            const entry = recordDeclEntry(meta, diagCount, emittedSymbols);
+            if (prev && prev.effectiveHeaderHash !== entry.effectiveHeaderHash) {
+              effectiveChangedNames.add(meta.stmt.name);
+            }
+            if (stats) stats.declCacheMisses++;
+          }
+        }
+        if (effectiveChangedNames.size > 0 && hitRecords.length > 0) {
+          const removedSymbolIndices = /* @__PURE__ */ new Set();
+          let progressed = true;
+          while (progressed) {
+            progressed = false;
+            for (let i = hitRecords.length - 1; i >= 0; i--) {
+              const rec = hitRecords[i];
+              let affected = false;
+              for (const changed of effectiveChangedNames) {
+                if (rec.referencedNames.has(changed)) {
+                  affected = true;
+                  break;
+                }
+              }
+              if (!affected) continue;
+              hitRecords.splice(i, 1);
+              for (const idx of rec.symbolIndices) removedSymbolIndices.add(idx);
+              const diagStart = this.diagnostics.length;
+              const symStart = this.symbols.length;
+              this.checkStatement(rec.meta.stmt, env);
+              const diagCount = this.diagnostics.length - diagStart;
+              const emittedSymbols = this.symbols.slice(symStart);
+              const entry = recordDeclEntry(rec.meta, diagCount, emittedSymbols);
+              if (rec.prev.effectiveHeaderHash !== entry.effectiveHeaderHash) {
+                effectiveChangedNames.add(rec.meta.stmt.name);
+              }
+              if (stats) {
+                stats.declCacheHits = Math.max(0, stats.declCacheHits - 1);
+                stats.declCacheMisses++;
+              }
+              progressed = true;
+            }
+          }
+          if (removedSymbolIndices.size > 0) {
+            this.symbols = this.symbols.filter((_, idx) => !removedSymbolIndices.has(idx));
+          }
+        }
+        if (this.options.onDeclCacheReady && !hasDuplicateNames) {
+          this.options.onDeclCacheReady({
+            contextHash,
+            topLevelNamesHash,
+            entries: outEntries,
+            headerHashesByName: outHeaderHashesByName
+          });
         }
       }
       // Convert TypeAST to internal Type
@@ -14482,157 +15293,6 @@ var init_checker = __esm({
   }
 });
 
-// src/lang/sha256.ts
-function sha256Bytes(data) {
-  const bitLen = BigInt(data.length) * 8n;
-  const zeroPadLen = (55 - data.length % 64 + 64) % 64;
-  const totalLen = data.length + 1 + zeroPadLen + 8;
-  const padded = new Uint8Array(totalLen);
-  padded.set(data, 0);
-  padded[data.length] = 128;
-  const view = new DataView(padded.buffer);
-  view.setBigUint64(totalLen - 8, bitLen, false);
-  let h0 = 1779033703;
-  let h1 = 3144134277;
-  let h2 = 1013904242;
-  let h3 = 2773480762;
-  let h4 = 1359893119;
-  let h5 = 2600822924;
-  let h6 = 528734635;
-  let h7 = 1541459225;
-  const w = new Uint32Array(64);
-  const rotr = (x, n) => x >>> n | x << 32 - n;
-  for (let offset = 0; offset < totalLen; offset += 64) {
-    for (let i = 0; i < 16; i++) {
-      w[i] = view.getUint32(offset + i * 4, false);
-    }
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
-      w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
-    }
-    let a = h0;
-    let b = h1;
-    let c = h2;
-    let d = h3;
-    let e = h4;
-    let f = h5;
-    let g = h6;
-    let h = h7;
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = e & f ^ ~e & g;
-      const temp1 = h + S1 + ch + K[i] + w[i] >>> 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = a & b ^ a & c ^ b & c;
-      const temp2 = S0 + maj >>> 0;
-      h = g;
-      g = f;
-      f = e;
-      e = d + temp1 >>> 0;
-      d = c;
-      c = b;
-      b = a;
-      a = temp1 + temp2 >>> 0;
-    }
-    h0 = h0 + a >>> 0;
-    h1 = h1 + b >>> 0;
-    h2 = h2 + c >>> 0;
-    h3 = h3 + d >>> 0;
-    h4 = h4 + e >>> 0;
-    h5 = h5 + f >>> 0;
-    h6 = h6 + g >>> 0;
-    h7 = h7 + h >>> 0;
-  }
-  return [h0, h1, h2, h3, h4, h5, h6, h7].map((v) => v.toString(16).padStart(8, "0")).join("");
-}
-function sha256Text(text) {
-  return sha256Bytes(textEncoder.encode(text));
-}
-function concatUint8Arrays(chunks) {
-  let total = 0;
-  for (const c of chunks) total += c.length;
-  const out = new Uint8Array(total);
-  let pos = 0;
-  for (const c of chunks) {
-    out.set(c, pos);
-    pos += c.length;
-  }
-  return out;
-}
-var K, textEncoder;
-var init_sha256 = __esm({
-  "src/lang/sha256.ts"() {
-    K = new Uint32Array([
-      1116352408,
-      1899447441,
-      3049323471,
-      3921009573,
-      961987163,
-      1508970993,
-      2453635748,
-      2870763221,
-      3624381080,
-      310598401,
-      607225278,
-      1426881987,
-      1925078388,
-      2162078206,
-      2614888103,
-      3248222580,
-      3835390401,
-      4022224774,
-      264347078,
-      604807628,
-      770255983,
-      1249150122,
-      1555081692,
-      1996064986,
-      2554220882,
-      2821834349,
-      2952996808,
-      3210313671,
-      3336571891,
-      3584528711,
-      113926993,
-      338241895,
-      666307205,
-      773529912,
-      1294757372,
-      1396182291,
-      1695183700,
-      1986661051,
-      2177026350,
-      2456956037,
-      2730485921,
-      2820302411,
-      3259730800,
-      3345764771,
-      3516065817,
-      3600352804,
-      4094571909,
-      275423344,
-      430227734,
-      506948616,
-      659060556,
-      883997877,
-      958139571,
-      1322822218,
-      1537002063,
-      1747873779,
-      1955562222,
-      2024104815,
-      2227730452,
-      2361852424,
-      2428436474,
-      2756734187,
-      3204031479,
-      3329325298
-    ]);
-    textEncoder = new TextEncoder();
-  }
-});
-
 // src/lang/manifest.ts
 function parseJsonc(input, fileLabel = "typelang.jsonc") {
   const withoutBom = input.charCodeAt(0) === 65279 ? input.slice(1) : input;
@@ -16009,6 +16669,7 @@ var init_workspace = __esm({
     init_parser();
     init_checker();
     init_sha256();
+    init_incremental();
     init_manifest();
     ProjectWorkspace = class {
       constructor(host) {
@@ -16016,8 +16677,18 @@ var init_workspace = __esm({
         this.fileAstCache = /* @__PURE__ */ new Map();
         this.fileRecords = /* @__PURE__ */ new Map();
         this.reverseDependencies = /* @__PURE__ */ new Map();
+        this.pendingEditedFiles = /* @__PURE__ */ new Map();
         this.manifestHash = null;
-        this.cacheStats = { hits: 0, misses: 0, invalidated: 0, fullClears: 0 };
+        this.cacheStats = {
+          hits: 0,
+          misses: 0,
+          invalidated: 0,
+          fullClears: 0,
+          earlyCutoffs: 0,
+          declCacheHits: 0,
+          declCacheMisses: 0,
+          bulkFallbacks: 0
+        };
         this.compilationStack = [];
         this.currentlyCompiling = /* @__PURE__ */ new Set();
         this.rootPackageContext = null;
@@ -16031,7 +16702,16 @@ var init_workspace = __esm({
         return { ...this.cacheStats };
       }
       resetCacheStats() {
-        this.cacheStats = { hits: 0, misses: 0, invalidated: 0, fullClears: 0 };
+        this.cacheStats = {
+          hits: 0,
+          misses: 0,
+          invalidated: 0,
+          fullClears: 0,
+          earlyCutoffs: 0,
+          declCacheHits: 0,
+          declCacheMisses: 0,
+          bulkFallbacks: 0
+        };
       }
       computeManifestHash(rootDir) {
         const configNames = [...MANIFEST_FILENAMES, LOCKFILE_FILENAME];
@@ -16403,8 +17083,69 @@ var init_workspace = __esm({
        * Compiles and type-checks a specific file and its transitive dependencies, returning its exported TypeEnv.
        */
       checkFile(filePath) {
+        if (this.compilationStack.length === 0 && this.pendingEditedFiles.size > 0) {
+          const pendingKeys = Array.from(this.pendingEditedFiles.keys());
+          for (const pendingPath of pendingKeys) {
+            if (this.pendingEditedFiles.has(pendingPath)) {
+              this.checkFileInternal(pendingPath);
+            }
+          }
+        }
         const outcome = this.checkFileInternal(filePath);
         return outcome.env;
+      }
+      invalidateReverseDependents(filePath) {
+        const normalizedPath = this.host.resolvePath(filePath, ".");
+        const toInvalidate = /* @__PURE__ */ new Set();
+        const queue = [];
+        const seed = (key) => {
+          const dependents = this.reverseDependencies.get(key);
+          if (!dependents) return;
+          for (const dep of dependents) {
+            if (dep !== normalizedPath && dep !== filePath && !toInvalidate.has(dep)) {
+              toInvalidate.add(dep);
+              queue.push(dep);
+            }
+          }
+        };
+        seed(filePath);
+        seed(normalizedPath);
+        while (queue.length > 0) {
+          const current = queue.shift();
+          const dependents = this.reverseDependencies.get(current);
+          if (!dependents) continue;
+          for (const dep of dependents) {
+            if (dep !== normalizedPath && dep !== filePath && !toInvalidate.has(dep)) {
+              toInvalidate.add(dep);
+              queue.push(dep);
+            }
+          }
+        }
+        if (toInvalidate.size === 0) return;
+        for (const target of toInvalidate) {
+          if (this.currentlyCompiling.has(target)) continue;
+          const rec = this.fileRecords.get(target);
+          if (rec) {
+            for (const edge of rec.dependencies) {
+              const rev = this.reverseDependencies.get(edge.targetFilePath);
+              if (rev) {
+                rev.delete(target);
+                if (rev.size === 0) this.reverseDependencies.delete(edge.targetFilePath);
+              }
+            }
+          }
+          this.pendingEditedFiles.delete(target);
+          this.moduleCache.delete(target);
+          this.fileAstCache.delete(target);
+          this.fileRecords.delete(target);
+        }
+        for (const target of toInvalidate) {
+          if (!this.currentlyCompiling.has(target)) {
+            this.reverseDependencies.delete(target);
+          }
+        }
+        this.diagnostics = this.diagnostics.filter((d) => !d.file || !toInvalidate.has(d.file));
+        this.cacheStats.invalidated += toInvalidate.size;
       }
       checkFileInternal(filePath) {
         const normalizedPath = this.host.resolvePath(filePath, ".");
@@ -16418,6 +17159,10 @@ var init_workspace = __esm({
           };
         }
         this.cacheStats.misses++;
+        const pendingEdit = this.pendingEditedFiles.get(normalizedPath);
+        if (pendingEdit) {
+          this.pendingEditedFiles.delete(normalizedPath);
+        }
         const cycleIdx = this.compilationStack.indexOf(normalizedPath);
         if (cycleIdx !== -1 || this.currentlyCompiling.has(normalizedPath)) {
           const cycleNodes = cycleIdx !== -1 ? [...this.compilationStack.slice(cycleIdx), normalizedPath] : [normalizedPath];
@@ -16431,16 +17176,19 @@ var init_workspace = __esm({
         }
         const source = this.host.readFile(normalizedPath);
         if (source === null) {
+          if (pendingEdit) this.invalidateReverseDependents(normalizedPath);
           return {
             env: null,
             targetFilePath: normalizedPath,
             error: `File not found: ${normalizedPath}`
           };
         }
+        this.diagnostics = this.diagnostics.filter((d) => d.file !== normalizedPath);
         let pkgCtx = null;
         try {
           pkgCtx = this.discoverPackageContext(normalizedPath);
         } catch (manifestErr) {
+          if (pendingEdit) this.invalidateReverseDependents(normalizedPath);
           this.diagnostics.push({
             line: 1,
             col: 1,
@@ -16454,14 +17202,28 @@ var init_workspace = __esm({
         if (this.compilationStack.length === 0 && pkgCtx) {
           this.rootPackageContext = pkgCtx;
         }
-        if (this.compilationStack.length === 0 && pkgCtx) {
-          this.rootPackageContext = pkgCtx;
-        }
         this.currentlyCompiling.add(normalizedPath);
         this.compilationStack.push(normalizedPath);
         const fileDependencies = [];
+        const depInterfaceHashes = {};
+        let nextDeclCache;
+        const declStats = {
+          declCacheHits: 0,
+          declCacheMisses: 0,
+          bulkFallbacks: 0
+        };
         const checker = new TypeChecker({
           currentFile: normalizedPath,
+          previousDeclCache: pendingEdit?.declCache,
+          cacheStats: declStats,
+          getImportedInterfaceHash: () => {
+            if (fileDependencies.length === 0) return "";
+            const parts = fileDependencies.map((d) => `${d.specifierKey}=>${d.targetFilePath}:${depInterfaceHashes[d.targetFilePath] ?? ""}`).sort();
+            return sha256Text(parts.join("\n"));
+          },
+          onDeclCacheReady: (table) => {
+            nextDeclCache = table;
+          },
           resolveModuleRef: (modulePath) => {
             const res = this.resolveModuleTarget(modulePath, normalizedPath, pkgCtx);
             if (res.error) {
@@ -16479,6 +17241,9 @@ var init_workspace = __esm({
               return { env: null, error: depOutcome.error || `Failed to compile dependency '${res.filePath}'.` };
             }
             const depRec = this.fileRecords.get(res.filePath);
+            if (depRec?.interfaceHash) {
+              depInterfaceHashes[res.filePath] = depRec.interfaceHash;
+            }
             let finalTargetEnv = depOutcome.env;
             for (const seg of res.remainingSegments) {
               if (!finalTargetEnv) break;
@@ -16517,19 +17282,29 @@ var init_workspace = __esm({
           const ast = parser.parseProgram();
           this.fileAstCache.set(normalizedPath, ast);
           const env = checker.checkProgram(ast);
+          this.cacheStats.declCacheHits += declStats.declCacheHits;
+          this.cacheStats.declCacheMisses += declStats.declCacheMisses;
+          this.cacheStats.bulkFallbacks += declStats.bulkFallbacks;
+          let hadErrors = false;
           for (const diag of checker.diagnostics) {
+            if (diag.severity === "error") hadErrors = true;
             this.diagnostics.push({
               ...diag,
               file: diag.file || normalizedPath
             });
           }
           const { exportedEnv, unwrappedModuleName } = this.extractModuleEnv(env, ast, normalizedPath);
-          const contentHash = sha256Text(source);
+          const contentHash = pendingEdit?.contentHash ?? sha256Text(source);
+          const interfaceHash = computeModuleInterfaceHash(exportedEnv, unwrappedModuleName);
           this.registerReverseEdges(normalizedPath, fileDependencies);
           this.moduleCache.set(normalizedPath, exportedEnv);
           this.fileRecords.set(normalizedPath, {
             filePath: normalizedPath,
             contentHash,
+            interfaceHash,
+            depInterfaceHashes,
+            declCache: nextDeclCache,
+            hadErrors,
             ast,
             checker,
             env,
@@ -16540,6 +17315,14 @@ var init_workspace = __esm({
           });
           this.compilationStack.pop();
           this.currentlyCompiling.delete(normalizedPath);
+          if (pendingEdit) {
+            const interfaceUnchanged = !pendingEdit.hadErrors && !hadErrors && pendingEdit.interfaceHash === interfaceHash && pendingEdit.unwrappedModuleName === unwrappedModuleName;
+            if (interfaceUnchanged) {
+              this.cacheStats.earlyCutoffs++;
+            } else {
+              this.invalidateReverseDependents(normalizedPath);
+            }
+          }
           return {
             env: exportedEnv,
             targetFilePath: normalizedPath
@@ -16547,6 +17330,9 @@ var init_workspace = __esm({
         } catch (err) {
           this.compilationStack.pop();
           this.currentlyCompiling.delete(normalizedPath);
+          if (pendingEdit) {
+            this.invalidateReverseDependents(normalizedPath);
+          }
           this.diagnostics.push({
             line: err?.loc?.line || 1,
             col: err?.loc?.col || 1,
@@ -16868,11 +17654,38 @@ var init_workspace = __esm({
             this.invalidateFile(normalizedPath);
             return true;
           }
+          const hadDiags = this.diagnostics.some((d) => d.file === normalizedPath || d.file === filePath);
+          if (hadDiags) {
+            this.diagnostics = this.diagnostics.filter((d) => d.file !== normalizedPath && d.file !== filePath);
+            return true;
+          }
           return false;
         }
         const nextHash = sha256Text(source);
         if (nextHash === existing.contentHash) {
           return false;
+        }
+        if (existing.interfaceHash) {
+          this.pendingEditedFiles.set(normalizedPath, {
+            contentHash: nextHash,
+            interfaceHash: existing.interfaceHash,
+            unwrappedModuleName: existing.unwrappedModuleName,
+            declCache: existing.declCache,
+            hadErrors: Boolean(existing.hadErrors)
+          });
+          for (const edge of existing.dependencies) {
+            const rev = this.reverseDependencies.get(edge.targetFilePath);
+            if (rev) {
+              rev.delete(normalizedPath);
+              if (rev.size === 0) this.reverseDependencies.delete(edge.targetFilePath);
+            }
+          }
+          this.moduleCache.delete(normalizedPath);
+          this.fileAstCache.delete(normalizedPath);
+          this.fileRecords.delete(normalizedPath);
+          this.diagnostics = this.diagnostics.filter((d) => d.file !== normalizedPath && d.file !== filePath);
+          this.cacheStats.invalidated += 1;
+          return true;
         }
         this.invalidateFile(normalizedPath);
         return true;
@@ -16903,6 +17716,7 @@ var init_workspace = __esm({
               }
             }
           }
+          this.pendingEditedFiles.delete(target);
           this.reverseDependencies.delete(target);
           this.moduleCache.delete(target);
           this.fileAstCache.delete(target);
@@ -16916,6 +17730,7 @@ var init_workspace = __esm({
         this.fileAstCache.clear();
         this.fileRecords.clear();
         this.reverseDependencies.clear();
+        this.pendingEditedFiles.clear();
         this.compilationStack = [];
         this.currentlyCompiling.clear();
         this.rootPackageContext = null;
@@ -21691,7 +22506,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.9.1";
+    TYPELANG_VERSION = "0.10.0";
   }
 });
 
@@ -21728,10 +22543,19 @@ function createCacheSnapshot(workspace, entryFilePath, rootDir) {
     const source = host.readFile(normPath);
     const contentHash = rec.contentHash || (source !== null ? sha256Text(source) : "");
     if (!contentHash) continue;
+    const interfaceHash = rec.interfaceHash || computeModuleInterfaceHash(rec.exportedEnv, rec.unwrappedModuleName);
+    const depInterfaceHashes = {};
+    if (rec.depInterfaceHashes) {
+      for (const [depPath, depHash] of Object.entries(rec.depInterfaceHashes)) {
+        depInterfaceHashes[host.resolvePath(depPath, ".")] = depHash;
+      }
+    }
     const fileDiags = diagsByFile.get(normPath) || [];
     files[normPath] = {
       contentHash,
+      interfaceHash,
       dependencyPaths: rec.dependencies.map((d) => host.resolvePath(d.targetFilePath, ".")),
+      depInterfaceHashes,
       diagnostics: fileDiags,
       exportedNames: Array.from(rec.exportedEnv.exports).sort(),
       hasErrors: fileDiags.some((d) => d.severity === "error")
@@ -21746,15 +22570,32 @@ function createCacheSnapshot(workspace, entryFilePath, rootDir) {
     files
   };
 }
+function isValidCachedFileEntry(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const e = entry;
+  if (typeof e.contentHash !== "string" || !e.contentHash) return false;
+  if (typeof e.interfaceHash !== "string" || !e.interfaceHash) return false;
+  if (!Array.isArray(e.dependencyPaths)) return false;
+  if (!e.depInterfaceHashes || typeof e.depInterfaceHashes !== "object" || Array.isArray(e.depInterfaceHashes)) {
+    return false;
+  }
+  if (!Array.isArray(e.diagnostics)) return false;
+  if (!Array.isArray(e.exportedNames)) return false;
+  if (typeof e.hasErrors !== "boolean") return false;
+  return true;
+}
 function parseCacheSnapshot(raw) {
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const obj = parsed;
     if (obj.schemaVersion !== INCREMENTAL_CACHE_SCHEMA_VERSION) return null;
     if (obj.compilerVersion !== TYPELANG_VERSION) return null;
     if (typeof obj.manifestHash !== "string" || typeof obj.entryFilePath !== "string") return null;
     if (!obj.files || typeof obj.files !== "object" || Array.isArray(obj.files)) return null;
+    for (const entry of Object.values(obj.files)) {
+      if (!isValidCachedFileEntry(entry)) return null;
+    }
     return obj;
   } catch {
     return null;
@@ -21771,10 +22612,16 @@ function isSnapshotProjectFresh(snapshot, host, entryFilePath, rootDir) {
   const entries = Object.entries(snapshot.files);
   if (entries.length === 0 || !snapshot.files[normalizedEntry]) return false;
   for (const [filePath, meta] of entries) {
-    if (!meta || typeof meta.contentHash !== "string") return false;
+    if (!isValidCachedFileEntry(meta)) return false;
     const content = host.readFile(filePath);
     if (content === null) return false;
     if (sha256Text(content) !== meta.contentHash) return false;
+    for (const [depPath, expectedIfaceHash] of Object.entries(meta.depInterfaceHashes)) {
+      const depMeta = snapshot.files[depPath];
+      if (!depMeta || depMeta.interfaceHash !== expectedIfaceHash) {
+        return false;
+      }
+    }
   }
   return true;
 }
@@ -21791,9 +22638,10 @@ var INCREMENTAL_CACHE_SCHEMA_VERSION, INCREMENTAL_CACHE_FILENAME;
 var init_incremental_cache = __esm({
   "src/lang/incremental_cache.ts"() {
     init_sha256();
+    init_incremental();
     init_version();
     init_manifest();
-    INCREMENTAL_CACHE_SCHEMA_VERSION = 1;
+    INCREMENTAL_CACHE_SCHEMA_VERSION = 2;
     INCREMENTAL_CACHE_FILENAME = "typelang-incremental.json";
   }
 });

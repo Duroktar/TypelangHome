@@ -30,14 +30,14 @@ typelang debug src/main.tl --dap
 ### From the CLI
 
 ```bash
-code --install-extension typelang-vscode-ext-0.9.1.vsix
+code --install-extension typelang-vscode-ext-0.10.0.vsix
 ```
 
 ### From the VS Code UI
 
 1. Open the **Extensions** sidebar (`Ctrl+Shift+X` / `Cmd+Shift+X`).
 2. Click the `...` menu in the top-right corner.
-3. Choose **Install from VSIX...** and select `typelang-vscode-ext-0.9.1.vsix`.
+3. Choose **Install from VSIX...** and select `typelang-vscode-ext-0.10.0.vsix`.
 4. Reload VS Code if prompted.
 
 ## Requirements

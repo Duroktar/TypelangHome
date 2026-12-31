@@ -9,6 +9,20 @@ import {
   EXPLICIT_STDLIB_TYPES,
   getExplicitImportOwner,
 } from './stdlibRegistry';
+import {
+  CheckerCacheStats,
+  DeclarationCacheEntry,
+  DeclarationCacheTable,
+  canonicalizeType,
+  collectReferencedIdentifiers,
+  getDeclarationKey,
+  getDeclarationSpan,
+  hashAstStructural,
+  hashDeclarationBody,
+  hashDeclarationHeader,
+  relocateScopeSymbol,
+} from './incremental';
+import { sha256Text } from './sha256';
 // Bidirectional Type Checker & GADT Engine for TypeLang (Draft v0.1 Specification)
 import {
   Program,
@@ -4381,6 +4395,10 @@ export interface CheckerOptions {
   resolveModuleRef?: (modulePath: string[]) => ModuleResolveOutcome | null;
   resolveMissingImportCandidates?: (symbolName: string) => Array<{ moduleSpecifier: string; label?: string }>;
   initialEnv?: TypeEnv;
+  previousDeclCache?: DeclarationCacheTable;
+  getImportedInterfaceHash?: () => string;
+  onDeclCacheReady?: (table: DeclarationCacheTable) => void;
+  cacheStats?: CheckerCacheStats;
 }
 
 export class TypeChecker {
@@ -4429,12 +4447,12 @@ export class TypeChecker {
       env.filePath = this.options.currentFile;
     }
     this.env = env;
-    this.checkStatementList(program.statements, env);
+    this.checkStatementList(program.statements, env, true);
     this.flushPendingHoles();
     return env;
   }
 
-  private checkStatementList(statements: Statement[], env: TypeEnv) {
+  private checkStatementList(statements: Statement[], env: TypeEnv, isTopLevel = false) {
     // 0. Zeroth pass: Process non-local imports so imported types, aliases, and modules
     // are in scope before hoisting type aliases, GADTs, and function signatures.
     const localModuleNames = new Set<string>();
@@ -4569,10 +4587,267 @@ export class TypeChecker {
       }
     }
 
-    // 3. Third pass: Check all statements sequentially
+    // 3. Third pass: Check all statements sequentially (with optional top-level per-declaration caching)
+    const useDeclCache = isTopLevel && Boolean(this.options.onDeclCacheReady || this.options.previousDeclCache);
+    if (!useDeclCache) {
+      for (const stmt of statements) {
+        if (hoistedImports.has(stmt)) continue;
+        this.checkStatement(stmt, env);
+      }
+      return;
+    }
+
+    const stats = this.options.cacheStats;
+    const prevTable = this.options.previousDeclCache;
+    const contextParts: string[] = [this.options.getImportedInterfaceHash?.() ?? ''];
+    const nameCounts = new Map<string, number>();
+    const topLevelNames: string[] = [];
+    const preHeaderHashes = new Map<string, string>();
+    const cacheableMeta: Array<{
+      stmt: Extract<Statement, { kind: 's_function' | 's_let' }>;
+      key: string;
+      headerHash: string;
+      bodyHash: string;
+      span: { startLine: number; spanLines: number } | null;
+    }> = [];
+    let hasDuplicateNames = false;
+
+    for (const stmt of statements) {
+      const key = getDeclarationKey(stmt);
+      if (key && (stmt.kind === 's_function' || stmt.kind === 's_let')) {
+        const count = (nameCounts.get(stmt.name) ?? 0) + 1;
+        nameCounts.set(stmt.name, count);
+        if (count > 1) hasDuplicateNames = true;
+        topLevelNames.push(key);
+        const headerHash = hashDeclarationHeader(stmt);
+        preHeaderHashes.set(stmt.name, headerHash);
+        cacheableMeta.push({
+          stmt,
+          key,
+          headerHash,
+          bodyHash: hashDeclarationBody(stmt),
+          span: getDeclarationSpan(stmt),
+        });
+      } else {
+        contextParts.push(hashAstStructural(stmt));
+      }
+    }
+
+    const contextHash = sha256Text(contextParts.join('\n'));
+    const topLevelNamesHash = sha256Text(topLevelNames.join('\n'));
+    const canTryIncremental =
+      Boolean(prevTable) &&
+      !hasDuplicateNames &&
+      prevTable!.contextHash === contextHash &&
+      prevTable!.topLevelNamesHash === topLevelNamesHash;
+
+    // Decide bulk fallback if >50% of cacheable declarations changed
+    let changedCount = 0;
+    const metaByStmt = new Map<Statement, (typeof cacheableMeta)[number]>();
+    for (const m of cacheableMeta) {
+      metaByStmt.set(m.stmt, m);
+      if (canTryIncremental) {
+        const prev = prevTable!.entries.get(m.key);
+        if (
+          !prev ||
+          prev.bodyHash !== m.bodyHash ||
+          prev.headerHash !== m.headerHash ||
+          prev.hasDiagnostics ||
+          !m.span ||
+          prev.spanLines !== m.span.spanLines
+        ) {
+          changedCount++;
+        }
+      }
+    }
+
+    const isBulkFallback =
+      canTryIncremental &&
+      cacheableMeta.length > 0 &&
+      changedCount / cacheableMeta.length > 0.5;
+    if (isBulkFallback && stats) {
+      stats.bulkFallbacks++;
+    }
+
+    const incrementalActive = canTryIncremental && !isBulkFallback;
+    const outEntries = new Map<string, DeclarationCacheEntry>();
+    const outHeaderHashesByName = new Map<string, string>();
+    const effectiveChangedNames = new Set<string>();
+    const hitRecords: Array<{
+      meta: (typeof cacheableMeta)[number];
+      symbolIndices: number[];
+      referencedNames: Set<string>;
+      prev: DeclarationCacheEntry;
+    }> = [];
+
+    const recordDeclEntry = (
+      meta: (typeof cacheableMeta)[number],
+      diagCount: number,
+      symbols: ScopeSymbol[]
+    ): DeclarationCacheEntry => {
+      const { stmt, key, headerHash, bodyHash, span } = meta;
+      const valueType = env.vars.get(stmt.name) ?? PRIM_VOID;
+      const isInferred =
+        (stmt.kind === 's_function' && Boolean(stmt.returnTypeInferred)) ||
+        (stmt.kind === 's_let' && !stmt.typeAnnotation);
+      const effectiveHeaderHash = isInferred
+        ? `${headerHash}:${canonicalizeType(valueType)}`
+        : headerHash;
+      const refSet = collectReferencedIdentifiers(stmt);
+      refSet.delete(stmt.name);
+      const referencedNames = Array.from(refSet);
+      const referencedHeaderHashes: Record<string, string> = {};
+      for (const rn of referencedNames) {
+        const h = outHeaderHashesByName.get(rn) ?? preHeaderHashes.get(rn);
+        if (h) referencedHeaderHashes[rn] = h;
+      }
+      const entry: DeclarationCacheEntry = {
+        key,
+        name: stmt.name,
+        kind: stmt.kind,
+        headerHash,
+        effectiveHeaderHash,
+        bodyHash,
+        spanStartLine: span?.startLine ?? 1,
+        spanLines: span?.spanLines ?? 0,
+        referencedNames,
+        referencedHeaderHashes,
+        hasDiagnostics: diagCount > 0,
+        isExported: Boolean(stmt.isExported),
+        isMut: stmt.kind === 's_let' ? Boolean(stmt.isMut) : false,
+        valueType,
+        returnTypeInferred: stmt.kind === 's_function' ? Boolean(stmt.returnTypeInferred) : undefined,
+        symbols,
+        doc: env.docs?.get(stmt.name),
+        loc: stmt.loc,
+      };
+      outEntries.set(key, entry);
+      outHeaderHashesByName.set(stmt.name, effectiveHeaderHash);
+      return entry;
+    };
+
+    const canHitEntry = (meta: (typeof cacheableMeta)[number], prev: DeclarationCacheEntry): boolean => {
+      if (!incrementalActive) return false;
+      if (prev.bodyHash !== meta.bodyHash) return false;
+      if (prev.headerHash !== meta.headerHash) return false;
+      if (prev.hasDiagnostics) return false;
+      if (!meta.span || prev.spanLines !== meta.span.spanLines) return false;
+      for (const rn of prev.referencedNames) {
+        if (effectiveChangedNames.has(rn)) return false;
+        const currHash = outHeaderHashesByName.get(rn) ?? preHeaderHashes.get(rn);
+        const prevRefHash = prev.referencedHeaderHashes[rn];
+        if (prevRefHash !== undefined && currHash !== undefined && currHash !== prevRefHash) {
+          return false;
+        }
+        if (prevRefHash === undefined && currHash !== undefined) {
+          return false;
+        }
+      }
+      return true;
+    };
+
     for (const stmt of statements) {
       if (hoistedImports.has(stmt)) continue;
-      this.checkStatement(stmt, env);
+      const meta = metaByStmt.get(stmt);
+      if (!meta) {
+        this.checkStatement(stmt, env);
+        continue;
+      }
+
+      const prev = prevTable?.entries.get(meta.key);
+      if (prev && canHitEntry(meta, prev)) {
+        const lineDelta = meta.span!.startLine - prev.spanStartLine;
+        env.vars.set(meta.stmt.name, prev.valueType);
+        if (prev.isMut) env.mutVars.add(meta.stmt.name);
+        if (prev.isExported) env.exports.add(meta.stmt.name);
+        if (meta.stmt.loc) env.defLocs?.set(meta.stmt.name, meta.stmt.loc);
+        if (prev.doc) env.docs?.set(meta.stmt.name, prev.doc);
+
+        const relocatedSymbols = prev.symbols.map(sym => relocateScopeSymbol(sym, lineDelta));
+        const symbolIndices: number[] = [];
+        for (const sym of relocatedSymbols) {
+          symbolIndices.push(this.symbols.length);
+          this.symbols.push(sym);
+        }
+
+        const updatedEntry: DeclarationCacheEntry = {
+          ...prev,
+          spanStartLine: meta.span!.startLine,
+          loc: meta.stmt.loc,
+          symbols: relocatedSymbols,
+        };
+        outEntries.set(meta.key, updatedEntry);
+        outHeaderHashesByName.set(meta.stmt.name, prev.effectiveHeaderHash);
+        hitRecords.push({
+          meta,
+          symbolIndices,
+          referencedNames: new Set(prev.referencedNames),
+          prev,
+        });
+        if (stats) stats.declCacheHits++;
+      } else {
+        const diagStart = this.diagnostics.length;
+        const symStart = this.symbols.length;
+        this.checkStatement(meta.stmt, env);
+        const diagCount = this.diagnostics.length - diagStart;
+        const emittedSymbols = this.symbols.slice(symStart);
+        const entry = recordDeclEntry(meta, diagCount, emittedSymbols);
+        if (prev && prev.effectiveHeaderHash !== entry.effectiveHeaderHash) {
+          effectiveChangedNames.add(meta.stmt.name);
+        }
+        if (stats) stats.declCacheMisses++;
+      }
+    }
+
+    // Soundness sweep: if any declaration changed its post-inference effective header hash,
+    // re-check any earlier cache-hit declaration that references it (handles forward calls).
+    if (effectiveChangedNames.size > 0 && hitRecords.length > 0) {
+      const removedSymbolIndices = new Set<number>();
+      let progressed = true;
+      while (progressed) {
+        progressed = false;
+        for (let i = hitRecords.length - 1; i >= 0; i--) {
+          const rec = hitRecords[i];
+          let affected = false;
+          for (const changed of effectiveChangedNames) {
+            if (rec.referencedNames.has(changed)) {
+              affected = true;
+              break;
+            }
+          }
+          if (!affected) continue;
+
+          hitRecords.splice(i, 1);
+          for (const idx of rec.symbolIndices) removedSymbolIndices.add(idx);
+          const diagStart = this.diagnostics.length;
+          const symStart = this.symbols.length;
+          this.checkStatement(rec.meta.stmt, env);
+          const diagCount = this.diagnostics.length - diagStart;
+          const emittedSymbols = this.symbols.slice(symStart);
+          const entry = recordDeclEntry(rec.meta, diagCount, emittedSymbols);
+          if (rec.prev.effectiveHeaderHash !== entry.effectiveHeaderHash) {
+            effectiveChangedNames.add(rec.meta.stmt.name);
+          }
+          if (stats) {
+            stats.declCacheHits = Math.max(0, stats.declCacheHits - 1);
+            stats.declCacheMisses++;
+          }
+          progressed = true;
+        }
+      }
+      if (removedSymbolIndices.size > 0) {
+        this.symbols = this.symbols.filter((_, idx) => !removedSymbolIndices.has(idx));
+      }
+    }
+
+    // Keep referencedHeaderHashes current for all cached entries whose deps didn't change
+    if (this.options.onDeclCacheReady && !hasDuplicateNames) {
+      this.options.onDeclCacheReady({
+        contextHash,
+        topLevelNamesHash,
+        entries: outEntries,
+        headerHashesByName: outHeaderHashesByName,
+      });
     }
   }
 

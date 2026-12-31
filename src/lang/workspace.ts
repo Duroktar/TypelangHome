@@ -5,6 +5,11 @@ import { TypeChecker, TypeEnv, createInitialEnv, ScopeSymbol } from './checker';
 import { Diagnostic } from './types';
 import { sha256Text } from './sha256';
 import {
+  CheckerCacheStats,
+  DeclarationCacheTable,
+  computeModuleInterfaceHash,
+} from './incremental';
+import {
   ManifestFormat,
   TypeLangManifest,
   TypeLangLockfile,
@@ -70,11 +75,19 @@ export interface WorkspaceCacheStats {
   misses: number;
   invalidated: number;
   fullClears: number;
+  earlyCutoffs: number;
+  declCacheHits: number;
+  declCacheMisses: number;
+  bulkFallbacks: number;
 }
 
 export interface CompiledFileRecord {
   filePath: string;
   contentHash?: string;
+  interfaceHash?: string;
+  depInterfaceHashes?: Record<string, string>;
+  declCache?: DeclarationCacheTable;
+  hadErrors?: boolean;
   ast: Program;
   checker: TypeChecker;
   env: TypeEnv;
@@ -82,6 +95,14 @@ export interface CompiledFileRecord {
   unwrappedModuleName?: string;
   dependencies: ResolvedImportEdge[];
   packageContext: PackageContext | null;
+}
+
+interface PendingEditedFile {
+  contentHash?: string;
+  interfaceHash: string;
+  unwrappedModuleName?: string;
+  declCache?: DeclarationCacheTable;
+  hadErrors: boolean;
 }
 
 /**
@@ -95,8 +116,18 @@ export class ProjectWorkspace {
   private fileAstCache = new Map<string, Program>();
   private fileRecords = new Map<string, CompiledFileRecord>();
   private reverseDependencies = new Map<string, Set<string>>();
+  private pendingEditedFiles = new Map<string, PendingEditedFile>();
   private manifestHash: string | null = null;
-  private cacheStats: WorkspaceCacheStats = { hits: 0, misses: 0, invalidated: 0, fullClears: 0 };
+  private cacheStats: WorkspaceCacheStats = {
+    hits: 0,
+    misses: 0,
+    invalidated: 0,
+    fullClears: 0,
+    earlyCutoffs: 0,
+    declCacheHits: 0,
+    declCacheMisses: 0,
+    bulkFallbacks: 0,
+  };
   private compilationStack: string[] = [];
   private currentlyCompiling = new Set<string>();
   private rootPackageContext: PackageContext | null = null;
@@ -115,7 +146,16 @@ export class ProjectWorkspace {
   }
 
   public resetCacheStats(): void {
-    this.cacheStats = { hits: 0, misses: 0, invalidated: 0, fullClears: 0 };
+    this.cacheStats = {
+      hits: 0,
+      misses: 0,
+      invalidated: 0,
+      fullClears: 0,
+      earlyCutoffs: 0,
+      declCacheHits: 0,
+      declCacheMisses: 0,
+      bulkFallbacks: 0,
+    };
   }
 
   public computeManifestHash(rootDir: string): string {
@@ -564,8 +604,79 @@ export class ProjectWorkspace {
    * Compiles and type-checks a specific file and its transitive dependencies, returning its exported TypeEnv.
    */
   public checkFile(filePath: string): TypeEnv | null {
+    // Two-phase dirty propagation: re-check pending edited files first so
+    // importers stay cached when a dependency's public interface hash is unchanged.
+    if (this.compilationStack.length === 0 && this.pendingEditedFiles.size > 0) {
+      const pendingKeys = Array.from(this.pendingEditedFiles.keys());
+      for (const pendingPath of pendingKeys) {
+        if (this.pendingEditedFiles.has(pendingPath)) {
+          this.checkFileInternal(pendingPath);
+        }
+      }
+    }
     const outcome = this.checkFileInternal(filePath);
     return outcome.env;
+  }
+
+  private invalidateReverseDependents(filePath: string): void {
+    const normalizedPath = this.host.resolvePath(filePath, '.');
+    const toInvalidate = new Set<string>();
+    const queue: string[] = [];
+
+    const seed = (key: string) => {
+      const dependents = this.reverseDependencies.get(key);
+      if (!dependents) return;
+      for (const dep of dependents) {
+        if (dep !== normalizedPath && dep !== filePath && !toInvalidate.has(dep)) {
+          toInvalidate.add(dep);
+          queue.push(dep);
+        }
+      }
+    };
+    seed(filePath);
+    seed(normalizedPath);
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const dependents = this.reverseDependencies.get(current);
+      if (!dependents) continue;
+      for (const dep of dependents) {
+        if (dep !== normalizedPath && dep !== filePath && !toInvalidate.has(dep)) {
+          toInvalidate.add(dep);
+          queue.push(dep);
+        }
+      }
+    }
+
+    if (toInvalidate.size === 0) return;
+
+    for (const target of toInvalidate) {
+      if (this.currentlyCompiling.has(target)) continue;
+      const rec = this.fileRecords.get(target);
+      if (rec) {
+        for (const edge of rec.dependencies) {
+          const rev = this.reverseDependencies.get(edge.targetFilePath);
+          if (rev) {
+            rev.delete(target);
+            if (rev.size === 0) this.reverseDependencies.delete(edge.targetFilePath);
+          }
+        }
+      }
+      this.pendingEditedFiles.delete(target);
+      this.moduleCache.delete(target);
+      this.fileAstCache.delete(target);
+      this.fileRecords.delete(target);
+    }
+
+    // Keep reverse edge sets clean for invalidated nodes (while preserving edges pointing to normalizedPath if still valid)
+    for (const target of toInvalidate) {
+      if (!this.currentlyCompiling.has(target)) {
+        this.reverseDependencies.delete(target);
+      }
+    }
+
+    this.diagnostics = this.diagnostics.filter(d => !d.file || !toInvalidate.has(d.file));
+    this.cacheStats.invalidated += toInvalidate.size;
   }
 
   private checkFileInternal(filePath: string): ResolvedModuleOutcome {
@@ -581,6 +692,12 @@ export class ProjectWorkspace {
       } as ResolvedModuleOutcome;
     }
     this.cacheStats.misses++;
+
+    // Consume any pending edited metadata so re-entrant imports never double-compile
+    const pendingEdit = this.pendingEditedFiles.get(normalizedPath);
+    if (pendingEdit) {
+      this.pendingEditedFiles.delete(normalizedPath);
+    }
 
     // Explicit cycle detection with ordered import chain trace
     const cycleIdx = this.compilationStack.indexOf(normalizedPath);
@@ -601,6 +718,7 @@ export class ProjectWorkspace {
 
     const source = this.host.readFile(normalizedPath);
     if (source === null) {
+      if (pendingEdit) this.invalidateReverseDependents(normalizedPath);
       return {
         env: null,
         targetFilePath: normalizedPath,
@@ -608,10 +726,14 @@ export class ProjectWorkspace {
       };
     }
 
+    // Clear any stale diagnostics from a previous failed parse/check of this file
+    this.diagnostics = this.diagnostics.filter(d => d.file !== normalizedPath);
+
     let pkgCtx: PackageContext | null = null;
     try {
       pkgCtx = this.discoverPackageContext(normalizedPath);
     } catch (manifestErr: any) {
+      if (pendingEdit) this.invalidateReverseDependents(normalizedPath);
       this.diagnostics.push({
         line: 1,
         col: 1,
@@ -627,17 +749,32 @@ export class ProjectWorkspace {
       this.rootPackageContext = pkgCtx;
     }
 
-    if (this.compilationStack.length === 0 && pkgCtx) {
-      this.rootPackageContext = pkgCtx;
-    }
-
     this.currentlyCompiling.add(normalizedPath);
     this.compilationStack.push(normalizedPath);
 
     const fileDependencies: ResolvedImportEdge[] = [];
+    const depInterfaceHashes: Record<string, string> = {};
+    let nextDeclCache: DeclarationCacheTable | undefined;
+    const declStats: CheckerCacheStats = {
+      declCacheHits: 0,
+      declCacheMisses: 0,
+      bulkFallbacks: 0,
+    };
 
     const checker = new TypeChecker({
       currentFile: normalizedPath,
+      previousDeclCache: pendingEdit?.declCache,
+      cacheStats: declStats,
+      getImportedInterfaceHash: () => {
+        if (fileDependencies.length === 0) return '';
+        const parts = fileDependencies
+          .map(d => `${d.specifierKey}=>${d.targetFilePath}:${depInterfaceHashes[d.targetFilePath] ?? ''}`)
+          .sort();
+        return sha256Text(parts.join('\n'));
+      },
+      onDeclCacheReady: (table) => {
+        nextDeclCache = table;
+      },
       resolveModuleRef: (modulePath: string[]) => {
         const res = this.resolveModuleTarget(modulePath, normalizedPath, pkgCtx);
         if (res.error) {
@@ -656,6 +793,10 @@ export class ProjectWorkspace {
         }
 
         const depRec = this.fileRecords.get(res.filePath);
+        if (depRec?.interfaceHash) {
+          depInterfaceHashes[res.filePath] = depRec.interfaceHash;
+        }
+
         let finalTargetEnv: TypeEnv | undefined = depOutcome.env;
         for (const seg of res.remainingSegments) {
           if (!finalTargetEnv) break;
@@ -701,7 +842,13 @@ export class ProjectWorkspace {
 
       const env = checker.checkProgram(ast);
 
+      this.cacheStats.declCacheHits += declStats.declCacheHits;
+      this.cacheStats.declCacheMisses += declStats.declCacheMisses;
+      this.cacheStats.bulkFallbacks += declStats.bulkFallbacks;
+
+      let hadErrors = false;
       for (const diag of checker.diagnostics) {
+        if (diag.severity === 'error') hadErrors = true;
         this.diagnostics.push({
           ...diag,
           file: diag.file || normalizedPath,
@@ -709,13 +856,18 @@ export class ProjectWorkspace {
       }
 
       const { exportedEnv, unwrappedModuleName } = this.extractModuleEnv(env, ast, normalizedPath);
-      const contentHash = sha256Text(source);
+      const contentHash = pendingEdit?.contentHash ?? sha256Text(source);
+      const interfaceHash = computeModuleInterfaceHash(exportedEnv, unwrappedModuleName);
 
       this.registerReverseEdges(normalizedPath, fileDependencies);
       this.moduleCache.set(normalizedPath, exportedEnv);
       this.fileRecords.set(normalizedPath, {
         filePath: normalizedPath,
         contentHash,
+        interfaceHash,
+        depInterfaceHashes,
+        declCache: nextDeclCache,
+        hadErrors,
         ast,
         checker,
         env,
@@ -727,6 +879,20 @@ export class ProjectWorkspace {
 
       this.compilationStack.pop();
       this.currentlyCompiling.delete(normalizedPath);
+
+      if (pendingEdit) {
+        const interfaceUnchanged =
+          !pendingEdit.hadErrors &&
+          !hadErrors &&
+          pendingEdit.interfaceHash === interfaceHash &&
+          pendingEdit.unwrappedModuleName === unwrappedModuleName;
+        if (interfaceUnchanged) {
+          this.cacheStats.earlyCutoffs++;
+        } else {
+          this.invalidateReverseDependents(normalizedPath);
+        }
+      }
+
       return {
         env: exportedEnv,
         targetFilePath: normalizedPath,
@@ -734,6 +900,9 @@ export class ProjectWorkspace {
     } catch (err: any) {
       this.compilationStack.pop();
       this.currentlyCompiling.delete(normalizedPath);
+      if (pendingEdit) {
+        this.invalidateReverseDependents(normalizedPath);
+      }
       this.diagnostics.push({
         line: err?.loc?.line || 1,
         col: err?.loc?.col || 1,
@@ -1117,12 +1286,42 @@ export class ProjectWorkspace {
         this.invalidateFile(normalizedPath);
         return true;
       }
+      const hadDiags = this.diagnostics.some(d => d.file === normalizedPath || d.file === filePath);
+      if (hadDiags) {
+        this.diagnostics = this.diagnostics.filter(d => d.file !== normalizedPath && d.file !== filePath);
+        return true;
+      }
       return false;
     }
 
     const nextHash = sha256Text(source);
     if (nextHash === existing.contentHash) {
       return false;
+    }
+
+    // Two-phase invalidation for content edits: mark only the edited file dirty and
+    // defer invalidating importers until re-check compares the new public interfaceHash.
+    if (existing.interfaceHash) {
+      this.pendingEditedFiles.set(normalizedPath, {
+        contentHash: nextHash,
+        interfaceHash: existing.interfaceHash,
+        unwrappedModuleName: existing.unwrappedModuleName,
+        declCache: existing.declCache,
+        hadErrors: Boolean(existing.hadErrors),
+      });
+      for (const edge of existing.dependencies) {
+        const rev = this.reverseDependencies.get(edge.targetFilePath);
+        if (rev) {
+          rev.delete(normalizedPath);
+          if (rev.size === 0) this.reverseDependencies.delete(edge.targetFilePath);
+        }
+      }
+      this.moduleCache.delete(normalizedPath);
+      this.fileAstCache.delete(normalizedPath);
+      this.fileRecords.delete(normalizedPath);
+      this.diagnostics = this.diagnostics.filter(d => d.file !== normalizedPath && d.file !== filePath);
+      this.cacheStats.invalidated += 1;
+      return true;
     }
 
     this.invalidateFile(normalizedPath);
@@ -1158,6 +1357,7 @@ export class ProjectWorkspace {
           }
         }
       }
+      this.pendingEditedFiles.delete(target);
       this.reverseDependencies.delete(target);
       this.moduleCache.delete(target);
       this.fileAstCache.delete(target);
@@ -1173,6 +1373,7 @@ export class ProjectWorkspace {
     this.fileAstCache.clear();
     this.fileRecords.clear();
     this.reverseDependencies.clear();
+    this.pendingEditedFiles.clear();
     this.compilationStack = [];
     this.currentlyCompiling.clear();
     this.rootPackageContext = null;

@@ -61,7 +61,7 @@ import {
   computeImmutableToMutFix,
   normalizeEngineConfig,
   resolveEngineState,
-  runNativeCompilerCheck,
+  runNativeCompilerCheckAsync,
 } from './engine';
 
 // Initialize Node host & multi-file workspace for TypeLang
@@ -113,7 +113,7 @@ connection.onInitialize((params: InitializeParams) => {
 
   return {
     capabilities: {
-      textDocumentSync: 1, // Full sync
+      textDocumentSync: 2, // Incremental ranged edits (TextDocumentSyncKind.Incremental)
       hoverProvider: true,
       definitionProvider: true,
       referencesProvider: true,
@@ -203,12 +203,22 @@ const pendingValidations = new Map<
   { timer: ReturnType<typeof setTimeout>; firstQueuedAt: number }
 >();
 const validatedOnceUris = new Set<string>();
+const validationSeqByUri = new Map<string, number>();
+const activeNativeAbortByUri = new Map<string, AbortController>();
 
 function clearPendingValidation(uri: string): void {
   const entry = pendingValidations.get(uri);
   if (entry) {
     clearTimeout(entry.timer);
     pendingValidations.delete(uri);
+  }
+}
+
+function abortActiveValidation(uri: string): void {
+  const controller = activeNativeAbortByUri.get(uri);
+  if (controller) {
+    activeNativeAbortByUri.delete(uri);
+    controller.abort();
   }
 }
 
@@ -248,15 +258,25 @@ documents.onDidChangeContent((change) => {
   scheduleValidation(change.document);
 });
 
+// Flush any pending debounce and re-validate immediately on save
+documents.onDidSave((event) => {
+  clearPendingValidation(event.document.uri);
+  validatedOnceUris.add(event.document.uri);
+  void validateTextDocument(event.document);
+});
+
 // Clean up cached files, timers, diagnostics, and overlays when documents close
 documents.onDidClose((event) => {
-  clearPendingValidation(event.document.uri);
-  validatedOnceUris.delete(event.document.uri);
-  rawDiagnosticsByUri.delete(event.document.uri);
-  const filePath = uriToFilePath(event.document.uri);
+  const uri = event.document.uri;
+  clearPendingValidation(uri);
+  abortActiveValidation(uri);
+  validationSeqByUri.delete(uri);
+  validatedOnceUris.delete(uri);
+  rawDiagnosticsByUri.delete(uri);
+  const filePath = uriToFilePath(uri);
   systemHost.removeOverlay(filePath);
   workspace.invalidateFile(filePath);
-  connection.sendDiagnostics({ uri: event.document.uri, diagnostics: [] });
+  connection.sendDiagnostics({ uri, diagnostics: [] });
 });
 
 /**
@@ -355,7 +375,16 @@ function buildQuickFixTextEdit(document: TextDocument, diag: TLDiagnostic, fix: 
  * Validates TypeLang document and publishes diagnostics
  */
 async function validateTextDocument(textDocument: TextDocument): Promise<void> {
-  const { text, filePath } = ensureWorkspaceSynced(textDocument.uri, textDocument);
+  const uri = textDocument.uri;
+  clearPendingValidation(uri);
+  abortActiveValidation(uri);
+
+  const seq = (validationSeqByUri.get(uri) ?? 0) + 1;
+  validationSeqByUri.set(uri, seq);
+  const isStale = () => validationSeqByUri.get(uri) !== seq || !documents.get(uri);
+
+  const { text, filePath } = ensureWorkspaceSynced(uri, textDocument);
+  const normalizedFilePath = systemHost.resolvePath(filePath, '.');
   const diagnostics: Diagnostic[] = [];
   const rawDiags: TLDiagnostic[] = [];
   engineState = resolveEngineState(engineConfig);
@@ -374,11 +403,22 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
         targetFile = filePath;
       }
 
+      const abortController = new AbortController();
+      activeNativeAbortByUri.set(uri, abortController);
       let nativeRes;
       try {
         const cwd = filePath ? path.dirname(filePath) : undefined;
-        nativeRes = runNativeCompilerCheck(engineState.nativeBinary, targetFile, cwd);
+        nativeRes = await runNativeCompilerCheckAsync(
+          engineState.nativeBinary,
+          targetFile,
+          cwd,
+          3000,
+          abortController.signal
+        );
       } finally {
+        if (activeNativeAbortByUri.get(uri) === abortController) {
+          activeNativeAbortByUri.delete(uri);
+        }
         if (tmpDir) {
           try {
             fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -386,6 +426,10 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
             // ignore cleanup errors
           }
         }
+      }
+
+      if (isStale()) {
+        return;
       }
 
       if (nativeRes.structured) {
@@ -413,8 +457,8 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
             source: 'typelang-native',
           });
         }
-        rawDiagnosticsByUri.set(textDocument.uri, rawDiags);
-        connection.sendDiagnostics({ uri: textDocument.uri, diagnostics });
+        rawDiagnosticsByUri.set(uri, rawDiags);
+        connection.sendDiagnostics({ uri, diagnostics });
         return;
       }
 
@@ -431,8 +475,8 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
           code: 'native-engine',
           source: 'typelang-native',
         });
-        rawDiagnosticsByUri.set(textDocument.uri, rawDiags);
-        connection.sendDiagnostics({ uri: textDocument.uri, diagnostics });
+        rawDiagnosticsByUri.set(uri, rawDiags);
+        connection.sendDiagnostics({ uri, diagnostics });
         return;
       } else {
         engineState = {
@@ -451,8 +495,8 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
         code: 'native-engine-missing',
         source: 'typelang-native',
       });
-      rawDiagnosticsByUri.set(textDocument.uri, rawDiags);
-      connection.sendDiagnostics({ uri: textDocument.uri, diagnostics });
+      rawDiagnosticsByUri.set(uri, rawDiags);
+      connection.sendDiagnostics({ uri, diagnostics });
       return;
     }
   }
@@ -464,7 +508,7 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
 
     // Collect diagnostics from workspace for this file
     const fileDiags = workspace.diagnostics.filter(
-      (d: any) => !d.file || d.file === filePath
+      (d: any) => !d.file || d.file === filePath || d.file === normalizedFilePath
     );
 
     const toLspDiagnostic = (diag: any): Diagnostic => ({

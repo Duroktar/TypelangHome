@@ -700,19 +700,27 @@ println(to_string(res));
         const afterNoop = ws.getCacheStats();
         assert(afterNoop.hits >= 1 && afterNoop.misses === 0, `Expected cache hit with 0 misses on unchanged re-check, got ${JSON.stringify(afterNoop)}`);
 
-        // Editing leaf.tl invalidates leaf -> mid -> main, but MUST keep sibling.tl cached
+        // Body-only edit to leaf.tl keeps mid.tl, main.tl, and sibling.tl cached via early cutoff
         host.setFile('/inc/src/leaf.tl', `export function leaf(): number { return 20; }\n`);
         ws.resetCacheStats();
         const didInvalidateLeaf = ws.invalidateIfChanged('/inc/src/leaf.tl');
         assert(didInvalidateLeaf === true, 'Expected invalidateIfChanged to return true when leaf.tl changes');
         assert(ws.getFileRecord('/inc/src/sibling.tl') !== undefined, 'Unrelated sibling.tl MUST remain cached');
-        assert(ws.getFileRecord('/inc/src/mid.tl') === undefined, 'Dependent mid.tl MUST be invalidated');
-        assert(ws.getFileRecord('/inc/src/main.tl') === undefined, 'Transitive dependent main.tl MUST be invalidated');
 
         ws.checkFile('/inc/src/main.tl');
         assert(ws.diagnostics.filter(d => d.severity === 'error').length === 0, 'Incremental re-check should succeed');
-        const afterLeafEdit = ws.getCacheStats();
-        assert(afterLeafEdit.hits >= 1, `Expected sibling.tl cache hit after leaf edit, got ${JSON.stringify(afterLeafEdit)}`);
+        const afterLeafBodyEdit = ws.getCacheStats();
+        assert(afterLeafBodyEdit.earlyCutoffs === 1 && afterLeafBodyEdit.misses === 1, `Expected early cutoff with only leaf.tl rechecked, got ${JSON.stringify(afterLeafBodyEdit)}`);
+
+        // Interface change to leaf.tl MUST invalidate mid.tl and main.tl while keeping sibling.tl cached
+        host.setFile('/inc/src/leaf.tl', `export function leaf(): string { return "twenty"; }\n`);
+        ws.resetCacheStats();
+        ws.invalidateIfChanged('/inc/src/leaf.tl');
+        ws.checkFile('/inc/src/main.tl');
+        const afterLeafSigEdit = ws.getCacheStats();
+        assert(afterLeafSigEdit.earlyCutoffs === 0 && afterLeafSigEdit.misses >= 3, `Expected signature change to propagate to mid.tl and main.tl, got ${JSON.stringify(afterLeafSigEdit)}`);
+        assert(afterLeafSigEdit.hits >= 1, `Expected sibling.tl cache hit after leaf interface edit, got ${JSON.stringify(afterLeafSigEdit)}`);
+        assert(ws.diagnostics.filter(d => d.severity === 'error').length > 0, 'Expected type error in mid.tl after leaf changed to string');
 
         // Changing manifest triggers full cache clear
         host.setFile('/inc/typelang.toml', `name = "inc-demo"\nversion = "0.2.0"\nentry = "src/main.tl"\n`);
@@ -736,9 +744,27 @@ println(to_string(res));
         const snap = createCacheSnapshot(ws, '/snap/src/main.tl', '/snap');
         const raw = JSON.stringify(snap);
         const parsed = parseCacheSnapshot(raw);
-        assert(parsed !== null, 'Expected valid snapshot to parse cleanly');
+        assert(parsed !== null, 'Expected valid v2 snapshot to parse cleanly');
+        assert(parsed!.schemaVersion === 2, `Expected schemaVersion 2, got ${parsed!.schemaVersion}`);
+        assert(Boolean(parsed!.files['/snap/src/lib.tl']?.interfaceHash), 'Expected interfaceHash on lib entry');
         assert(isSnapshotProjectFresh(parsed, host, '/snap/src/main.tl', '/snap') === true, 'Expected snapshot to be fresh');
         assert(collectSnapshotDiagnostics(parsed!).length === 0, 'Expected 0 cached diagnostics');
+
+        // Schema v1 snapshot and corrupt entries MUST be rejected
+        const v1Snap = JSON.stringify({ ...snap, schemaVersion: 1 });
+        assert(parseCacheSnapshot(v1Snap) === null, 'Expected schema v1 snapshot to be rejected');
+        const corruptDepHash = JSON.stringify({
+          ...snap,
+          files: {
+            ...snap.files,
+            '/snap/src/main.tl': {
+              ...snap.files['/snap/src/main.tl'],
+              depInterfaceHashes: { '/snap/src/lib.tl': 'deadbeef' },
+            },
+          },
+        });
+        const parsedCorrupt = parseCacheSnapshot(corruptDepHash);
+        assert(isSnapshotProjectFresh(parsedCorrupt, host, '/snap/src/main.tl', '/snap') === false, 'Expected mismatched depInterfaceHash to invalidate snapshot freshness');
 
         // Compiler version mismatch MUST be rejected
         const wrongVersion = JSON.stringify({ ...snap, compilerVersion: '99.99.99' });
@@ -1024,6 +1050,271 @@ println(to_string(res));
         assert(evalOut.includes('dec=Hello, TypeLang! 🚀'), `UTF-8 Base64 roundtrip failed: ${evalOut}`);
         assert(evalOut.includes('udec=a+b/c?x=1&y=2'), `Base64URL roundtrip failed: ${evalOut}`);
         assert(evalOut.includes('valid=true,true,false'), `Base64.isValid failed: ${evalOut}`);
+      },
+    },
+    {
+      name: 'Parser reports pinpoint line/col for stray or unclosed parentheses inside functions',
+      fn: () => {
+        const checkSyntaxErr = (code: string, expectedLine: number, expectedCol: number, expectedSub: string) => {
+          let err: any = null;
+          try {
+            new Parser(new Lexer(code).tokenize()).parseProgram();
+          } catch (e) {
+            err = e;
+          }
+          assert(err !== null, `Expected syntax error for:\n${code}`);
+          assert(err.loc && err.loc.line === expectedLine && err.loc.col === expectedCol,
+            `Expected error loc ${expectedLine}:${expectedCol}, got ${JSON.stringify(err.loc)} (${err.message})`);
+          assert(String(err.message).includes(expectedSub),
+            `Expected message to include "${expectedSub}", got "${err.message}"`);
+        };
+
+        checkSyntaxErr(
+          `function foo(x: number): number {\n  (\n  let y = x + 1;\n  return y;\n}`,
+          2, 3, "Unclosed '(' opened at line 2, col 3"
+        );
+        checkSyntaxErr(
+          `function foo(x: number): number {\n  let y = (x + 1;\n  return y;\n}`,
+          2, 17, "Unclosed '(' opened at line 2, col 11: Expected ')' after expression"
+        );
+        checkSyntaxErr(
+          `function foo(x: number): number {\n  let y = x);\n  return y;\n}`,
+          2, 12, "Unmatched ')'"
+        );
+      },
+    },
+    {
+      name: 'ProjectWorkspace clears stale syntax error diagnostics once file is edited and fixed',
+      fn: () => {
+        const filePath = '/project/main.tl';
+        const host = new VirtualSystemHost({
+          [filePath]: `function foo(): number {\n  (\n  return 1;\n}\n`,
+        });
+        const ws = new ProjectWorkspace(host);
+
+        ws.checkFile(filePath);
+        assert(ws.diagnostics.length === 1, `Expected 1 syntax diagnostic, got ${ws.diagnostics.length}`);
+        assert(
+          ws.diagnostics[0].line === 3 &&
+            ws.diagnostics[0].col === 11 &&
+            ws.diagnostics[0].message.includes("Unclosed '(' opened at line 2, col 3"),
+          `Expected diagnostic at 3:11 pointing to unclosed '(' at 2:3, got ${ws.diagnostics[0].line}:${ws.diagnostics[0].col} (${ws.diagnostics[0].message})`
+        );
+
+        // Edit to a different syntax error — old error must not accumulate
+        host.setOverlay(filePath, `function foo(): number {\n  let x = (1 + 2;\n  return x;\n}\n`);
+        ws.invalidateIfChanged(filePath);
+        ws.checkFile(filePath);
+        assert(ws.diagnostics.length === 1, `Expected exactly 1 diagnostic after edit, got ${ws.diagnostics.length}`);
+        assert(ws.diagnostics[0].col === 17, `Expected updated col 17, got ${ws.diagnostics[0].col}`);
+
+        // Fix the syntax error — diagnostics must clear to 0
+        host.setOverlay(filePath, `function foo(): number {\n  let x = (1 + 2);\n  return x;\n}\n`);
+        ws.invalidateIfChanged(filePath);
+        ws.checkFile(filePath);
+        assert(ws.diagnostics.length === 0, `Expected 0 diagnostics after fix, got ${JSON.stringify(ws.diagnostics)}`);
+      },
+    },
+    {
+      name: 'Incremental parity: private body edit triggers early cutoff and per-declaration hits',
+      fn: () => {
+        const files = (v: number) => ({
+          '/inc/core.tl': [
+            `function helper(x: number): number { return x + ${v}; }`,
+            `export function compute(x: number): number { return helper(x) * 2; }`,
+            `export function triple(x: number): number { return x * 3; }`,
+          ].join('\n') + '\n',
+          '/inc/mid.tl': `import { compute } from "./core.tl";\nexport function wrap(x: number): number { return compute(x) + 1; }\n`,
+          '/inc/app.tl': `import { wrap } from "./mid.tl";\nexport function run(x: number): number { return wrap(x); }\n`,
+        });
+
+        const host = new VirtualSystemHost(files(1));
+        const ws = new ProjectWorkspace(host);
+        ws.checkFile('/inc/app.tl');
+        assert(ws.diagnostics.length === 0, 'Expected clean initial compile');
+
+        ws.resetCacheStats();
+        host.setOverlay('/inc/core.tl', files(99)['/inc/core.tl']);
+        ws.invalidateIfChanged('/inc/core.tl');
+        ws.checkFile('/inc/app.tl');
+        const stats = ws.getCacheStats();
+        assert(stats.earlyCutoffs === 1, `Expected 1 early cutoff, got ${stats.earlyCutoffs}`);
+        assert(stats.misses === 1, `Expected only 1 file rechecked (core.tl), got ${stats.misses}`);
+        assert(stats.declCacheHits >= 2, `Expected compute & triple to hit decl cache, got ${stats.declCacheHits}`);
+        assert(stats.declCacheMisses === 1, `Expected only helper to miss decl cache, got ${stats.declCacheMisses}`);
+
+        // Compare diagnostics parity against cold workspace
+        const cold = new ProjectWorkspace(new VirtualSystemHost(files(99)));
+        cold.checkFile('/inc/app.tl');
+        assert(
+          JSON.stringify(ws.diagnostics) === JSON.stringify(cold.diagnostics),
+          'Expected incremental diagnostics to match cold compile'
+        );
+      },
+    },
+    {
+      name: 'Incremental parity: inferred return type change invalidates downstream importers',
+      fn: () => {
+        const coreNum = `export function val(x: number) {\n  return x + 1;\n}\n`;
+        const coreStr = `export function val(x: number) {\n  return "oops";\n}\n`;
+        const app = `import { val } from "./core.tl";\nexport function main(x: number): number {\n  return val(x) + 5;\n}\n`;
+
+        const host = new VirtualSystemHost({ '/inf/core.tl': coreNum, '/inf/app.tl': app });
+        const ws = new ProjectWorkspace(host);
+        ws.checkFile('/inf/app.tl');
+        assert(ws.diagnostics.length === 0, 'Expected clean compile when val returns number');
+
+        ws.resetCacheStats();
+        host.setOverlay('/inf/core.tl', coreStr);
+        ws.invalidateIfChanged('/inf/core.tl');
+        ws.checkFile('/inf/app.tl');
+        const stats = ws.getCacheStats();
+        assert(stats.earlyCutoffs === 0, `Expected NO early cutoff on inferred return type change, got ${stats.earlyCutoffs}`);
+
+        const cold = new ProjectWorkspace(new VirtualSystemHost({ '/inf/core.tl': coreStr, '/inf/app.tl': app }));
+        cold.checkFile('/inf/app.tl');
+        const norm = (ds: typeof ws.diagnostics) => ds.map(d => `${d.file}:${d.line}:${d.severity}:${d.message}`).sort();
+        assert(
+          JSON.stringify(norm(ws.diagnostics)) === JSON.stringify(norm(cold.diagnostics)) && ws.diagnostics.length > 0,
+          `Expected parity error diagnostics after inferred return change. Inc=${JSON.stringify(norm(ws.diagnostics))} Cold=${JSON.stringify(norm(cold.diagnostics))}`
+        );
+      },
+    },
+    {
+      name: 'Incremental parity: comment shift hits decl cache and relocates symbols accurately',
+      fn: () => {
+        const build = (blanks: number) =>
+          [
+            ...Array.from({ length: blanks }, (_, i) => `// comment ${i}`),
+            `export function alpha(x: number): number {`,
+            `  return x + 1;`,
+            `}`,
+            `export function beta(y: number): number {`,
+            `  return alpha(y) * 2;`,
+            `}`,
+          ].join('\n') + '\n';
+
+        const file = '/shift/main.tl';
+        const host = new VirtualSystemHost({ [file]: build(0) });
+        const ws = new ProjectWorkspace(host);
+        ws.checkFile(file);
+
+        ws.resetCacheStats();
+        host.setOverlay(file, build(4));
+        ws.invalidateIfChanged(file);
+        ws.checkFile(file);
+        const stats = ws.getCacheStats();
+        assert(stats.declCacheHits === 2 && stats.declCacheMisses === 0, `Expected 2 hits / 0 misses on comment shift, got ${stats.declCacheHits}/${stats.declCacheMisses}`);
+
+        const shiftedCode = build(4);
+        const defInc = getDefinitionLocation(shiftedCode, 9, 10, { workspace: ws, filePath: file });
+        const cold = new ProjectWorkspace(new VirtualSystemHost({ [file]: shiftedCode }));
+        cold.checkFile(file);
+        const defCold = getDefinitionLocation(shiftedCode, 9, 10, { workspace: cold, filePath: file });
+        assert(
+          defInc !== null && defCold !== null && defInc.line === 5 && defInc.line === defCold.line,
+          `Expected relocated definition on line 5 matching cold compile, got inc=${defInc?.line} cold=${defCold?.line}`
+        );
+      },
+    },
+    {
+      name: 'Incremental parity: bulk rewrite (>50% decls) uses bulk fallback with exact parity',
+      fn: () => {
+        const build = (offset: number, changeCount: number) => {
+          const lines: string[] = [];
+          for (let i = 0; i < 6; i++) {
+            const v = i < changeCount ? i + offset : i + 1;
+            lines.push(`function f${i}(x: number): number { return x + ${v}; }`);
+          }
+          return lines.join('\n') + '\n';
+        };
+
+        const file = '/bulk/main.tl';
+        const host = new VirtualSystemHost({ [file]: build(1, 0) });
+        const ws = new ProjectWorkspace(host);
+        ws.checkFile(file);
+
+        ws.resetCacheStats();
+        host.setOverlay(file, build(100, 5));
+        ws.invalidateIfChanged(file);
+        ws.checkFile(file);
+        const stats = ws.getCacheStats();
+        assert(stats.bulkFallbacks === 1, `Expected 1 bulk fallback when 5/6 decls changed, got ${stats.bulkFallbacks}`);
+
+        const cold = new ProjectWorkspace(new VirtualSystemHost({ [file]: build(100, 5) }));
+        cold.checkFile(file);
+        assert(JSON.stringify(ws.diagnostics) === JSON.stringify(cold.diagnostics), 'Expected exact parity after bulk fallback');
+      },
+    },
+    {
+      name: 'Incremental parity: errored declarations are never served from cache and clear cleanly when fixed',
+      fn: () => {
+        const make = (aVal: number, bBody: string) =>
+          [
+            `function fnA(x: number): number { return x + ${aVal}; }`,
+            `function fnB(x: number): number { return ${bBody}; }`,
+            `function fnC(x: number): number { return fnA(x) + 1; }`,
+          ].join('\n') + '\n';
+
+        const file = '/err/main.tl';
+        const host = new VirtualSystemHost({ [file]: make(1, '"bad"') });
+        const ws = new ProjectWorkspace(host);
+        ws.checkFile(file);
+        assert(ws.diagnostics.length > 0, 'Expected type error in fnB');
+
+        // Edit unrelated fnA — fnB must re-check and still report the exact same error
+        host.setOverlay(file, make(2, '"bad"'));
+        ws.invalidateIfChanged(file);
+        ws.checkFile(file);
+        const coldErr = new ProjectWorkspace(new VirtualSystemHost({ [file]: make(2, '"bad"') }));
+        coldErr.checkFile(file);
+        const norm = (ds: typeof ws.diagnostics) => ds.map(d => `${d.line}:${d.severity}:${d.message}`).sort();
+        assert(
+          JSON.stringify(norm(ws.diagnostics)) === JSON.stringify(norm(coldErr.diagnostics)) && ws.diagnostics.length > 0,
+          'Expected errored fnB diagnostic parity after unrelated edit'
+        );
+
+        // Fix fnB — diagnostics must clear to 0
+        host.setOverlay(file, make(2, 'x + 1'));
+        ws.invalidateIfChanged(file);
+        ws.checkFile(file);
+        assert(ws.diagnostics.length === 0, `Expected 0 diagnostics after fixing fnB, got ${JSON.stringify(ws.diagnostics)}`);
+      },
+    },
+    {
+      name: 'Incremental parity: caller of inferred-return function re-checks when return type changes while unrelated decls stay cached',
+      fn: () => {
+        const make = (retExpr: string) =>
+          [
+            `function unrelated(a: number): number { return a * 2; }`,
+            `function helper(x: number) {`,
+            `  return ${retExpr};`,
+            `}`,
+            `export function caller(x: number): number {`,
+            `  return helper(x) + 1;`,
+            `}`,
+          ].join('\n') + '\n';
+
+        const file = '/fwd/main.tl';
+        const host = new VirtualSystemHost({ [file]: make('x + 2') });
+        const ws = new ProjectWorkspace(host);
+        ws.checkFile(file);
+        assert(ws.diagnostics.length === 0, 'Expected clean compile when helper returns number');
+
+        ws.resetCacheStats();
+        host.setOverlay(file, make('"str"'));
+        ws.invalidateIfChanged(file);
+        ws.checkFile(file);
+        const stats = ws.getCacheStats();
+        assert(stats.declCacheHits >= 1, `Expected unrelated() to hit decl cache, got ${stats.declCacheHits}`);
+
+        const cold = new ProjectWorkspace(new VirtualSystemHost({ [file]: make('"str"') }));
+        cold.checkFile(file);
+        const norm = (ds: typeof ws.diagnostics) => ds.map(d => `${d.line}:${d.severity}:${d.message}`).sort();
+        assert(
+          JSON.stringify(norm(ws.diagnostics)) === JSON.stringify(norm(cold.diagnostics)) && ws.diagnostics.length > 0,
+          `Expected caller to report error matching cold compile. Inc=${JSON.stringify(norm(ws.diagnostics))} Cold=${JSON.stringify(norm(cold.diagnostics))}`
+        );
       },
     },
   ];

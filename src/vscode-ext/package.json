@@ -3,7 +3,7 @@
   "publisher": "typelang",
   "displayName": "TypeLang",
   "description": "Syntax highlighting, incremental type checking, diagnostics, refactoring, and DAP debugging for TypeLang (.tl).",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "license": "MIT",
   "engines": {
     "vscode": "^1.75.0"
