@@ -3894,6 +3894,7 @@ static int tl_strncasecmp_ascii(const char* a, const char* b, size_t n) {
   }
   return 0;
 }
+#endif
 
 static void tl_trim_ascii_span(const char* s, size_t* start, size_t* end) {
   size_t st = *start;
@@ -3903,7 +3904,6 @@ static void tl_trim_ascii_span(const char* s, size_t* start, size_t* end) {
   *start = st;
   *end = en;
 }
-#endif
 
 static char* tl_strdup_range(const char* s, size_t len) {
   char* out = (char*)tl_alloc_zero(len + 1u, NULL);
