@@ -14,6 +14,7 @@ import { JSCodeGenerator } from './codegen_js';
 import { JSSandbox } from './js_runtime';
 import { CoreLowerer } from './core_lower';
 import { CoreLLVMCodeGen } from './core_codegen_llvm';
+import { CoreCCodeGen } from './core_codegen_c';
 import { LLVMInterpreter } from './llvm_interpreter';
 import { validateOpaqueLLVMIR } from './llvm_validator';
 import { generateWasmJsLoader } from './wasm_loader';
@@ -29,6 +30,14 @@ const CLANG_ENV = {
 function findClang(): string | null {
   for (const c of ['clang', path.join(LOCAL_BIN, 'clang'), '/usr/bin/clang']) {
     const r = spawnSync(c, ['--version'], { env: CLANG_ENV, encoding: 'utf8' });
+    if (r.status === 0) return c;
+  }
+  return null;
+}
+
+function findGcc(): string | null {
+  for (const c of ['gcc', '/usr/bin/gcc', 'cc']) {
+    const r = spawnSync(c, ['--version'], { encoding: 'utf8' });
     if (r.status === 0) return c;
   }
   return null;
@@ -87,6 +96,46 @@ function runJSNode(code: string): string {
   }
 }
 
+function runCCodegen(code: string): string {
+  const gcc = findGcc();
+  assert.ok(gcc, 'gcc not available');
+  const tokens = new Lexer(code).tokenize();
+  const ast = new Parser(tokens).parseProgram();
+  const checker = new TypeChecker();
+  checker.checkProgram(ast);
+  const core = new CoreLowerer().lower(ast);
+  const cSrc = new CoreCCodeGen().generate(core);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-stdlib-c-'));
+  try {
+    const cPath = path.join(tmp, 'prog.c');
+    const binPath = path.join(tmp, 'prog');
+    fs.writeFileSync(cPath, cSrc, 'utf8');
+    const res = spawnSync(
+      gcc,
+      [
+        '-std=c11',
+        '-O2',
+        '-Wall',
+        '-Wextra',
+        '-Werror',
+        `-I${path.resolve('runtime')}`,
+        cPath,
+        path.resolve('runtime/tl_llvm_runtime.c'),
+        '-lm',
+        '-pthread',
+        '-o',
+        binPath,
+      ],
+      { encoding: 'utf8' }
+    );
+    assert.equal(res.status, 0, `C11 compile failed:\n${res.stderr}\n${cSrc.slice(0, 800)}`);
+    const raw = execFileSync(binPath, [], { encoding: 'utf8', env: process.env });
+    return normOut(raw.split('\n'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function compileToIR(code: string, target: 'native' | 'wasm-wasi' | 'wasm-js'): { ir: string; loaderMjs?: string } {
   const tokens = new Lexer(code).tokenize();
   const ast = new Parser(tokens).parseProgram();
@@ -121,7 +170,7 @@ function runNativeELF(ir: string): string {
     assert.ok(clang, 'clang not available');
     const res = spawnSync(
       clang,
-      ['-O1', '-Wno-override-module', llPath, path.resolve('runtime/tl_llvm_runtime.c'), '-lm', '-o', binPath],
+      ['-O1', '-Wno-override-module', llPath, path.resolve('runtime/tl_llvm_runtime.c'), '-lm', '-pthread', '-o', binPath],
       { env: CLANG_ENV, encoding: 'utf8' }
     );
     assert.equal(res.status, 0, `native clang failed:\n${res.stderr}`);
@@ -223,6 +272,15 @@ async function runWasmJs(ir: string, loaderMjs: string): Promise<string> {
 }
 
 const CORE_STDLIB_PROGRAM = `
+import Option
+import Result
+import Either
+import JSON
+import Path
+import Base64
+import URL
+import Time
+
 // 1. Option / Result / Either parity
 let o1 = Option.fold(Option.Some(10), 0, (x: number) => x * 3);
 let o2 = Option.fold(Option.None, 7, (x: number) => x * 3);
@@ -290,13 +348,58 @@ println(String.concat("sclr=", to_string(Set.size(s))));
 let parsed = JSON.parse("{\\"k\\":\\"v\\",\\"n\\":42,\\"ok\\":true,\\"arr\\":[1,2]}");
 println(String.concat("jp=", String.concat(parsed.k, String.concat(",", String.concat(to_string(parsed.n), String.concat(",", to_string(parsed.ok)))))));
 println(String.concat("js=", JSON.stringify(parsed)));
+
+// 7. Path
+println(String.concat("psep=", Path.sep));
+println(String.concat("pj=", Path.join("src", "./main.tl")));
+println(String.concat("pja=", Path.joinAll(["src", "lang", "..", "cli"])));
+println(String.concat("pnorm=", Path.normalize("a/b/../c//d")));
+println(String.concat("pdir=", Path.dirname("/app/src/main.tl")));
+println(String.concat("pbase=", Path.basename("/app/src/main.tl")));
+println(String.concat("pext=", Path.extname("archive.tar.gz")));
+println(String.concat("pstem=", Path.stem("/app/src/main.tl")));
+println(String.concat("pwext=", Path.withExt("src/main.tl", ".js")));
+println(String.concat("pabs=", String.concat(to_string(Path.isAbsolute("/usr/bin")), String.concat(",", to_string(Path.isAbsolute("rel/file"))))));
+println(String.concat("psplit=", Array.join(Path.split("src\\\\lang/./lexer.ts"), "|")));
+
+// 8. Base64
+println(String.concat("b64e=", Base64.encode("Hello TypeLang!")));
+println(String.concat("b64d=", Base64.decode("SGVsbG8gVHlwZUxhbmch")));
+println(String.concat("b64eu=", Base64.encodeUrl("a+b/c?")));
+println(String.concat("b64du=", Base64.decodeUrl("YStiL2M_")));
+println(String.concat("b64u8=", Base64.decode(Base64.encode("café 🚀"))));
+println(String.concat("b64ok=", String.concat(to_string(Base64.isValid("SGVsbG8=")), String.concat(",", to_string(Base64.isValid("!!!bad"))))));
+
+// 9. URL
+let u = URL.parse("https://Example.COM:443/docs/intro?page=2&q=hello+world#sec1");
+println(String.concat("up=", String.concat(u.protocol, String.concat("|", String.concat(u.host, String.concat("|", String.concat(u.hostname, String.concat("|", u.port))))))));
+println(String.concat("upo=", String.concat(u.pathname, String.concat("|", String.concat(u.search, String.concat("|", String.concat(u.hash, String.concat("|", u.origin))))))));
+println(String.concat("ufmt=", URL.format(u)));
+println(String.concat("uenc=", URL.encode("a b+c")));
+println(String.concat("udec=", URL.decode("a%20b%2Bc")));
+println(String.concat("ugp=", URL.getParam(u.search, "q")));
+println(String.concat("uhp=", String.concat(to_string(URL.hasParam(u.search, "page")), String.concat(",", to_string(URL.hasParam(u.search, "missing"))))));
+let qp = URL.parseQuery("?x=1&y=two%20words");
+println(String.concat("uqp=", String.concat(Map.get(qp, "y"), String.concat("|", URL.buildQuery(qp)))));
+println(String.concat("uval=", String.concat(to_string(URL.isValid("https://typelang.dev/api")), String.concat(",", to_string(URL.isValid("not a url"))))));
+
+// 10. Time
+let t0 = Time.fromParts(2026, 6, 15, 14, 30, 45);
+println(String.concat("tparts=", String.concat(to_string(Time.year(t0)), String.concat("-", String.concat(to_string(Time.month(t0)), String.concat("-", String.concat(to_string(Time.day(t0)), String.concat(" ", String.concat(to_string(Time.hours(t0)), String.concat(":", String.concat(to_string(Time.minutes(t0)), String.concat(":", String.concat(to_string(Time.seconds(t0)), String.concat(" w", to_string(Time.weekday(t0))))))))))))))));
+println(String.concat("tiso=", Time.formatIso(t0)));
+println(String.concat("tparse1=", Time.formatIso(Time.parseIso("2026-06-15T14:30:45.250Z"))));
+println(String.concat("tparse2=", Time.formatIso(Time.parseIso("2026-06-15T14:30:45+02:00"))));
+let t1 = Time.addDays(Time.addHours(Time.addMinutes(Time.addSeconds(t0, 15), 2), 1), 3);
+println(String.concat("tadd=", Time.formatIso(t1)));
+println(String.concat("tdiff=", to_string(Time.diffMs(Time.addDays(t0, 2), t0))));
+println(String.concat("tnow=", to_string(Time.now() > 0 && Time.nowSeconds() > 0)));
 `;
 
 test('stdlib/*.tl source files exist and parse cleanly', () => {
   const expected = [
     'option.tl', 'result.tl', 'either.tl', 'array.tl', 'string.tl',
     'map.tl', 'set.tl', 'json.tl', 'fs.tl', 'os.tl', 'net.tl', 'http.tl',
-    'path.tl', 'base64.tl',
+    'path.tl', 'base64.tl', 'url.tl', 'time.tl',
   ];
   for (const f of expected) {
     const full = path.resolve('stdlib', f);
@@ -313,7 +416,7 @@ test('stdlib/*.tl source files exist and parse cleanly', () => {
   }
 });
 
-test('stdlib parity across TS evaluator, JS codegen, LLVM VM, Native ELF, wasm-wasi, and wasm-js', async () => {
+test('stdlib parity across TS evaluator, JS codegen, LLVM VM, C11 GCC, Native ELF, wasm-wasi, and wasm-js', async () => {
   const expectedLines = [
     'opt=30,7',
     'res=43,-1',
@@ -345,6 +448,39 @@ test('stdlib parity across TS evaluator, JS codegen, LLVM VM, Native ELF, wasm-w
     'sclr=0',
     'jp=v,42,true',
     'js={"k":"v","n":42,"ok":true,"arr":[1,2]}',
+    'psep=/',
+    'pj=src/main.tl',
+    'pja=src/cli',
+    'pnorm=a/c/d',
+    'pdir=/app/src',
+    'pbase=main.tl',
+    'pext=.gz',
+    'pstem=main',
+    'pwext=src/main.js',
+    'pabs=true,false',
+    'psplit=src|lang|lexer.ts',
+    'b64e=SGVsbG8gVHlwZUxhbmch',
+    'b64d=Hello TypeLang!',
+    'b64eu=YStiL2M_',
+    'b64du=a+b/c?',
+    'b64u8=café 🚀',
+    'b64ok=true,false',
+    'up=https:|example.com|example.com|',
+    'upo=/docs/intro|?page=2&q=hello+world|#sec1|https://example.com',
+    'ufmt=https://example.com/docs/intro?page=2&q=hello+world#sec1',
+    'uenc=a%20b%2Bc',
+    'udec=a b+c',
+    'ugp=hello world',
+    'uhp=true,false',
+    'uqp=two words|x=1&y=two%20words',
+    'uval=true,false',
+    'tparts=2026-6-15 14:30:45 w1',
+    'tiso=2026-06-15T14:30:45.000Z',
+    'tparse1=2026-06-15T14:30:45.250Z',
+    'tparse2=2026-06-15T12:30:45.000Z',
+    'tadd=2026-06-18T15:33:00.000Z',
+    'tdiff=172800000',
+    'tnow=true',
   ];
   const expected = expectedLines.join('\n');
 
@@ -357,6 +493,11 @@ test('stdlib parity across TS evaluator, JS codegen, LLVM VM, Native ELF, wasm-w
   const nativeIR = compileToIR(CORE_STDLIB_PROGRAM, 'native');
   const vmOut = runLLVMVM(nativeIR.ir);
   assert.equal(vmOut, expected, 'LLVM SSA VM mismatch');
+
+  if (findGcc() !== null) {
+    const cOut = runCCodegen(CORE_STDLIB_PROGRAM);
+    assert.equal(cOut, expected, 'C11 GCC mismatch');
+  }
 
   const hasClang = findClang() !== null;
   const hasWasi = findWasiClang() !== null;
@@ -379,7 +520,7 @@ test('stdlib parity across TS evaluator, JS codegen, LLVM VM, Native ELF, wasm-w
   }
 });
 
-test('FS and OS stdlib parity across TS evaluator, JS codegen, LLVM VM, Native ELF, and wasm-wasi', () => {
+test('FS and OS stdlib parity across TS evaluator, JS codegen, LLVM VM, C11 GCC, Native ELF, and wasm-wasi', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-fs-parity-'));
   const subDir = path.join(tmpDir, 'sub');
   const filePath = path.join(subDir, 'hello.txt');
@@ -388,6 +529,9 @@ test('FS and OS stdlib parity across TS evaluator, JS codegen, LLVM VM, Native E
 
   try {
     const program = `
+import OS
+import FS
+
 let envVal = OS.env("TL_STDLIB_TEST_VAL");
 println(String.concat("env=", envVal));
 let mkOk = FS.mkdir("${subDir.replace(/\\/g, '\\\\')}");
@@ -417,13 +561,17 @@ println(String.concat("ex2=", to_string(ex2)));
     assert.equal(runEvaluator(program), expected, 'TS Evaluator FS/OS mismatch');
     assert.equal(runJSNode(program), expected, 'JS Codegen (Node) FS/OS mismatch');
 
+    if (findGcc() !== null) {
+      assert.equal(runCCodegen(program), expected, 'C11 GCC FS/OS mismatch');
+      fs.rmSync(subDir, { recursive: true, force: true });
+    }
+
     const nativeIR = compileToIR(program, 'native');
     if (findClang()) {
       assert.equal(runNativeELF(nativeIR.ir), expected, 'Native ELF FS/OS mismatch');
+      fs.rmSync(subDir, { recursive: true, force: true });
     }
 
-    // Recreate dir cleanly for wasm-wasi run (file was removed by native run)
-    fs.rmSync(subDir, { recursive: true, force: true });
     const wasiIR = compileToIR(program, 'wasm-wasi');
     if (findWasiClang()) {
       assert.equal(runWasi(wasiIR.ir), expected, 'wasm-wasi FS/OS mismatch');

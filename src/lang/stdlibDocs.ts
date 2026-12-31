@@ -1044,17 +1044,26 @@ const $IO = {
     name: 'Array',
     category: 'Core',
     tagline: 'Standard array and list manipulation utilities',
-    description: 'High-performance collection methods for arrays including immutable transformation, mapping, filtering, reducing, slicing, and concatenating.',
+    description: 'High-performance collection methods for arrays including immutable transformation, mapping, filtering, reducing, slicing, searching, sorting, and range generation.',
     typeDefinition: `type Array<a> = [a]`,
     typeLangSource: `module Array {
-  export extern function len<a>(arr: [a]): number
-  export extern function map<a, b>(arr: [a], fn: (elem: a) => b): [b]
-  export extern function filter<a>(arr: [a], pred: (elem: a) => boolean): [a]
-  export extern function reduce<a, acc>(arr: [a], initial: acc, fn: (accumulator: acc, elem: a) => acc): acc
-  export extern function push<a>(arr: [a], elem: a): [a]
-  export extern function slice<a>(arr: [a], start: number, end: number): [a]
-  export extern function concat<a>(a: [a], b: [a]): [a]
-  export extern function join(arr: [string], separator: string): string
+  export function len<a>(arr: a[]): number
+  export function map<a, b>(arr: a[], f: (x: a) => b): b[]
+  export function filter<a>(arr: a[], pred: (x: a) => boolean): a[]
+  export function reduce<a, b>(arr: a[], init: b, f: (acc: b, x: a) => b): b
+  export function push<a>(arr: a[], val: a): a[]
+  export function slice<a>(arr: a[], start: number, end: number): a[]
+  export function concat<a>(a: a[], b: a[]): a[]
+  export function join<a>(arr: a[], sep: string): string
+  export function reverse<a>(arr: a[]): a[]
+  export function includes<a>(arr: a[], val: a): boolean
+  export function indexOf<a>(arr: a[], val: a): number
+  export function find<a>(arr: a[], pred: (x: a) => boolean): a
+  export function some<a>(arr: a[], pred: (x: a) => boolean): boolean
+  export function every<a>(arr: a[], pred: (x: a) => boolean): boolean
+  export function flatMap<a, b>(arr: a[], f: (x: a) => b[]): b[]
+  export function sort<a>(arr: a[]): a[]
+  export function range(start: number, end: number): number[]
 }`,
     jsSource: `const $Array = {
   len: (arr) => Array.isArray(arr) ? arr.length : 0,
@@ -1064,7 +1073,16 @@ const $IO = {
   push: (arr, elem) => Array.isArray(arr) ? [...arr, elem] : [elem],
   slice: (arr, start, end) => Array.isArray(arr) ? arr.slice(start, end) : [],
   concat: (a, b) => Array.isArray(a) && Array.isArray(b) ? a.concat(b) : [],
-  join: (arr, sep) => Array.isArray(arr) ? arr.join(sep) : ""
+  join: (arr, sep) => Array.isArray(arr) ? arr.join(sep) : "",
+  reverse: (arr) => Array.isArray(arr) ? [...arr].reverse() : [],
+  includes: (arr, val) => Array.isArray(arr) ? arr.includes(val) : false,
+  indexOf: (arr, val) => Array.isArray(arr) ? arr.indexOf(val) : -1,
+  find: (arr, pred) => Array.isArray(arr) ? arr.find(pred) : null,
+  some: (arr, pred) => Array.isArray(arr) ? arr.some(pred) : false,
+  every: (arr, pred) => Array.isArray(arr) ? arr.every(pred) : false,
+  flatMap: (arr, fn) => Array.isArray(arr) ? arr.flatMap(fn) : [],
+  sort: (arr) => Array.isArray(arr) ? [...arr].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : [],
+  range: (start, end) => { const out = []; for (let i = start; i < end; i++) out.push(i); return out; }
 };`,
     functions: [
       {
@@ -1073,7 +1091,7 @@ const $IO = {
         description: 'Returns the number of elements in an array.',
         typeLangImpl: 'extern function len<a>(arr: [a]): number',
         jsImpl: '(arr) => arr.length',
-        example: 'Array.len([1, 2, 3]) // 3'
+        example: 'println(to_string(Array.len([1, 2, 3])))'
       },
       {
         name: 'map',
@@ -1081,7 +1099,7 @@ const $IO = {
         description: 'Creates a new array by applying fn to every element.',
         typeLangImpl: 'extern function map<a, b>(arr: [a], fn: (x: a) => b): [b]',
         jsImpl: '(arr, fn) => arr.map(fn)',
-        example: 'Array.map([1, 2, 3], (x: number) => x * 2)'
+        example: 'let doubled = Array.map([1, 2, 3], fn(x: number) => x * 2)\nprintln(to_string(doubled))'
       },
       {
         name: 'filter',
@@ -1089,15 +1107,119 @@ const $IO = {
         description: 'Filters array elements matching predicate pred.',
         typeLangImpl: 'extern function filter<a>(arr: [a], pred: (x: a) => boolean): [a]',
         jsImpl: '(arr, pred) => arr.filter(pred)',
-        example: 'Array.filter([1, 2, 3, 4], (x: number) => x % 2 == 0)'
+        example: 'let evens = Array.filter([1, 2, 3, 4], fn(x: number) => x % 2 == 0)\nprintln(to_string(evens))'
       },
       {
         name: 'reduce',
-        signature: 'reduce<a, acc>(arr: [a], init: acc, fn: (acc: acc, x: a) => acc): acc',
-        description: 'Reduces array to a single value using accumulator fn.',
-        typeLangImpl: 'extern function reduce<a, acc>(arr: [a], init: acc, fn: (acc: acc, x: a) => acc): acc',
+        signature: 'reduce<a, b>(arr: [a], init: b, fn: (acc: b, elem: a) => b): b',
+        description: 'Reduces an array to a single value starting from init and folding left with fn.',
+        typeLangImpl: 'extern function reduce<a, b>(arr: [a], init: b, fn: (acc: b, elem: a) => b): b',
         jsImpl: '(arr, init, fn) => arr.reduce(fn, init)',
-        example: 'Array.reduce([1, 2, 3], 0, (acc: number, x: number) => acc + x)'
+        example: 'let sum = Array.reduce([1, 2, 3, 4], 0, fn(acc: number, x: number) => acc + x)\nprintln(to_string(sum))'
+      },
+      {
+        name: 'push',
+        signature: 'push<a>(arr: [a], elem: a): [a]',
+        description: 'Returns a new array with elem appended to the end.',
+        typeLangImpl: 'extern function push<a>(arr: [a], elem: a): [a]',
+        jsImpl: '(arr, elem) => [...arr, elem]',
+        example: 'println(to_string(Array.push([1, 2], 3)))'
+      },
+      {
+        name: 'slice',
+        signature: 'slice<a>(arr: [a], start: number, end: number): [a]',
+        description: 'Returns a shallow copy of the subarray between start (inclusive) and end (exclusive).',
+        typeLangImpl: 'extern function slice<a>(arr: [a], start: number, end: number): [a]',
+        jsImpl: '(arr, start, end) => arr.slice(start, end)',
+        example: 'println(to_string(Array.slice([10, 20, 30, 40], 1, 3)))'
+      },
+      {
+        name: 'concat',
+        signature: 'concat<a>(a: [a], b: [a]): [a]',
+        description: 'Concatenates two arrays into a new array preserving order.',
+        typeLangImpl: 'extern function concat<a>(a: [a], b: [a]): [a]',
+        jsImpl: '(a, b) => a.concat(b)',
+        example: 'println(to_string(Array.concat([1, 2], [3, 4])))'
+      },
+      {
+        name: 'join',
+        signature: 'join<a>(arr: [a], sep: string): string',
+        description: 'Joins array elements into a single string separated by sep.',
+        typeLangImpl: 'extern function join<a>(arr: [a], sep: string): string',
+        jsImpl: '(arr, sep) => arr.join(sep)',
+        example: 'println(Array.join(["a", "b", "c"], "-"))'
+      },
+      {
+        name: 'reverse',
+        signature: 'reverse<a>(arr: [a]): [a]',
+        description: 'Returns a new array with elements in reverse order.',
+        typeLangImpl: 'extern function reverse<a>(arr: [a]): [a]',
+        jsImpl: '(arr) => [...arr].reverse()',
+        example: 'println(to_string(Array.reverse([1, 2, 3])))'
+      },
+      {
+        name: 'includes',
+        signature: 'includes<a>(arr: [a], val: a): boolean',
+        description: 'Reports whether arr contains an element equal to val.',
+        typeLangImpl: 'extern function includes<a>(arr: [a], val: a): boolean',
+        jsImpl: '(arr, val) => arr.includes(val)',
+        example: 'println(to_string(Array.includes([1, 2, 3], 2)))'
+      },
+      {
+        name: 'indexOf',
+        signature: 'indexOf<a>(arr: [a], val: a): number',
+        description: 'Returns the index of the first occurrence of val, or -1 if absent.',
+        typeLangImpl: 'extern function indexOf<a>(arr: [a], val: a): number',
+        jsImpl: '(arr, val) => arr.indexOf(val)',
+        example: 'println(to_string(Array.indexOf(["x", "y", "z"], "y")))'
+      },
+      {
+        name: 'find',
+        signature: 'find<a>(arr: [a], pred: (x: a) => boolean): a',
+        description: 'Returns the first element matching pred.',
+        typeLangImpl: 'extern function find<a>(arr: [a], pred: (x: a) => boolean): a',
+        jsImpl: '(arr, pred) => arr.find(pred)',
+        example: 'let found = Array.find([3, 7, 10, 14], fn(x: number) => x > 8)\nprintln(to_string(found))'
+      },
+      {
+        name: 'some',
+        signature: 'some<a>(arr: [a], pred: (x: a) => boolean): boolean',
+        description: 'Returns true if at least one element satisfies pred.',
+        typeLangImpl: 'extern function some<a>(arr: [a], pred: (x: a) => boolean): boolean',
+        jsImpl: '(arr, pred) => arr.some(pred)',
+        example: 'println(to_string(Array.some([1, 3, 4], fn(x: number) => x % 2 == 0)))'
+      },
+      {
+        name: 'every',
+        signature: 'every<a>(arr: [a], pred: (x: a) => boolean): boolean',
+        description: 'Returns true if every element satisfies pred.',
+        typeLangImpl: 'extern function every<a>(arr: [a], pred: (x: a) => boolean): boolean',
+        jsImpl: '(arr, pred) => arr.every(pred)',
+        example: 'println(to_string(Array.every([2, 4, 6], fn(x: number) => x % 2 == 0)))'
+      },
+      {
+        name: 'flatMap',
+        signature: 'flatMap<a, b>(arr: [a], fn: (x: a) => [b]): [b]',
+        description: 'Maps each element to an array and flattens the result by one level.',
+        typeLangImpl: 'extern function flatMap<a, b>(arr: [a], fn: (x: a) => [b]): [b]',
+        jsImpl: '(arr, fn) => arr.flatMap(fn)',
+        example: 'println(to_string(Array.flatMap([1, 2, 3], fn(x: number) => [x, x * 10])))'
+      },
+      {
+        name: 'sort',
+        signature: 'sort<a>(arr: [a]): [a]',
+        description: 'Returns a new array sorted in ascending order.',
+        typeLangImpl: 'extern function sort<a>(arr: [a]): [a]',
+        jsImpl: '(arr) => [...arr].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))',
+        example: 'println(to_string(Array.sort([3, 1, 4, 1, 5])))'
+      },
+      {
+        name: 'range',
+        signature: 'range(start: number, end: number): [number]',
+        description: 'Generates an array of integers from start (inclusive) up to end (exclusive).',
+        typeLangImpl: 'extern function range(start: number, end: number): [number]',
+        jsImpl: '(start, end) => Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i)',
+        example: 'println(to_string(Array.range(0, 5)))'
       }
     ]
   },
@@ -1105,22 +1227,56 @@ const $IO = {
     id: 'String',
     name: 'String',
     category: 'Core',
-    tagline: 'Text manipulation, parsing, and substring operations',
-    description: 'Standard string utilities for computing string length, extracting substrings, splitting by delimiters, and parsing numbers.',
+    tagline: 'Text manipulation, parsing, searching, and formatting operations',
+    description: 'Standard UTF-8 string utilities for length, slicing, splitting, trimming, casing, replacing, padding, character codes, and numeric parsing.',
     typeDefinition: `type String = string`,
     typeLangSource: `module String {
-  export extern function len(s: string): number
-  export extern function slice(s: string, start: number, end: number): string
-  export extern function split(s: string, delimiter: string): [string]
-  export extern function contains(s: string, substr: string): boolean
-  export extern function parseInt(s: string): number
-  export extern function parseFloat(s: string): number
+  export function len(s: string): number
+  export function slice(s: string, start: number, end: number): string
+  export function substring(s: string, start: number, end: number): string
+  export function split(s: string, delim: string): string[]
+  export function contains(s: string, sub: string): boolean
+  export function startsWith(s: string, prefix: string): boolean
+  export function endsWith(s: string, suffix: string): boolean
+  export function indexOf(s: string, needle: string): number
+  export function lastIndexOf(s: string, needle: string): number
+  export function trim(s: string): string
+  export function toUpperCase(s: string): string
+  export function toLowerCase(s: string): string
+  export function concat(a: string, b: string): string
+  export function replace(s: string, search: string, replacement: string): string
+  export function replaceAll(s: string, search: string, replacement: string): string
+  export function repeat(s: string, count: number): string
+  export function padStart(s: string, targetLen: number, pad: string): string
+  export function padEnd(s: string, targetLen: number, pad: string): string
+  export function isEmpty(s: string): boolean
+  export function charCodeAt(s: string, idx: number): number
+  export function fromCharCode(code: number): string
+  export function parseInt(s: string): number
+  export function parseFloat(s: string): number
 }`,
     jsSource: `const $String = {
   len: (s) => String(s).length,
   slice: (s, start, end) => String(s).slice(start, end),
+  substring: (s, start, end) => String(s).substring(start, end),
   split: (s, delim) => String(s).split(delim),
   contains: (s, sub) => String(s).includes(sub),
+  startsWith: (s, prefix) => String(s).startsWith(prefix),
+  endsWith: (s, suffix) => String(s).endsWith(suffix),
+  indexOf: (s, needle) => String(s).indexOf(needle),
+  lastIndexOf: (s, needle) => String(s).lastIndexOf(needle),
+  trim: (s) => String(s).trim(),
+  toUpperCase: (s) => String(s).toUpperCase(),
+  toLowerCase: (s) => String(s).toLowerCase(),
+  concat: (a, b) => String(a) + String(b),
+  replace: (s, search, repl) => String(s).replace(search, repl),
+  replaceAll: (s, search, repl) => String(s).split(search).join(repl),
+  repeat: (s, n) => String(s).repeat(Math.max(0, n)),
+  padStart: (s, len, pad) => String(s).padStart(len, pad),
+  padEnd: (s, len, pad) => String(s).padEnd(len, pad),
+  isEmpty: (s) => String(s).length === 0,
+  charCodeAt: (s, i) => String(s).charCodeAt(i),
+  fromCharCode: (c) => String.fromCharCode(c),
   parseInt: (s) => Number.parseInt(String(s), 10),
   parseFloat: (s) => Number.parseFloat(String(s))
 };`,
@@ -1131,15 +1287,175 @@ const $IO = {
         description: 'Returns the character length of a string.',
         typeLangImpl: 'extern function len(s: string): number',
         jsImpl: '(s) => String(s).length',
-        example: 'String.len("hello") // 5'
+        example: 'println(to_string(String.len("hello")))'
+      },
+      {
+        name: 'slice',
+        signature: 'slice(s: string, start: number, end: number): string',
+        description: 'Extracts a section of a string from start (inclusive) to end (exclusive).',
+        typeLangImpl: 'extern function slice(s: string, start: number, end: number): string',
+        jsImpl: '(s, start, end) => String(s).slice(start, end)',
+        example: 'println(String.slice("TypeLang", 0, 4))'
+      },
+      {
+        name: 'substring',
+        signature: 'substring(s: string, start: number, end: number): string',
+        description: 'Returns the substring between indices start and end.',
+        typeLangImpl: 'extern function substring(s: string, start: number, end: number): string',
+        jsImpl: '(s, start, end) => String(s).substring(start, end)',
+        example: 'println(String.substring("TypeLang", 4, 8))'
       },
       {
         name: 'split',
-        signature: 'split(s: string, delimiter: string): [string]',
-        description: 'Splits a string into a list of substrings separated by delimiter.',
-        typeLangImpl: 'extern function split(s: string, delimiter: string): [string]',
+        signature: 'split(s: string, delim: string): [string]',
+        description: 'Splits a string into a list of substrings separated by delim.',
+        typeLangImpl: 'extern function split(s: string, delim: string): [string]',
         jsImpl: '(s, delim) => String(s).split(delim)',
-        example: 'String.split("a,b,c", ",") // ["a", "b", "c"]'
+        example: 'println(to_string(String.split("a,b,c", ",")))'
+      },
+      {
+        name: 'contains',
+        signature: 'contains(s: string, sub: string): boolean',
+        description: 'Checks whether sub appears anywhere inside s.',
+        typeLangImpl: 'extern function contains(s: string, sub: string): boolean',
+        jsImpl: '(s, sub) => String(s).includes(sub)',
+        example: 'println(to_string(String.contains("hello world", "world")))'
+      },
+      {
+        name: 'startsWith',
+        signature: 'startsWith(s: string, prefix: string): boolean',
+        description: 'Checks whether s begins with prefix.',
+        typeLangImpl: 'extern function startsWith(s: string, prefix: string): boolean',
+        jsImpl: '(s, prefix) => String(s).startsWith(prefix)',
+        example: 'println(to_string(String.startsWith("typelang", "type")))'
+      },
+      {
+        name: 'endsWith',
+        signature: 'endsWith(s: string, suffix: string): boolean',
+        description: 'Checks whether s ends with suffix.',
+        typeLangImpl: 'extern function endsWith(s: string, suffix: string): boolean',
+        jsImpl: '(s, suffix) => String(s).endsWith(suffix)',
+        example: 'println(to_string(String.endsWith("main.tl", ".tl")))'
+      },
+      {
+        name: 'indexOf',
+        signature: 'indexOf(s: string, needle: string): number',
+        description: 'Returns the index of the first occurrence of needle in s, or -1.',
+        typeLangImpl: 'extern function indexOf(s: string, needle: string): number',
+        jsImpl: '(s, needle) => String(s).indexOf(needle)',
+        example: 'println(to_string(String.indexOf("banana", "na")))'
+      },
+      {
+        name: 'lastIndexOf',
+        signature: 'lastIndexOf(s: string, needle: string): number',
+        description: 'Returns the index of the last occurrence of needle in s, or -1.',
+        typeLangImpl: 'extern function lastIndexOf(s: string, needle: string): number',
+        jsImpl: '(s, needle) => String(s).lastIndexOf(needle)',
+        example: 'println(to_string(String.lastIndexOf("banana", "na")))'
+      },
+      {
+        name: 'trim',
+        signature: 'trim(s: string): string',
+        description: 'Removes leading and trailing whitespace from s.',
+        typeLangImpl: 'extern function trim(s: string): string',
+        jsImpl: '(s) => String(s).trim()',
+        example: 'println(String.trim("  hello  "))'
+      },
+      {
+        name: 'toUpperCase',
+        signature: 'toUpperCase(s: string): string',
+        description: 'Converts all characters in s to uppercase.',
+        typeLangImpl: 'extern function toUpperCase(s: string): string',
+        jsImpl: '(s) => String(s).toUpperCase()',
+        example: 'println(String.toUpperCase("hello"))'
+      },
+      {
+        name: 'toLowerCase',
+        signature: 'toLowerCase(s: string): string',
+        description: 'Converts all characters in s to lowercase.',
+        typeLangImpl: 'extern function toLowerCase(s: string): string',
+        jsImpl: '(s) => String(s).toLowerCase()',
+        example: 'println(String.toLowerCase("HELLO"))'
+      },
+      {
+        name: 'concat',
+        signature: 'concat(a: string, b: string): string',
+        description: 'Concatenates two strings into one.',
+        typeLangImpl: 'extern function concat(a: string, b: string): string',
+        jsImpl: '(a, b) => String(a) + String(b)',
+        example: 'println(String.concat("Type", "Lang"))'
+      },
+      {
+        name: 'replace',
+        signature: 'replace(s: string, search: string, replacement: string): string',
+        description: 'Replaces the first occurrence of search in s with replacement.',
+        typeLangImpl: 'extern function replace(s: string, search: string, replacement: string): string',
+        jsImpl: '(s, search, replacement) => String(s).replace(search, replacement)',
+        example: 'println(String.replace("foo bar foo", "foo", "baz"))'
+      },
+      {
+        name: 'replaceAll',
+        signature: 'replaceAll(s: string, search: string, replacement: string): string',
+        description: 'Replaces all occurrences of search in s with replacement.',
+        typeLangImpl: 'extern function replaceAll(s: string, search: string, replacement: string): string',
+        jsImpl: '(s, search, replacement) => String(s).split(search).join(replacement)',
+        example: 'println(String.replaceAll("foo bar foo", "foo", "baz"))'
+      },
+      {
+        name: 'repeat',
+        signature: 'repeat(s: string, count: number): string',
+        description: 'Repeats s count times and returns the concatenated result.',
+        typeLangImpl: 'extern function repeat(s: string, count: number): string',
+        jsImpl: '(s, count) => String(s).repeat(count)',
+        example: 'println(String.repeat("-", 10))'
+      },
+      {
+        name: 'padStart',
+        signature: 'padStart(s: string, targetLen: number, pad: string): string',
+        description: 'Pads the start of s with pad until the result reaches targetLen.',
+        typeLangImpl: 'extern function padStart(s: string, targetLen: number, pad: string): string',
+        jsImpl: '(s, targetLen, pad) => String(s).padStart(targetLen, pad)',
+        example: 'println(String.padStart("42", 5, "0"))'
+      },
+      {
+        name: 'padEnd',
+        signature: 'padEnd(s: string, targetLen: number, pad: string): string',
+        description: 'Pads the end of s with pad until the result reaches targetLen.',
+        typeLangImpl: 'extern function padEnd(s: string, targetLen: number, pad: string): string',
+        jsImpl: '(s, targetLen, pad) => String(s).padEnd(targetLen, pad)',
+        example: 'println(String.padEnd("hi", 5, "."))'
+      },
+      {
+        name: 'isEmpty',
+        signature: 'isEmpty(s: string): boolean',
+        description: 'Returns true when s has zero length.',
+        typeLangImpl: 'function isEmpty(s: string): boolean { String.len(s) == 0 }',
+        jsImpl: '(s) => String(s).length === 0',
+        example: 'println(to_string(String.isEmpty("")))'
+      },
+      {
+        name: 'charCodeAt',
+        signature: 'charCodeAt(s: string, idx: number): number',
+        description: 'Returns the numeric character code at index idx in s.',
+        typeLangImpl: 'extern function charCodeAt(s: string, idx: number): number',
+        jsImpl: '(s, idx) => String(s).charCodeAt(idx)',
+        example: 'println(to_string(String.charCodeAt("A", 0)))'
+      },
+      {
+        name: 'fromCharCode',
+        signature: 'fromCharCode(code: number): string',
+        description: 'Constructs a single-character string from a numeric character code.',
+        typeLangImpl: 'extern function fromCharCode(code: number): string',
+        jsImpl: '(code) => String.fromCharCode(code)',
+        example: 'println(String.fromCharCode(65))'
+      },
+      {
+        name: 'parseInt',
+        signature: 'parseInt(s: string): number',
+        description: 'Parses a base-10 integer from a string.',
+        typeLangImpl: 'extern function parseInt(s: string): number',
+        jsImpl: '(s) => Number.parseInt(String(s), 10)',
+        example: 'println(to_string(String.parseInt("42")))'
       },
       {
         name: 'parseFloat',
@@ -1147,7 +1463,7 @@ const $IO = {
         description: 'Parses a string into a floating-point number.',
         typeLangImpl: 'extern function parseFloat(s: string): number',
         jsImpl: '(s) => Number.parseFloat(String(s))',
-        example: 'String.parseFloat("3.14159") // 3.14159'
+        example: 'println(to_string(String.parseFloat("3.14159")))'
       }
     ]
   },
@@ -1209,7 +1525,55 @@ const $IO = {
         description: 'Returns the square root of a number.',
         typeLangImpl: 'extern function sqrt(x: number): number',
         jsImpl: 'Math.sqrt',
-        example: 'Math.sqrt(16) // 4'
+        example: 'import Math\nprintln(to_string(Math.sqrt(16)))'
+      },
+      {
+        name: 'abs',
+        signature: 'abs(x: number): number',
+        description: 'Returns the absolute value of x.',
+        typeLangImpl: 'extern function abs(x: number): number',
+        jsImpl: 'Math.abs',
+        example: 'import Math\nprintln(to_string(Math.abs(-42)))'
+      },
+      {
+        name: 'floor',
+        signature: 'floor(x: number): number',
+        description: 'Rounds x down to the nearest integer.',
+        typeLangImpl: 'extern function floor(x: number): number',
+        jsImpl: 'Math.floor',
+        example: 'import Math\nprintln(to_string(Math.floor(3.9)))'
+      },
+      {
+        name: 'ceil',
+        signature: 'ceil(x: number): number',
+        description: 'Rounds x up to the nearest integer.',
+        typeLangImpl: 'extern function ceil(x: number): number',
+        jsImpl: 'Math.ceil',
+        example: 'import Math\nprintln(to_string(Math.ceil(3.1)))'
+      },
+      {
+        name: 'round',
+        signature: 'round(x: number): number',
+        description: 'Rounds x to the nearest integer.',
+        typeLangImpl: 'extern function round(x: number): number',
+        jsImpl: 'Math.round',
+        example: 'import Math\nprintln(to_string(Math.round(3.6)))'
+      },
+      {
+        name: 'min',
+        signature: 'min(a: number, b: number): number',
+        description: 'Returns the smaller of a and b.',
+        typeLangImpl: 'extern function min(a: number, b: number): number',
+        jsImpl: 'Math.min',
+        example: 'import Math\nprintln(to_string(Math.min(10, 4)))'
+      },
+      {
+        name: 'max',
+        signature: 'max(a: number, b: number): number',
+        description: 'Returns the larger of a and b.',
+        typeLangImpl: 'extern function max(a: number, b: number): number',
+        jsImpl: 'Math.max',
+        example: 'import Math\nprintln(to_string(Math.max(10, 4)))'
       },
       {
         name: 'pow',
@@ -1217,15 +1581,111 @@ const $IO = {
         description: 'Returns base raised to the power of exp.',
         typeLangImpl: 'extern function pow(base: number, exp: number): number',
         jsImpl: 'Math.pow',
-        example: 'Math.pow(2, 8) // 256'
+        example: 'import Math\nprintln(to_string(Math.pow(2, 8)))'
+      },
+      {
+        name: 'random',
+        signature: 'random(): number',
+        description: 'Returns a pseudo-random floating-point number in [0, 1).',
+        typeLangImpl: 'extern function random(): number',
+        jsImpl: 'Math.random',
+        example: 'import Math\nprintln(to_string(Math.random()))'
       },
       {
         name: 'sin',
-        signature: 'sin(rad: number): number',
+        signature: 'sin(x: number): number',
         description: 'Returns the sine of an angle in radians.',
-        typeLangImpl: 'extern function sin(rad: number): number',
+        typeLangImpl: 'extern function sin(x: number): number',
         jsImpl: 'Math.sin',
-        example: 'Math.sin(Math.PI / 2) // 1'
+        example: 'import Math\nprintln(to_string(Math.sin(Math.PI / 2)))'
+      },
+      {
+        name: 'cos',
+        signature: 'cos(x: number): number',
+        description: 'Returns the cosine of an angle in radians.',
+        typeLangImpl: 'extern function cos(x: number): number',
+        jsImpl: 'Math.cos',
+        example: 'import Math\nprintln(to_string(Math.cos(0)))'
+      },
+      {
+        name: 'atan2',
+        signature: 'atan2(y: number, x: number): number',
+        description: 'Returns the angle in radians from the positive x-axis to the point (x, y).',
+        typeLangImpl: 'extern function atan2(y: number, x: number): number',
+        jsImpl: 'Math.atan2',
+        example: 'import Math\nprintln(to_string(Math.atan2(1, 1)))'
+      },
+      {
+        name: 'log',
+        signature: 'log(x: number): number',
+        description: 'Returns the natural logarithm (base e) of x.',
+        typeLangImpl: 'extern function log(x: number): number',
+        jsImpl: 'Math.log',
+        example: 'import Math\nprintln(to_string(Math.log(Math.E)))'
+      },
+      {
+        name: 'bitwise_and',
+        signature: 'bitwise_and(a: number, b: number): number',
+        description: 'Computes the 32-bit bitwise AND of a and b.',
+        typeLangImpl: 'extern function bitwise_and(a: number, b: number): number',
+        jsImpl: '(a, b) => Number(a) & Number(b)',
+        example: 'import Math\nprintln(to_string(Math.bitwise_and(12, 10)))'
+      },
+      {
+        name: 'bitwise_or',
+        signature: 'bitwise_or(a: number, b: number): number',
+        description: 'Computes the 32-bit bitwise OR of a and b.',
+        typeLangImpl: 'extern function bitwise_or(a: number, b: number): number',
+        jsImpl: '(a, b) => Number(a) | Number(b)',
+        example: 'import Math\nprintln(to_string(Math.bitwise_or(12, 10)))'
+      },
+      {
+        name: 'bitwise_xor',
+        signature: 'bitwise_xor(a: number, b: number): number',
+        description: 'Computes the 32-bit bitwise XOR of a and b.',
+        typeLangImpl: 'extern function bitwise_xor(a: number, b: number): number',
+        jsImpl: '(a, b) => Number(a) ^ Number(b)',
+        example: 'import Math\nprintln(to_string(Math.bitwise_xor(12, 10)))'
+      },
+      {
+        name: 'bitwise_not',
+        signature: 'bitwise_not(x: number): number',
+        description: 'Computes the 32-bit bitwise NOT (two’s complement inversion) of x.',
+        typeLangImpl: 'extern function bitwise_not(x: number): number',
+        jsImpl: '(x) => ~Number(x)',
+        example: 'import Math\nprintln(to_string(Math.bitwise_not(0)))'
+      },
+      {
+        name: 'bitwise_shl',
+        signature: 'bitwise_shl(a: number, b: number): number',
+        description: 'Shifts a left by b bits.',
+        typeLangImpl: 'extern function bitwise_shl(a: number, b: number): number',
+        jsImpl: '(a, b) => Number(a) << Number(b)',
+        example: 'import Math\nprintln(to_string(Math.bitwise_shl(1, 4)))'
+      },
+      {
+        name: 'bitwise_shr',
+        signature: 'bitwise_shr(a: number, b: number): number',
+        description: 'Arithmetic right shift of a by b bits.',
+        typeLangImpl: 'extern function bitwise_shr(a: number, b: number): number',
+        jsImpl: '(a, b) => Number(a) >> Number(b)',
+        example: 'import Math\nprintln(to_string(Math.bitwise_shr(16, 2)))'
+      },
+      {
+        name: 'PI',
+        signature: 'PI: number',
+        description: 'Ratio of a circle’s circumference to its diameter (3.141592653589793).',
+        typeLangImpl: 'export let PI: number = 3.141592653589793',
+        jsImpl: 'Math.PI',
+        example: 'import Math\nprintln(to_string(Math.PI))'
+      },
+      {
+        name: 'E',
+        signature: 'E: number',
+        description: 'Euler’s number, base of the natural logarithm (2.718281828459045).',
+        typeLangImpl: 'export let E: number = 2.718281828459045',
+        jsImpl: 'Math.E',
+        example: 'import Math\nprintln(to_string(Math.E))'
       }
     ]
   },
@@ -2556,7 +3016,289 @@ type Atomic`,
       { name: 'decodeUrl', signature: 'decodeUrl(encoded: string): string', description: 'Decodes padded or unpadded Base64URL back into UTF-8 text; throws on invalid input.', typeLangImpl: 'function decodeUrl(encoded: string): string', jsImpl: '(s) => $Base64.decodeUrl(s)', example: 'Base64.decodeUrl("YStiL2M_") // "a+b/c?"' },
       { name: 'isValid', signature: 'isValid(input: string): boolean', description: 'Returns true if input is valid standard Base64 or Base64URL.', typeLangImpl: 'function isValid(input: string): boolean', jsImpl: '(s) => $Base64.isValid(s)', example: 'Base64.isValid("aGVsbG8=") // true' }
     ]
+  },
+  {
+    id: 'URL',
+    name: 'URL',
+    category: 'Runtime',
+    tagline: 'Portable URL parsing, formatting, and query-string utilities',
+    description: 'Zero-dependency URL parser, formatter, percent encoder/decoder, and query-string inspector across browser, Node, C11, LLVM IR, WASM, and evaluator runtimes.',
+    typeDefinition: `type UrlParts = {
+  protocol: string,
+  host: string,
+  hostname: string,
+  port: string,
+  pathname: string,
+  search: string,
+  hash: string,
+  origin: string
+}`,
+    typeLangSource: `module URL {
+  export function parse(raw: string): UrlParts
+  export function format(parts: UrlParts): string
+  export function encode(input: string): string
+  export function decode(encoded: string): string
+  export function parseQuery(input: string): Map<string, string>
+  export function buildQuery(params: Map<string, string>): string
+  export function getParam(urlOrQuery: string, key: string): string
+  export function hasParam(urlOrQuery: string, key: string): boolean
+  export function isValid(raw: string): boolean
+}`,
+    jsSource: `const $URL = { parse, format, encode, decode, parseQuery, buildQuery, getParam, hasParam, isValid };`,
+    functions: [
+      { name: 'parse', signature: 'parse(raw: string): UrlParts', description: 'Parses a URL string into protocol, host, hostname, port, pathname, search, hash, and origin fields.', typeLangImpl: 'function parse(raw: string): UrlParts', jsImpl: '(s) => $URL.parse(s)', example: 'URL.parse("https://example.com:8443/api?v=2#top").hostname // "example.com"' },
+      { name: 'format', signature: 'format(parts: UrlParts): string', description: 'Formats a UrlParts record back into a canonical URL string.', typeLangImpl: 'function format(parts: UrlParts): string', jsImpl: '(p) => $URL.format(p)', example: 'URL.format(URL.parse("https://example.com/a?x=1"))' },
+      { name: 'encode', signature: 'encode(input: string): string', description: 'Percent-encodes a URI component string using uppercase UTF-8 hex escapes.', typeLangImpl: 'function encode(input: string): string', jsImpl: '(s) => $URL.encode(s)', example: 'URL.encode("hello world") // "hello%20world"' },
+      { name: 'decode', signature: 'decode(encoded: string): string', description: 'Decodes a percent-encoded URI component string (preserving literal "+").', typeLangImpl: 'function decode(encoded: string): string', jsImpl: '(s) => $URL.decode(s)', example: 'URL.decode("hello%20world") // "hello world"' },
+      { name: 'parseQuery', signature: 'parseQuery(input: string): Map<string, string>', description: 'Parses query parameters from a query string or full URL into a Map<string, string>.', typeLangImpl: 'function parseQuery(input: string): Map<string, string>', jsImpl: '(s) => $URL.parseQuery(s)', example: 'URL.parseQuery("?page=2&sort=asc")' },
+      { name: 'buildQuery', signature: 'buildQuery(params: Map<string, string>): string', description: 'Serializes a Map<string, string> into an encoded key=value query string.', typeLangImpl: 'function buildQuery(params: Map<string, string>): string', jsImpl: '(m) => $URL.buildQuery(m)', example: 'URL.buildQuery(Map.set(Map.new(), "q", "type lang"))' },
+      { name: 'getParam', signature: 'getParam(urlOrQuery: string, key: string): string', description: 'Returns the value for the given query parameter key, or "" if missing.', typeLangImpl: 'function getParam(urlOrQuery: string, key: string): string', jsImpl: '(u, k) => $URL.getParam(u, k)', example: 'URL.getParam("https://x.test/?lang=tl", "lang") // "tl"' },
+      { name: 'hasParam', signature: 'hasParam(urlOrQuery: string, key: string): boolean', description: 'Returns true if the query parameter key is present in the URL or query string.', typeLangImpl: 'function hasParam(urlOrQuery: string, key: string): boolean', jsImpl: '(u, k) => $URL.hasParam(u, k)', example: 'URL.hasParam("https://x.test/?debug", "debug") // true' },
+      { name: 'isValid', signature: 'isValid(raw: string): boolean', description: 'Returns true if raw parses into a URL with a valid scheme and non-empty hostname.', typeLangImpl: 'function isValid(raw: string): boolean', jsImpl: '(s) => $URL.isValid(s)', example: 'URL.isValid("https://typelang.dev") // true' }
+    ]
+  },
+  {
+    id: 'Time',
+    name: 'Time',
+    category: 'Runtime',
+    tagline: 'Portable UTC calendar math, ISO-8601 parsing, and monotonic helpers',
+    description: 'Deterministic UTC timestamp construction, field extraction, ISO-8601 formatting/parsing, and duration arithmetic across all targets.',
+    typeDefinition: `module Time`,
+    typeLangSource: `module Time {
+  export function now(): number
+  export function nowSeconds(): number
+  export function fromParts(year: number, month: number, day: number, hours: number, minutes: number, seconds: number): number
+  export function year(ms: number): number
+  export function month(ms: number): number
+  export function day(ms: number): number
+  export function hours(ms: number): number
+  export function minutes(ms: number): number
+  export function seconds(ms: number): number
+  export function weekday(ms: number): number
+  export function formatIso(ms: number): string
+  export function parseIso(iso: string): number
+  export function addSeconds(ms: number, sec: number): number
+  export function addMinutes(ms: number, min: number): number
+  export function addHours(ms: number, hrs: number): number
+  export function addDays(ms: number, days: number): number
+  export function diffMs(a: number, b: number): number
+  export function sleep(ms: number): void
+}`,
+    jsSource: `const $Time = { now, nowSeconds, fromParts, year, month, day, hours, minutes, seconds, weekday, formatIso, parseIso, addSeconds, addMinutes, addHours, addDays, diffMs, sleep };`,
+    functions: [
+      { name: 'now', signature: 'now(): number', description: 'Returns the current Unix epoch time in milliseconds.', typeLangImpl: 'function now(): number', jsImpl: '() => $Time.now()', example: 'let ts = Time.now()' },
+      { name: 'nowSeconds', signature: 'nowSeconds(): number', description: 'Returns the current Unix epoch time in whole seconds.', typeLangImpl: 'function nowSeconds(): number', jsImpl: '() => $Time.nowSeconds()', example: 'let sec = Time.nowSeconds()' },
+      { name: 'fromParts', signature: 'fromParts(year: number, month: number, day: number, hours: number, minutes: number, seconds: number): number', description: 'Constructs a UTC epoch timestamp (in milliseconds) from calendar components.', typeLangImpl: 'function fromParts(year: number, month: number, day: number, hours: number, minutes: number, seconds: number): number', jsImpl: '(y, mo, d, h, mi, s) => $Time.fromParts(y, mo, d, h, mi, s)', example: 'Time.fromParts(2026, 6, 15, 14, 30, 45)' },
+      { name: 'year', signature: 'year(ms: number): number', description: 'Extracts the 4-digit UTC year from a timestamp in milliseconds.', typeLangImpl: 'function year(ms: number): number', jsImpl: '(ms) => $Time.year(ms)', example: 'Time.year(1781533845000) // 2026' },
+      { name: 'month', signature: 'month(ms: number): number', description: 'Extracts the 1-based UTC month (1..12) from a timestamp in milliseconds.', typeLangImpl: 'function month(ms: number): number', jsImpl: '(ms) => $Time.month(ms)', example: 'Time.month(1781533845000) // 6' },
+      { name: 'day', signature: 'day(ms: number): number', description: 'Extracts the 1-based UTC day of month (1..31) from a timestamp in milliseconds.', typeLangImpl: 'function day(ms: number): number', jsImpl: '(ms) => $Time.day(ms)', example: 'Time.day(1781533845000) // 15' },
+      { name: 'hours', signature: 'hours(ms: number): number', description: 'Extracts the UTC hour (0..23) from a timestamp in milliseconds.', typeLangImpl: 'function hours(ms: number): number', jsImpl: '(ms) => $Time.hours(ms)', example: 'Time.hours(1781533845000) // 14' },
+      { name: 'minutes', signature: 'minutes(ms: number): number', description: 'Extracts the UTC minute (0..59) from a timestamp in milliseconds.', typeLangImpl: 'function minutes(ms: number): number', jsImpl: '(ms) => $Time.minutes(ms)', example: 'Time.minutes(1781533845000) // 30' },
+      { name: 'seconds', signature: 'seconds(ms: number): number', description: 'Extracts the UTC second (0..59) from a timestamp in milliseconds.', typeLangImpl: 'function seconds(ms: number): number', jsImpl: '(ms) => $Time.seconds(ms)', example: 'Time.seconds(1781533845000) // 45' },
+      { name: 'weekday', signature: 'weekday(ms: number): number', description: 'Returns the UTC day of week (0 = Sunday .. 6 = Saturday).', typeLangImpl: 'function weekday(ms: number): number', jsImpl: '(ms) => $Time.weekday(ms)', example: 'Time.weekday(0) // 4' },
+      { name: 'formatIso', signature: 'formatIso(ms: number): string', description: 'Formats a UTC millisecond timestamp as an ISO-8601 UTC string (YYYY-MM-DDTHH:mm:ss.sssZ).', typeLangImpl: 'function formatIso(ms: number): string', jsImpl: '(ms) => $Time.formatIso(ms)', example: 'Time.formatIso(0) // "1970-01-01T00:00:00.000Z"' },
+      { name: 'parseIso', signature: 'parseIso(iso: string): number', description: 'Parses an ISO-8601 timestamp string into Unix epoch milliseconds (0 if invalid).', typeLangImpl: 'function parseIso(iso: string): number', jsImpl: '(s) => $Time.parseIso(s)', example: 'Time.parseIso("2026-06-15T14:30:45.000Z")' },
+      { name: 'addSeconds', signature: 'addSeconds(ms: number, sec: number): number', description: 'Adds sec seconds to a millisecond timestamp.', typeLangImpl: 'function addSeconds(ms: number, sec: number): number', jsImpl: '(ms, s) => $Time.addSeconds(ms, s)', example: 'Time.addSeconds(0, 30) // 30000' },
+      { name: 'addMinutes', signature: 'addMinutes(ms: number, min: number): number', description: 'Adds min minutes to a millisecond timestamp.', typeLangImpl: 'function addMinutes(ms: number, min: number): number', jsImpl: '(ms, m) => $Time.addMinutes(ms, m)', example: 'Time.addMinutes(0, 5) // 300000' },
+      { name: 'addHours', signature: 'addHours(ms: number, hrs: number): number', description: 'Adds hrs hours to a millisecond timestamp.', typeLangImpl: 'function addHours(ms: number, hrs: number): number', jsImpl: '(ms, h) => $Time.addHours(ms, h)', example: 'Time.addHours(0, 2) // 7200000' },
+      { name: 'addDays', signature: 'addDays(ms: number, days: number): number', description: 'Adds days days (86,400,000 ms each) to a millisecond timestamp.', typeLangImpl: 'function addDays(ms: number, days: number): number', jsImpl: '(ms, d) => $Time.addDays(ms, d)', example: 'Time.addDays(0, 1) // 86400000' },
+      { name: 'diffMs', signature: 'diffMs(a: number, b: number): number', description: 'Returns the difference (a - b) between two millisecond timestamps.', typeLangImpl: 'function diffMs(a: number, b: number): number', jsImpl: '(a, b) => $Time.diffMs(a, b)', example: 'Time.diffMs(5000, 1200) // 3800' },
+      { name: 'sleep', signature: 'sleep(ms: number): void', description: 'Pauses execution for the requested duration in milliseconds.', typeLangImpl: 'function sleep(ms: number): void', jsImpl: '(ms) => $Time.sleep(ms)', example: 'Time.sleep(10)' }
+    ]
+  },
+  {
+    id: 'Map',
+    name: 'Map',
+    category: 'Core',
+    tagline: 'Insertion-order string-keyed hash map available in the global prelude',
+    description: 'Mutable string-keyed dictionary preserving insertion order. Backed by native hash maps on LLVM/C11/WASM and ES Map on JS/Node runtimes.',
+    typeDefinition: `type Map`,
+    typeLangSource: `module Map {
+  export function new(): Map
+  export function set<v>(m: Map, key: string, val: v): Map
+  export function get<v>(m: Map, key: string): v
+  export function has(m: Map, key: string): boolean
+  export function delete(m: Map, key: string): boolean
+  export function keys(m: Map): string[]
+  export function values<v>(m: Map): v[]
+  export function entries<v>(m: Map): v[]
+  export function size(m: Map): number
+  export function clear(m: Map): void
+}`,
+    jsSource: `const $Map = {
+  new: () => new Map(),
+  set: (m, k, v) => { m.set(String(k), v); return m; },
+  get: (m, k) => m.get(String(k)),
+  has: (m, k) => m.has(String(k)),
+  delete: (m, k) => m.delete(String(k)),
+  keys: (m) => Array.from(m.keys()),
+  values: (m) => Array.from(m.values()),
+  entries: (m) => Array.from(m.entries()),
+  size: (m) => m.size,
+  clear: (m) => { m.clear(); }
+};`,
+    functions: [
+      { name: 'new', signature: 'new(): Map', description: 'Creates a new empty Map.', typeLangImpl: 'function new(): Map', jsImpl: '() => new Map()', example: 'let m = Map.new()\nMap.set(m, "lang", "TypeLang")\nprintln(Map.get(m, "lang"))' },
+      { name: 'set', signature: 'set<v>(m: Map, key: string, val: v): Map', description: 'Inserts or updates key with val in m and returns m.', typeLangImpl: 'function set<v>(m: Map, key: string, val: v): Map', jsImpl: '(m, k, v) => m.set(String(k), v)', example: 'let m = Map.new()\nMap.set(m, "a", 1)\nMap.set(m, "b", 2)\nprintln(to_string(Map.size(m)))' },
+      { name: 'get', signature: 'get<v>(m: Map, key: string): v', description: 'Retrieves the value stored under key in m.', typeLangImpl: 'function get<v>(m: Map, key: string): v', jsImpl: '(m, k) => m.get(String(k))', example: 'let m = Map.new()\nMap.set(m, "port", 3000)\nprintln(to_string(Map.get(m, "port")))' },
+      { name: 'has', signature: 'has(m: Map, key: string): boolean', description: 'Returns true if key exists in m.', typeLangImpl: 'function has(m: Map, key: string): boolean', jsImpl: '(m, k) => m.has(String(k))', example: 'let m = Map.new()\nMap.set(m, "ok", true)\nprintln(to_string(Map.has(m, "ok")))' },
+      { name: 'delete', signature: 'delete(m: Map, key: string): boolean', description: 'Removes key from m and returns true if it was present.', typeLangImpl: 'function delete(m: Map, key: string): boolean', jsImpl: '(m, k) => m.delete(String(k))', example: 'let m = Map.new()\nMap.set(m, "tmp", 1)\nprintln(to_string(Map.delete(m, "tmp")))' },
+      { name: 'keys', signature: 'keys(m: Map): [string]', description: 'Returns all keys in insertion order.', typeLangImpl: 'function keys(m: Map): string[]', jsImpl: '(m) => Array.from(m.keys())', example: 'let m = Map.new()\nMap.set(m, "x", 10)\nMap.set(m, "y", 20)\nprintln(to_string(Map.keys(m)))' },
+      { name: 'values', signature: 'values<v>(m: Map): [v]', description: 'Returns all values in insertion order.', typeLangImpl: 'function values<v>(m: Map): v[]', jsImpl: '(m) => Array.from(m.values())', example: 'let m = Map.new()\nMap.set(m, "x", 10)\nMap.set(m, "y", 20)\nprintln(to_string(Map.values(m)))' },
+      { name: 'entries', signature: 'entries<v>(m: Map): [v]', description: 'Returns all [key, value] entries in insertion order.', typeLangImpl: 'function entries<v>(m: Map): v[]', jsImpl: '(m) => Array.from(m.entries())', example: 'let m = Map.new()\nMap.set(m, "k", "v")\nprintln(to_string(Map.entries(m)))' },
+      { name: 'size', signature: 'size(m: Map): number', description: 'Returns the number of key-value pairs stored in m.', typeLangImpl: 'function size(m: Map): number', jsImpl: '(m) => m.size', example: 'let m = Map.new()\nMap.set(m, "a", 1)\nprintln(to_string(Map.size(m)))' },
+      { name: 'clear', signature: 'clear(m: Map): void', description: 'Removes all entries from m.', typeLangImpl: 'function clear(m: Map): void', jsImpl: '(m) => { m.clear(); }', example: 'let m = Map.new()\nMap.set(m, "a", 1)\nMap.clear(m)\nprintln(to_string(Map.size(m)))' }
+    ]
+  },
+  {
+    id: 'Set',
+    name: 'Set',
+    category: 'Core',
+    tagline: 'Insertion-order collection of unique values in the global prelude',
+    description: 'Hash set preserving insertion order for fast membership checks and deduplication across JS, Node, LLVM, C11, and WASM targets.',
+    typeDefinition: `type Set`,
+    typeLangSource: `module Set {
+  export function new(): Set
+  export function add<v>(s: Set, val: v): Set
+  export function has<v>(s: Set, val: v): boolean
+  export function delete<v>(s: Set, val: v): boolean
+  export function values<v>(s: Set): v[]
+  export function size(s: Set): number
+  export function clear(s: Set): void
+}`,
+    jsSource: `const $Set = {
+  new: () => new Set(),
+  add: (s, v) => { s.add(v); return s; },
+  has: (s, v) => s.has(v),
+  delete: (s, v) => s.delete(v),
+  values: (s) => Array.from(s.values()),
+  size: (s) => s.size,
+  clear: (s) => { s.clear(); }
+};`,
+    functions: [
+      { name: 'new', signature: 'new(): Set', description: 'Creates a new empty Set.', typeLangImpl: 'function new(): Set', jsImpl: '() => new Set()', example: 'let s = Set.new()\nSet.add(s, "alpha")\nprintln(to_string(Set.size(s)))' },
+      { name: 'add', signature: 'add<v>(s: Set, val: v): Set', description: 'Adds val to s if not already present and returns s.', typeLangImpl: 'function add<v>(s: Set, val: v): Set', jsImpl: '(s, v) => { s.add(v); return s; }', example: 'let s = Set.new()\nSet.add(s, 1)\nSet.add(s, 1)\nprintln(to_string(Set.size(s)))' },
+      { name: 'has', signature: 'has<v>(s: Set, val: v): boolean', description: 'Returns true if val is a member of s.', typeLangImpl: 'function has<v>(s: Set, val: v): boolean', jsImpl: '(s, v) => s.has(v)', example: 'let s = Set.new()\nSet.add(s, "ok")\nprintln(to_string(Set.has(s, "ok")))' },
+      { name: 'delete', signature: 'delete<v>(s: Set, val: v): boolean', description: 'Removes val from s and returns true if it was present.', typeLangImpl: 'function delete<v>(s: Set, val: v): boolean', jsImpl: '(s, v) => s.delete(v)', example: 'let s = Set.new()\nSet.add(s, "x")\nprintln(to_string(Set.delete(s, "x")))' },
+      { name: 'values', signature: 'values<v>(s: Set): [v]', description: 'Returns an array containing all members of s in insertion order.', typeLangImpl: 'function values<v>(s: Set): v[]', jsImpl: '(s) => Array.from(s.values())', example: 'let s = Set.new()\nSet.add(s, "a")\nSet.add(s, "b")\nprintln(to_string(Set.values(s)))' },
+      { name: 'size', signature: 'size(s: Set): number', description: 'Returns the number of unique values stored in s.', typeLangImpl: 'function size(s: Set): number', jsImpl: '(s) => s.size', example: 'let s = Set.new()\nSet.add(s, 42)\nprintln(to_string(Set.size(s)))' },
+      { name: 'clear', signature: 'clear(s: Set): void', description: 'Removes all values from s.', typeLangImpl: 'function clear(s: Set): void', jsImpl: '(s) => { s.clear(); }', example: 'let s = Set.new()\nSet.add(s, 1)\nSet.clear(s)\nprintln(to_string(Set.size(s)))' }
+    ]
+  },
+  {
+    id: 'JSON',
+    name: 'JSON',
+    category: 'Core',
+    tagline: 'Portable JSON parsing and serialization',
+    description: 'Recursive-descent JSON parser and serializer backed by thin native/WASM intrinsics and standard JSON in JS/Node.',
+    typeDefinition: `module JSON`,
+    typeLangSource: `module JSON {
+  export function parse<a>(src: string): a
+  export function stringify<a>(val: a): string
+}`,
+    jsSource: `const $JSON = {
+  parse: (src) => JSON.parse(String(src)),
+  stringify: (val) => JSON.stringify(val)
+};`,
+    functions: [
+      { name: 'parse', signature: 'parse<a>(src: string): a', description: 'Parses a JSON string into a TypeLang value.', typeLangImpl: 'function parse<a>(src: string): a', jsImpl: '(src) => JSON.parse(String(src))', example: 'import JSON\nlet data = JSON.parse("[1, 2, 3]")\nprintln(to_string(data))' },
+      { name: 'stringify', signature: 'stringify<a>(val: a): string', description: 'Serializes a TypeLang value to a compact JSON string.', typeLangImpl: 'function stringify<a>(val: a): string', jsImpl: '(val) => JSON.stringify(val)', example: 'import JSON\nprintln(JSON.stringify([1, 2, 3]))' }
+    ]
+  },
+  {
+    id: 'OS',
+    name: 'OS',
+    category: 'Runtime',
+    tagline: 'Process arguments, environment variables, sleep, and exit',
+    description: 'Cross-target operating system helpers for inspecting CLI arguments, reading environment variables, pausing execution, and exiting with a status code.',
+    typeDefinition: `module OS`,
+    typeLangSource: `module OS {
+  export function args(): string[]
+  export function argCount(): number
+  export function env(name: string): string
+  export function exit(code: number): void
+  export function sleep(ms: number): void
+}`,
+    jsSource: `const $OS = {
+  args: () => (typeof process !== "undefined" ? process.argv.slice(2) : []),
+  argCount: () => (typeof process !== "undefined" ? Math.max(0, process.argv.length - 2) : 0),
+  env: (name) => (typeof process !== "undefined" && process.env[name] ? process.env[name] : ""),
+  exit: (code) => { if (typeof process !== "undefined") process.exit(code); },
+  sleep: (_ms) => {}
+};`,
+    functions: [
+      { name: 'args', signature: 'args(): [string]', description: 'Returns the command-line arguments passed to the program.', typeLangImpl: 'function args(): string[]', jsImpl: '() => process.argv.slice(2)', example: 'import OS\nprintln(to_string(OS.args()))' },
+      { name: 'argCount', signature: 'argCount(): number', description: 'Returns the number of command-line arguments.', typeLangImpl: 'function argCount(): number', jsImpl: '() => process.argv.length - 2', example: 'import OS\nprintln(to_string(OS.argCount()))' },
+      { name: 'env', signature: 'env(name: string): string', description: 'Reads an environment variable by name, or "" when unset.', typeLangImpl: 'function env(name: string): string', jsImpl: '(name) => process.env[name] ?? ""', example: 'import OS\nprintln(OS.env("HOME"))' },
+      { name: 'exit', signature: 'exit(code: number): void', description: 'Terminates the process with the given numeric exit code.', typeLangImpl: 'function exit(code: number): void', jsImpl: '(code) => process.exit(code)', example: 'import OS\nOS.exit(0)' },
+      { name: 'sleep', signature: 'sleep(ms: number): void', description: 'Blocks execution for the specified number of milliseconds.', typeLangImpl: 'function sleep(ms: number): void', jsImpl: '(ms) => sleepSync(ms)', example: 'import OS\nOS.sleep(50)' }
+    ]
+  },
+  {
+    id: 'FS',
+    name: 'FS',
+    category: 'Runtime',
+    tagline: 'Portable filesystem read, write, and directory operations',
+    description: 'POSIX filesystem helpers for reading and writing text files, checking existence, listing directories, creating directories, and deleting files. Safely stubbed on freestanding WASM.',
+    typeDefinition: `module FS`,
+    typeLangSource: `module FS {
+  export function readFile(path: string): string
+  export function writeFile(path: string, content: string): void
+  export function exists(path: string): boolean
+  export function readDir(path: string): string[]
+  export function mkdir(path: string): boolean
+  export function remove(path: string): boolean
+}`,
+    jsSource: `const $FS = {
+  readFile: (p) => fs.readFileSync(p, "utf8"),
+  writeFile: (p, c) => fs.writeFileSync(p, c, "utf8"),
+  exists: (p) => fs.existsSync(p),
+  readDir: (p) => fs.readdirSync(p),
+  mkdir: (p) => { fs.mkdirSync(p, { recursive: true }); return true; },
+  remove: (p) => { fs.rmSync(p, { force: true }); return true; }
+};`,
+    functions: [
+      { name: 'readFile', signature: 'readFile(path: string): string', description: 'Reads the entire UTF-8 contents of the file at path.', typeLangImpl: 'function readFile(path: string): string', jsImpl: '(p) => fs.readFileSync(p, "utf8")', example: 'import FS\nlet text = FS.readFile("README.md")\nprintln(text)' },
+      { name: 'writeFile', signature: 'writeFile(path: string, content: string): void', description: 'Writes content as UTF-8 text to the file at path, creating or truncating it.', typeLangImpl: 'function writeFile(path: string, content: string): void', jsImpl: '(p, c) => fs.writeFileSync(p, c, "utf8")', example: 'import FS\nFS.writeFile("out.txt", "hello")' },
+      { name: 'exists', signature: 'exists(path: string): boolean', description: 'Checks whether a file or directory exists at path.', typeLangImpl: 'function exists(path: string): boolean', jsImpl: '(p) => fs.existsSync(p)', example: 'import FS\nprintln(to_string(FS.exists("out.txt")))' },
+      { name: 'readDir', signature: 'readDir(path: string): [string]', description: 'Lists entry names in the directory at path.', typeLangImpl: 'function readDir(path: string): string[]', jsImpl: '(p) => fs.readdirSync(p)', example: 'import FS\nprintln(to_string(FS.readDir(".")))' },
+      { name: 'mkdir', signature: 'mkdir(path: string): boolean', description: 'Creates a directory at path and returns true on success.', typeLangImpl: 'function mkdir(path: string): boolean', jsImpl: '(p) => { fs.mkdirSync(p, { recursive: true }); return true; }', example: 'import FS\nprintln(to_string(FS.mkdir("tmp")))' },
+      { name: 'remove', signature: 'remove(path: string): boolean', description: 'Deletes the file at path and returns true if removed.', typeLangImpl: 'function remove(path: string): boolean', jsImpl: '(p) => { fs.rmSync(p, { force: true }); return true; }', example: 'import FS\nprintln(to_string(FS.remove("out.txt")))' }
+    ]
   }
+];
+
+export interface GlobalPreludeIntrinsicDoc {
+  name: string;
+  signature: string;
+  description: string;
+  scope: 'Universal' | 'Browser / Event Loop' | 'Legacy / Native';
+  example: string;
+}
+
+export const GLOBAL_PRELUDE_INTRINSICS: GlobalPreludeIntrinsicDoc[] = [
+  { name: 'print', signature: 'print<a>(val: a): void', description: 'Writes a value to standard output without appending a newline.', scope: 'Universal', example: 'print("hello ")\nprintln("world")' },
+  { name: 'println', signature: 'println<a>(val: a): void', description: 'Writes a value to standard output followed by a newline.', scope: 'Universal', example: 'println("Hello, TypeLang!")' },
+  { name: 'eprintln', signature: 'eprintln(msg: string): void', description: 'Writes a string message to standard error followed by a newline.', scope: 'Universal', example: 'eprintln("warning: fallback used")' },
+  { name: 'to_string', signature: 'to_string<a>(val: a): string', description: 'Converts any value to its canonical string representation.', scope: 'Universal', example: 'println(concat("n = ", to_string(42)))' },
+  { name: 'concat', signature: 'concat(a: string, b: string): string', description: 'Concatenates two strings in order.', scope: 'Universal', example: 'println(concat("Type", "Lang"))' },
+  { name: 'parse_int', signature: 'parse_int(s: string): number', description: 'Parses a string as a base-10 integer.', scope: 'Universal', example: 'println(to_string(parse_int("128")))' },
+  { name: 'parse_float', signature: 'parse_float(s: string): number', description: 'Parses a string as a floating-point number.', scope: 'Universal', example: 'println(to_string(parse_float("3.14")))' },
+  { name: 'char_code', signature: 'char_code(s: string, idx: number): number', description: 'Returns the numeric character code at index idx in s.', scope: 'Universal', example: 'println(to_string(char_code("A", 0)))' },
+  { name: 'from_char_code', signature: 'from_char_code(code: number): string', description: 'Creates a single-character string from a numeric code.', scope: 'Universal', example: 'println(from_char_code(65))' },
+  { name: 'time_now', signature: 'time_now(): number', description: 'Returns the current timestamp in milliseconds (prefer Time.now() in new code).', scope: 'Universal', example: 'println(to_string(time_now()))' },
+  { name: 'args', signature: 'args(): [string]', description: 'Returns command-line arguments (prefer OS.args() in new code).', scope: 'Legacy / Native', example: 'println(to_string(args()))' },
+  { name: 'arg_count', signature: 'arg_count(): number', description: 'Returns command-line argument count (prefer OS.argCount()).', scope: 'Legacy / Native', example: 'println(to_string(arg_count()))' },
+  { name: 'exit', signature: 'exit(code: number): void', description: 'Exits the process with status code (prefer OS.exit()).', scope: 'Legacy / Native', example: 'exit(0)' },
+  { name: 'read_file', signature: 'read_file(path: string): string', description: 'Reads UTF-8 text from a file (prefer FS.readFile()).', scope: 'Legacy / Native', example: 'println(read_file("README.md"))' },
+  { name: 'write_file', signature: 'write_file(path: string, content: string): void', description: 'Writes UTF-8 text to a file (prefer FS.writeFile()).', scope: 'Legacy / Native', example: 'write_file("out.txt", "ok")' },
+  { name: 'tl_frame_begin', signature: 'tl_frame_begin(): void', description: 'Marks the start of a temporary arena allocation frame on native targets.', scope: 'Legacy / Native', example: 'tl_frame_begin()' },
+  { name: 'tl_frame_end', signature: 'tl_frame_end(): void', description: 'Reclaims temporary allocations created since the matching tl_frame_begin().', scope: 'Legacy / Native', example: 'tl_frame_end()' },
+  { name: 'requestAnimationFrame', signature: 'requestAnimationFrame(callback: () => void): number', description: 'Schedules a callback for the next browser animation frame.', scope: 'Browser / Event Loop', example: 'requestAnimationFrame(fn() => println("frame"))' },
+  { name: 'setInterval', signature: 'setInterval(callback: () => void, ms: number): number', description: 'Repeatedly invokes callback every ms milliseconds.', scope: 'Browser / Event Loop', example: 'let id = setInterval(fn() => println("tick"), 1000)' },
+  { name: 'clearInterval', signature: 'clearInterval(handle: number): void', description: 'Cancels a repeating timer created by setInterval.', scope: 'Browser / Event Loop', example: 'clearInterval(id)' },
+  { name: 'setTimeout', signature: 'setTimeout(callback: () => void, ms: number): number', description: 'Schedules callback to execute once after ms milliseconds.', scope: 'Browser / Event Loop', example: 'let id = setTimeout(fn() => println("done"), 250)' },
+  { name: 'clearTimeout', signature: 'clearTimeout(handle: number): void', description: 'Cancels a pending timer created by setTimeout.', scope: 'Browser / Event Loop', example: 'clearTimeout(id)' }
 ];
 
 const ROOT_BUILTIN_DOC_COMMENTS: Record<string, string> = {
@@ -2709,7 +3451,15 @@ export function getStdLibMemberDoc(
     readRequest: 'Reads and parses an HTTP/1.1 request from a socket.',
     writeResponse: 'Writes an HTTP/1.1 response with headers and body to a socket.',
     urlEncode: 'Percent-encodes a string for URL components.',
-    urlDecode: 'Decodes a percent-encoded URL component string.'
+    urlDecode: 'Decodes a percent-encoded URL component string.',
+    format: 'Formats structured components back into a canonical string.',
+    parseQuery: 'Parses URL query parameters into a Map<string, string>.',
+    buildQuery: 'Encodes a Map<string, string> into a query string.',
+    getParam: 'Returns the value of a query parameter or "".',
+    hasParam: 'Returns whether a query parameter key is present.',
+    fromParts: 'Constructs a UTC millisecond timestamp from date/time components.',
+    formatIso: 'Formats a UTC millisecond timestamp as an ISO-8601 string.',
+    parseIso: 'Parses an ISO-8601 timestamp string into Unix epoch milliseconds.'
   };
 
   const description = fn?.description || operationDocs[memberName] ||

@@ -65,6 +65,8 @@ These constructs are implemented in the current parser and/or examples:
 
 - [x] `match (expr) { ... }`
 - [x] constructor patterns like `Circle(r)`
+- [x] tuple patterns `(a, b)` / `[a, b]` and record patterns `{ field: pat }`
+- [x] pattern-matrix exhaustiveness & unreachable-arm subsumption checks
 - [x] guard clauses `if ...`
 - [x] aliasing via `as`
 - [x] fallback/rest pattern `...`

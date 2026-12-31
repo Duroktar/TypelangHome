@@ -26,6 +26,7 @@ interface LandingPageProps {
   onOpenIde?: () => void;
   onOpenDownloads?: () => void;
   onOpenExtension?: () => void;
+  onOpenStdLib?: () => void;
   onOpenSpec: () => void;
   onLoadExampleInPlayground: (exampleCode: string) => void;
 }
@@ -122,6 +123,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenIde,
   onOpenDownloads,
   onOpenExtension,
+  onOpenStdLib,
   onOpenSpec,
   onLoadExampleInPlayground
 }) => {
@@ -158,6 +160,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             {onOpenExtension && (
               <button onClick={onOpenExtension} className="hover:text-indigo-400 transition-colors cursor-pointer whitespace-nowrap">
                 Extension
+              </button>
+            )}
+            {onOpenStdLib && (
+              <button onClick={onOpenStdLib} className="hover:text-indigo-400 transition-colors cursor-pointer whitespace-nowrap">
+                Stdlib
               </button>
             )}
             <button onClick={onOpenSpec} className="hover:text-indigo-400 transition-colors cursor-pointer flex items-center space-x-1 whitespace-nowrap">
@@ -207,7 +214,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </h1>
 
             <p className="text-lg sm:text-xl text-slate-400 leading-relaxed">
-              TypeLang is an advanced statically typed programming language featuring bidirectional type checking, GADTs, pattern matching, and native compilation to LLVM IR (via Core IR) and ES2022 JavaScript for Node.js & Browser.
+              TypeLang is a statically typed functional language featuring bidirectional GADT checking, tuple &amp; record exhaustiveness, and native compilation to LLVM IR, strict ISO C11, WASI &amp; Browser WebAssembly, and ES2022 JavaScript.
             </p>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-center gap-3.5 pt-4">
@@ -342,7 +349,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
               <h3 className="text-lg font-bold text-slate-200">Multi-Target Code Generation</h3>
               <p className="text-sm text-slate-400 leading-relaxed">
-                Compile once to LLVM SSA IR via Core IR, Node.js server scripts, or Browser ES2022 JavaScript.
+                Compile once via Core IR to LLVM SSA IR, strict ISO C11, WASI &amp; freestanding Browser WASM, or Node.js &amp; Browser JavaScript — with batteries-included <span className="text-slate-200">Path</span>, <span className="text-slate-200">Base64</span>, <span className="text-slate-200">URL</span>, <span className="text-slate-200">Time</span>, and <span className="text-slate-200">Async</span> stdlib parity.
               </p>
             </div>
 
@@ -449,16 +456,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Focused Compilation Targets
             </h2>
             <p className="text-slate-400 text-base">
-              TypeLang focuses on portable JavaScript runtimes and native LLVM code generation.
+              TypeLang compiles a single Core IR pipeline to native toolchains and portable Web runtimes.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { name: 'LLVM IR (SSA)', badge: 'Native Performance', desc: 'Native x86_64 and ARM64 compilation via LLVM toolchains and built-in SSA VM.', icon: Cpu },
-              { name: 'Core IR Pipeline', badge: 'Haskell-Style ANF', desc: 'Cleanly desugared functional intermediate representation lowering into LLVM IR.', icon: Layers3 },
-              { name: 'Node.js Runtime', badge: 'Server & CLI', desc: 'Standalone Node.js 18+ output with server bindings and standard library prelude.', icon: Terminal },
-              { name: 'Client Web JS', badge: 'ES2022 & Live Preview', desc: 'Browser ES2022 output with reactive virtual DOM and Canvas preview support.', icon: Globe }
+              { name: 'LLVM IR & Strict C11', badge: 'Native Performance', desc: 'Native x86_64/ARM64 ELF & ISO C11 compilation backed by SSA VM verification and typed C FFI.', icon: Cpu },
+              { name: 'WASI & Browser WASM', badge: 'Portable WebAssembly', desc: 'Emit wasm32-wasip1 modules or freestanding wasm32-unknown-unknown binaries with JS host loaders.', icon: Layers3 },
+              { name: 'Node.js Runtime', badge: 'Server & CLI', desc: 'Standalone Node.js output with FS, OS, HTTP, Net, Async/Thread/Channel, Path, URL, and Time parity.', icon: Terminal },
+              { name: 'Client Web JS', badge: 'ES2022 & Live Preview', desc: 'Browser ES2022 output with reactive virtual DOM, Canvas preview, Base64, URL, and Time utilities.', icon: Globe }
             ].map((t, idx) => {
               const IconComp = t.icon;
               return (
@@ -491,9 +498,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="flex items-center space-x-6">
-            <button onClick={onOpenSpec} className="hover:text-slate-300 transition">Language Specification</button>
-            <a href="https://github.com/google/ai-studio-applet" target="_blank" rel="noreferrer" className="hover:text-slate-300 transition">GitHub</a>
-            <button onClick={onOpenPlayground} className="text-indigo-400 font-semibold hover:underline">Launch Playground →</button>
+            {onOpenStdLib && (
+              <button onClick={onOpenStdLib} className="hover:text-slate-300 transition cursor-pointer">Standard Library</button>
+            )}
+            <button onClick={onOpenSpec} className="hover:text-slate-300 transition cursor-pointer">Language Specification</button>
+            <a href="https://github.com/Duroktar/TypelangHome" target="_blank" rel="noreferrer" className="hover:text-slate-300 transition">GitHub</a>
+            <button onClick={onOpenPlayground} className="text-indigo-400 font-semibold hover:underline cursor-pointer">Launch Playground →</button>
           </div>
         </div>
       </footer>

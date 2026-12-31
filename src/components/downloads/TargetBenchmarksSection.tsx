@@ -39,7 +39,11 @@ export interface BenchmarkReport {
 
 type MetricKey = 'runMs' | 'compileMs' | 'sizeBytes';
 
-const BENCHMARKS_URL = '/downloads/benchmarks.json';
+const BASE_URL =
+  (typeof import.meta !== 'undefined' &&
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.BASE_URL) ||
+  '/';
+const BENCHMARKS_URL = `${BASE_URL.endsWith('/') ? BASE_URL : `${BASE_URL}/`}downloads/benchmarks.json`;
 
 const CATEGORY_BAR_CLASS: Record<BenchmarkTargetResult['category'], string> = {
   wasm: 'bg-emerald-500',

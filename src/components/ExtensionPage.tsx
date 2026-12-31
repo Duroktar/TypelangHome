@@ -54,6 +54,7 @@ interface ExtensionPageProps {
   onNavigatePlayground: () => void;
   onNavigateIde: () => void;
   onNavigateDownloads?: () => void;
+  onNavigateStdLib?: () => void;
   onOpenSpec?: () => void;
 }
 
@@ -142,6 +143,7 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
   onNavigatePlayground,
   onNavigateIde,
   onNavigateDownloads,
+  onNavigateStdLib,
   onOpenSpec,
 }) => {
   const [manifest, setManifest] = useState<ExtensionReleaseManifest | null>(null);
@@ -253,6 +255,15 @@ export const ExtensionPage: React.FC<ExtensionPageProps> = ({
             >
               Extension
             </span>
+            {onNavigateStdLib && (
+              <button
+                type="button"
+                onClick={onNavigateStdLib}
+                className="hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+              >
+                Stdlib
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center shrink-0">

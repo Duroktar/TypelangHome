@@ -21,7 +21,7 @@ export const SpecDoc: React.FC<SpecDocProps> = ({ isOpen, onClose }) => {
             </div>
             <div>
               <h2 className="text-lg font-semibold text-white">Language Specification Reference</h2>
-              <p className="text-xs text-slate-400">Draft v0.1 Syntax Cheatsheet & GADT Mechanics</p>
+              <p className="text-xs text-slate-400">v0.8.0 Syntax Reference &amp; GADT Mechanics</p>
             </div>
           </div>
           <button
@@ -177,7 +177,7 @@ type Packed =
               <h3>4. Pattern Matching & Exhaustiveness</h3>
             </div>
             <p className="text-xs text-slate-300">
-              Matches are exhaustive by default with an optional <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">...</code> escape hatch. Supports guards (<code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">if</code>) and <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">as</code> bindings.
+              Matches are exhaustive across GADTs, booleans, fixed tuples (<code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">(a, b)</code> / <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">[a, b]</code>), and records, with unreachable-arm subsumption warnings and an optional <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">...</code> escape hatch. Supports guards (<code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">if</code>) and <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">as</code> bindings.
             </p>
             <pre className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs text-emerald-300 overflow-x-auto">
 {`match (e) {
@@ -249,11 +249,14 @@ import MathUtils.{ add }`}
               TypeLang standard utilities are organized into specialized submodules for high cohesion and modularity:
             </p>
             <pre className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs text-sky-300 overflow-x-auto">
-{`import Math.{ sqrt, pow, abs, floor, ceil, min, max, random }
+{`import Path.{ join, normalize, basename, extname }
+import Base64.{ encode, decode, encodeUrl, isValid }
+import URL.{ parse, format, encode, parseQuery, buildQuery }
+import Time.{ now, fromParts, formatIso, parseIso, addDays }
+import Math.{ sqrt, pow, abs, floor, ceil, min, max, random }
 import Array.{ len, map, filter, reduce, push, slice, concat }
 import String.{ len, slice, split, contains, parseInt, parseFloat }
-import DOM.{ h, mount, getElementById, createElement, setText, setHtml, addEventListener }
-import Node.{ createApp, get, post, use, listen, send, json, status, readFile, writeFile }`}
+import Async.{ spawn, await, all, sleep }`}
             </pre>
           </section>
 

@@ -1996,6 +1996,23 @@ export class Parser {
       return { kind: 'p_record', fields, loc: tok.loc };
     }
 
+    // Parenthesized pattern or tuple pattern (a, b)
+    if (this.match('SYMBOL', '(')) {
+      const first = this.parsePattern();
+      if (this.match('SYMBOL', ',')) {
+        const elements: Pattern[] = [first];
+        if (!this.check('SYMBOL', ')')) {
+          do {
+            elements.push(this.parsePattern());
+          } while (this.match('SYMBOL', ','));
+        }
+        this.consume('SYMBOL', ')', "Expected ')' after tuple pattern");
+        return { kind: 'p_tuple', elements, loc: tok.loc };
+      }
+      this.consume('SYMBOL', ')', "Expected ')' after pattern");
+      return first;
+    }
+
     // Tuple pattern [a, b]
     if (this.match('SYMBOL', '[')) {
       const elements: Pattern[] = [];

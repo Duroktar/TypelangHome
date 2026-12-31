@@ -4,12 +4,12 @@ All notable changes to the **TypeLang** VS Code extension are documented in this
 
 ## [0.8.0] - 2026-12-30
 
-Added the `Path` and `Base64` standard library modules across the type checker, evaluator, JS code generator, and docs, and pointed website release downloads directly to GitHub Releases.
+Added `Path`, `Base64`, `URL`, and `Time` standard library modules with full multi-target parity (TypeScript evaluator, ES2022 JS, LLVM IR / SSA VM, strict ISO C11, WASI, and freestanding Browser WASM), upgraded tuple/record exhaustiveness and switch diagnostics, added CLI shell completions, and pointed website downloads directly to GitHub Releases.
 
-- Added `Path` stdlib module (`sep`, `join`, `joinAll`, `normalize`, `dirname`, `basename`, `extname`, `stem`, `withExt`, `isAbsolute`, `split`) with portable POSIX-style normalization and zero OS dependencies.
-- Added `Base64` stdlib module (`encode`, `decode`, `encodeUrl`, `decodeUrl`, `isValid`) implementing RFC 4648 UTF-8-safe standard and URL-safe Base64.
-- Registered `Path` and `Base64` as explicit-import stdlib modules with `stdlib/path.tl`, `stdlib/base64.tl`, `stdlibDocs.ts` documentation, and Evaluator/JS codegen parity tests.
-- Added `typelang completions <bash|zsh|fish|powershell|nushell|elvish>` generating dynamic completion scripts for both `typelang` and `tlc` directly from the command registry and stdlib docs.
+- Implemented `Path`, `Base64`, `URL`, and `Time` natively across `runtime/tl_llvm_runtime.{h,c}` (strict ISO C11 & WASI), `runtime/tl_wasm_freestanding.c`, `core_codegen_llvm.ts`, `core_codegen_c.ts`, `llvm_interpreter.ts`, `extra_runtime_js.ts`, `extra_stdlib.ts`, and `stdlib/*.tl` with cross-backend parity tests.
+- Upgraded `TypeChecker` pattern-matrix exhaustiveness and usefulness checking for fixed tuples (`(a, b)` and `[a, b]`), records (`{ field: pat }`), nested subsumption warnings, and `switch` duplicate-case / boolean-coverage warnings.
+- Fixed explicit stdlib import requirements in `stdlib_parity.test.ts` and `tests_modules.ts`.
+- Added `typelang completions <bash|zsh|fish|powershell|nushell|elvish>` generating dynamic completion scripts for both `typelang` and `tlc`.
 - Updated Downloads, Native/WASM, and VS Code Extension pages (and manifest generators) to link directly to GitHub Releases.
 
 ## [0.7.0] - 2026-12-27

@@ -50,6 +50,8 @@ export const EXPLICIT_IMPORT_STDLIB_MODULES = [
   'Sync',
   'Path',
   'Base64',
+  'URL',
+  'Time',
 ] as const;
 
 export const ALL_STDLIB_MODULES = [

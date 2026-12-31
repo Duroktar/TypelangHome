@@ -12,6 +12,7 @@ const SpecDoc = lazy(() => import('./components/SpecDoc').then(m => ({ default: 
 const IdeWorkspace = lazy(() => import('./components/ide/IdeWorkspace').then(m => ({ default: m.IdeWorkspace })));
 const ExtensionPage = lazy(() => import('./components/ExtensionPage').then(m => ({ default: m.ExtensionPage })));
 const DownloadsPage = lazy(() => import('./components/DownloadsPage').then(m => ({ default: m.DownloadsPage })));
+const StdLibReferencePage = lazy(() => import('./components/StdLibReferencePage').then(m => ({ default: m.StdLibReferencePage })));
 const LLVMStudioModal = lazy(() => import('./components/LLVMStudioModal').then(m => ({ default: m.LLVMStudioModal })));
 const VSCodeExportModal = lazy(() => import('./components/VSCodeExportModal').then(m => ({ default: m.VSCodeExportModal })));
 const TaskManagerModal = lazy(() => import('./components/TaskManagerModal').then(m => ({ default: m.TaskManagerModal })));
@@ -39,11 +40,14 @@ import { JSSandbox } from './lang/js_runtime';
 const STORAGE_KEY = 'typelang_project_v1';
 
 export default function App() {
-  const [currentView, setCurrentView] = useState<'landing' | 'playground' | 'ide' | 'extension' | 'downloads'>(() => {
+  const [currentView, setCurrentView] = useState<'landing' | 'playground' | 'ide' | 'extension' | 'downloads' | 'stdlib'>(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname;
       const hash = window.location.hash;
       const viewParam = new URLSearchParams(window.location.search).get('view');
+      if (viewParam === 'stdlib' || path === '/stdlib' || path === '/stdlib/' || hash.startsWith('#stdlib')) {
+        return 'stdlib';
+      }
       if (viewParam === 'downloads' || path === '/downloads' || path === '/downloads/' || hash.includes('downloads')) {
         return 'downloads';
       }
@@ -60,10 +64,10 @@ export default function App() {
     return 'landing';
   });
 
-  const navigateToView = (view: 'landing' | 'playground' | 'ide' | 'extension' | 'downloads') => {
+  const navigateToView = (view: 'landing' | 'playground' | 'ide' | 'extension' | 'downloads' | 'stdlib') => {
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
-      if (view === 'extension' || view === 'downloads') {
+      if (view === 'extension' || view === 'downloads' || view === 'stdlib') {
         url.searchParams.set('view', view);
         url.hash = `#${view}`;
       } else {
@@ -79,7 +83,9 @@ export default function App() {
     const handleRouteChange = () => {
       const hash = window.location.hash;
       const viewParam = new URLSearchParams(window.location.search).get('view');
-      if (viewParam === 'downloads' || hash.includes('downloads')) {
+      if (viewParam === 'stdlib' || hash.startsWith('#stdlib')) {
+        setCurrentView('stdlib');
+      } else if (viewParam === 'downloads' || hash.includes('downloads')) {
         setCurrentView('downloads');
       } else if (viewParam === 'extension' || hash.includes('extension')) {
         setCurrentView('extension');
@@ -789,6 +795,40 @@ export default function App() {
     );
   };
 
+  if (currentView === 'stdlib') {
+    return (
+      <>
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center h-[100dvh] w-screen bg-slate-950 text-slate-400 text-xs font-mono">
+              Loading Standard Library Reference…
+            </div>
+          }
+        >
+          <StdLibReferencePage
+            onNavigateHome={() => navigateToView('landing')}
+            onNavigatePlayground={() => navigateToView('playground')}
+            onNavigateIde={() => navigateToView('ide')}
+            onNavigateDownloads={() => navigateToView('downloads')}
+            onNavigateExtension={() => navigateToView('extension')}
+            onOpenSpec={() => setIsSpecOpen(true)}
+            onLoadCodeInPlayground={(code, filename) => {
+              const id = Math.random().toString(36).substring(7);
+              setFiles([{ id, name: filename || 'main.tl', content: code }]);
+              setActiveFileId(id);
+              navigateToView('playground');
+            }}
+          />
+        </Suspense>
+        {isSpecOpen && (
+          <Suspense fallback={null}>
+            <SpecDoc isOpen={isSpecOpen} onClose={() => setIsSpecOpen(false)} />
+          </Suspense>
+        )}
+      </>
+    );
+  }
+
   if (currentView === 'downloads') {
     return (
       <>
@@ -804,6 +844,7 @@ export default function App() {
             onNavigatePlayground={() => navigateToView('playground')}
             onNavigateIde={() => navigateToView('ide')}
             onNavigateExtension={() => navigateToView('extension')}
+            onNavigateStdLib={() => navigateToView('stdlib')}
             onOpenSpec={() => setIsSpecOpen(true)}
           />
         </Suspense>
@@ -831,6 +872,7 @@ export default function App() {
             onNavigatePlayground={() => navigateToView('playground')}
             onNavigateIde={() => navigateToView('ide')}
             onNavigateDownloads={() => navigateToView('downloads')}
+            onNavigateStdLib={() => navigateToView('stdlib')}
             onOpenSpec={() => setIsSpecOpen(true)}
           />
         </Suspense>
@@ -851,6 +893,7 @@ export default function App() {
           onOpenIde={() => navigateToView('ide')}
           onOpenDownloads={() => navigateToView('downloads')}
           onOpenExtension={() => navigateToView('extension')}
+          onOpenStdLib={() => navigateToView('stdlib')}
           onOpenSpec={() => setIsSpecOpen(true)}
           onLoadExampleInPlayground={(code) => {
             const id = Math.random().toString(36).substring(7);

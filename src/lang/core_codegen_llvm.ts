@@ -534,6 +534,48 @@ export class CoreLLVMCodeGen {
       'declare void @_tl_index_set(ptr, ptr, ptr)',
       'declare ptr @_tl_adt_field(ptr, i32)',
       'declare ptr @_tl_add_any(ptr, ptr)',
+      'declare ptr @Path_join(ptr, ptr)',
+      'declare ptr @Path_joinAll(ptr)',
+      'declare ptr @Path_normalize(ptr)',
+      'declare ptr @Path_dirname(ptr)',
+      'declare ptr @Path_basename(ptr)',
+      'declare ptr @Path_extname(ptr)',
+      'declare ptr @Path_stem(ptr)',
+      'declare ptr @Path_withExt(ptr, ptr)',
+      'declare i1 @Path_isAbsolute(ptr)',
+      'declare ptr @Path_split(ptr)',
+      'declare ptr @Base64_encode(ptr)',
+      'declare ptr @Base64_decode(ptr)',
+      'declare ptr @Base64_encodeUrl(ptr)',
+      'declare ptr @Base64_decodeUrl(ptr)',
+      'declare i1 @Base64_isValid(ptr)',
+      'declare ptr @URL_parse(ptr)',
+      'declare ptr @URL_format(ptr)',
+      'declare ptr @URL_encode(ptr)',
+      'declare ptr @URL_decode(ptr)',
+      'declare ptr @URL_parseQuery(ptr)',
+      'declare ptr @URL_buildQuery(ptr)',
+      'declare ptr @URL_getParam(ptr, ptr)',
+      'declare i1 @URL_hasParam(ptr, ptr)',
+      'declare i1 @URL_isValid(ptr)',
+      'declare double @Time_now()',
+      'declare double @Time_nowSeconds()',
+      'declare double @Time_fromParts(double, double, double, double, double, double)',
+      'declare double @Time_year(double)',
+      'declare double @Time_month(double)',
+      'declare double @Time_day(double)',
+      'declare double @Time_hours(double)',
+      'declare double @Time_minutes(double)',
+      'declare double @Time_seconds(double)',
+      'declare double @Time_weekday(double)',
+      'declare ptr @Time_formatIso(double)',
+      'declare double @Time_parseIso(ptr)',
+      'declare double @Time_addSeconds(double, double)',
+      'declare double @Time_addMinutes(double, double)',
+      'declare double @Time_addHours(double, double)',
+      'declare double @Time_addDays(double, double)',
+      'declare double @Time_diffMs(double, double)',
+      'declare void @Time_sleep(double)',
       ...(this.targetProfile === 'wasm-js' ? [] : ['declare void @tl_set_args(i32, ptr)']),
       '',
       '@.fmt_num = private unnamed_addr constant [4 x i8] c"%g\\0A\\00"',
@@ -612,6 +654,14 @@ export class CoreLLVMCodeGen {
       '_tl_num_array_empty', '_tl_num_array_new', '_tl_num_array_from', '_tl_num_array_register',
       '_tl_num_array_push', '_tl_num_array_get', '_tl_num_array_set',
       '_tl_print_str', '_tl_println_str', '_tl_print_num', '_tl_println_num', '_tl_print_bool', '_tl_println_bool',
+      'Path_join', 'Path_joinAll', 'Path_normalize', 'Path_dirname', 'Path_basename',
+      'Path_extname', 'Path_stem', 'Path_withExt', 'Path_isAbsolute', 'Path_split',
+      'Base64_encode', 'Base64_decode', 'Base64_encodeUrl', 'Base64_decodeUrl', 'Base64_isValid',
+      'URL_parse', 'URL_format', 'URL_encode', 'URL_decode', 'URL_parseQuery',
+      'URL_buildQuery', 'URL_getParam', 'URL_hasParam', 'URL_isValid',
+      'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
+      'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_formatIso', 'Time_parseIso',
+      'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
     ]);
     const emittedExternSyms = new Set<string>();
     const externLines: string[] = [];
@@ -942,6 +992,7 @@ export class CoreLLVMCodeGen {
       case 'e_var': {
         if (varTypes?.has(expr.name)) return varTypes.get(expr.name)!;
         if (expr.name === 'Math_PI') return { type: 'double', kind: 'number' };
+        if (expr.name === 'Path_sep') return { type: 'ptr', kind: 'string' };
         if (this.adtCtors.has(expr.name)) return { type: 'ptr', kind: 'adt' };
         const sig = this.funcSigs.get(expr.name);
         if (sig) return { type: 'ptr', kind: 'closure' };
@@ -1009,9 +1060,20 @@ export class CoreLLVMCodeGen {
               'Net_recv', 'Net_recvAll', 'Net_resolve', 'Net_lastError',
               'HTTP_urlEncode', 'HTTP_urlDecode',
               'IO_readLine', 'IO_prompt', 'IO_readAll',
+              'Path_join', 'Path_joinAll', 'Path_normalize', 'Path_dirname', 'Path_basename',
+              'Path_extname', 'Path_stem', 'Path_withExt',
+              'Base64_encode', 'Base64_decode', 'Base64_encodeUrl', 'Base64_decodeUrl',
+              'URL_format', 'URL_encode', 'URL_decode', 'URL_buildQuery', 'URL_getParam',
+              'Time_formatIso',
             ].includes(callee.name)
           ) {
             return { type: 'ptr', kind: 'string' };
+          }
+          if (callee.name === 'URL_parse') {
+            return { type: 'ptr', kind: 'record' };
+          }
+          if (callee.name === 'URL_parseQuery') {
+            return { type: 'ptr', kind: 'any' };
           }
           if (
             [
@@ -1021,6 +1083,7 @@ export class CoreLLVMCodeGen {
               'FS_exists', 'FS_mkdir', 'FS_remove',
               'Net_setTimeout', 'HTTP_writeResponse',
               'Channel_send', 'Channel_isClosed', 'Sync_compareAndSwap',
+              'Path_isAbsolute', 'Base64_isValid', 'URL_hasParam', 'URL_isValid',
             ].includes(callee.name)
           ) {
             return { type: 'i1', kind: 'bool' };
@@ -1030,7 +1093,7 @@ export class CoreLLVMCodeGen {
               'map', 'filter', 'flatMap', 'Array_map', 'Array_filter', 'Array_flatMap',
               'Array_slice', 'Array_concat', 'Array_push', 'Array_reverse', 'Array_sort', 'Array_range',
               'String_split', 'slice', 'Map_keys', 'Map_values', 'Map_entries', 'Set_values',
-              'OS_args', 'args', 'FS_readDir',
+              'OS_args', 'args', 'FS_readDir', 'Path_split',
             ].includes(callee.name)
           ) {
             return { type: 'ptr', kind: 'array' };
@@ -1053,6 +1116,9 @@ export class CoreLLVMCodeGen {
               'Thread_cpuCount', 'Thread_currentId', 'Thread_yieldNow',
               'Channel_close', 'Channel_len',
               'Sync_set', 'Sync_load', 'Sync_store', 'Sync_add',
+              'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
+              'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_parseIso',
+              'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
               'parse_int', 'parse_float', 'time_now',
             ].includes(callee.name)
           ) {
@@ -1560,6 +1626,9 @@ export class CoreLLVMCodeGen {
         }
         if (expr.name === 'Math_PI') {
           return { reg: String(Math.PI), type: 'double', kind: 'number' };
+        }
+        if (expr.name === 'Path_sep') {
+          return this.emitStringPtr('/', lines);
         }
         // Top-level & module-level global variables
         if (this.globalBindings.has(expr.name)) {
@@ -3114,6 +3183,41 @@ export class CoreLLVMCodeGen {
       Either_Left: { sym: 'Either_Left', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
       Right: { sym: 'Either_Right', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
       Either_Right: { sym: 'Either_Right', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
+      Path_normalize: { sym: 'Path_normalize', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Path_dirname: { sym: 'Path_dirname', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Path_basename: { sym: 'Path_basename', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Path_extname: { sym: 'Path_extname', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Path_stem: { sym: 'Path_stem', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Path_isAbsolute: { sym: 'Path_isAbsolute', params: ['ptr'], paramKinds: ['string'], ret: 'i1', retKind: 'bool' },
+      Path_split: { sym: 'Path_split', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'array' },
+      Path_joinAll: { sym: 'Path_joinAll', params: ['ptr'], paramKinds: ['array'], ret: 'ptr', retKind: 'string' },
+      Path_join: { sym: 'Path_join', params: ['ptr', 'ptr'], paramKinds: ['string', 'string'], ret: 'ptr', retKind: 'string' },
+      Path_withExt: { sym: 'Path_withExt', params: ['ptr', 'ptr'], paramKinds: ['string', 'string'], ret: 'ptr', retKind: 'string' },
+      Base64_encode: { sym: 'Base64_encode', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Base64_decode: { sym: 'Base64_decode', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Base64_encodeUrl: { sym: 'Base64_encodeUrl', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Base64_decodeUrl: { sym: 'Base64_decodeUrl', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      Base64_isValid: { sym: 'Base64_isValid', params: ['ptr'], paramKinds: ['string'], ret: 'i1', retKind: 'bool' },
+      URL_parse: { sym: 'URL_parse', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'record' },
+      URL_format: { sym: 'URL_format', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'string' },
+      URL_encode: { sym: 'URL_encode', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      URL_decode: { sym: 'URL_decode', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'string' },
+      URL_parseQuery: { sym: 'URL_parseQuery', params: ['ptr'], paramKinds: ['string'], ret: 'ptr', retKind: 'any' },
+      URL_buildQuery: { sym: 'URL_buildQuery', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'string' },
+      URL_getParam: { sym: 'URL_getParam', params: ['ptr', 'ptr'], paramKinds: ['string', 'string'], ret: 'ptr', retKind: 'string' },
+      URL_hasParam: { sym: 'URL_hasParam', params: ['ptr', 'ptr'], paramKinds: ['string', 'string'], ret: 'i1', retKind: 'bool' },
+      URL_isValid: { sym: 'URL_isValid', params: ['ptr'], paramKinds: ['string'], ret: 'i1', retKind: 'bool' },
+      Time_now: { sym: 'Time_now', params: [], paramKinds: [], ret: 'double', retKind: 'number' },
+      Time_nowSeconds: { sym: 'Time_nowSeconds', params: [], paramKinds: [], ret: 'double', retKind: 'number' },
+      Time_year: { sym: 'Time_year', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_month: { sym: 'Time_month', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_day: { sym: 'Time_day', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_hours: { sym: 'Time_hours', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_minutes: { sym: 'Time_minutes', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_seconds: { sym: 'Time_seconds', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_weekday: { sym: 'Time_weekday', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Time_formatIso: { sym: 'Time_formatIso', params: ['double'], paramKinds: ['number'], ret: 'ptr', retKind: 'string' },
+      Time_parseIso: { sym: 'Time_parseIso', params: ['ptr'], paramKinds: ['string'], ret: 'double', retKind: 'number' },
     };
     const spec = specs[name];
     if (!spec) return null;
@@ -4120,6 +4224,180 @@ export class CoreLLVMCodeGen {
       // Frame arena lifecycle helpers
       if (name === 'tl_frame_begin' || name === 'tl_frame_end') {
         lines.push(`  call void @${name}()`);
+        return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+
+      // Path stdlib helpers
+      if ((name === 'Path_join' || name === 'Path_withExt') && args.length >= 2) {
+        const a = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const b = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${a.reg}, ptr ${b.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'Path_joinAll' && args.length >= 1) {
+        const p = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Path_joinAll(ptr ${p.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (
+        (name === 'Path_normalize' ||
+          name === 'Path_dirname' ||
+          name === 'Path_basename' ||
+          name === 'Path_extname' ||
+          name === 'Path_stem') &&
+        args.length >= 1
+      ) {
+        const p = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${p.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'Path_isAbsolute' && args.length >= 1) {
+        const p = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @Path_isAbsolute(ptr ${p.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
+      }
+      if (name === 'Path_split' && args.length >= 1) {
+        const p = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Path_split(ptr ${p.reg})`);
+        return { reg, type: 'ptr', kind: 'array' };
+      }
+
+      // Base64 stdlib helpers
+      if (
+        (name === 'Base64_encode' ||
+          name === 'Base64_decode' ||
+          name === 'Base64_encodeUrl' ||
+          name === 'Base64_decodeUrl') &&
+        args.length >= 1
+      ) {
+        const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${s.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'Base64_isValid' && args.length >= 1) {
+        const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @Base64_isValid(ptr ${s.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
+      }
+
+      // URL stdlib helpers
+      if (name === 'URL_parse' && args.length >= 1) {
+        const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @URL_parse(ptr ${s.reg})`);
+        return { reg, type: 'ptr', kind: 'record' };
+      }
+      if (name === 'URL_format' && args.length >= 1) {
+        const p = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @URL_format(ptr ${p.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if ((name === 'URL_encode' || name === 'URL_decode') && args.length >= 1) {
+        const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @${name}(ptr ${s.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'URL_parseQuery' && args.length >= 1) {
+        const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @URL_parseQuery(ptr ${s.reg})`);
+        return { reg, type: 'ptr', kind: 'any' };
+      }
+      if (name === 'URL_buildQuery' && args.length >= 1) {
+        const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @URL_buildQuery(ptr ${m.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'URL_getParam' && args.length >= 2) {
+        const u = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const k = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @URL_getParam(ptr ${u.reg}, ptr ${k.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'URL_hasParam' && args.length >= 2) {
+        const u = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const k = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @URL_hasParam(ptr ${u.reg}, ptr ${k.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
+      }
+      if (name === 'URL_isValid' && args.length >= 1) {
+        const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call i1 @URL_isValid(ptr ${s.reg})`);
+        return { reg, type: 'i1', kind: 'bool' };
+      }
+
+      // Time stdlib helpers
+      if (name === 'Time_now' || name === 'Time_nowSeconds') {
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @${name}()`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Time_fromParts' && args.length >= 6) {
+        const p: string[] = [];
+        for (let i = 0; i < 6; i++) {
+          p.push(`double ${this.ensureDouble(this.compileExpr(args[i], env, lines), lines).reg}`);
+        }
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @Time_fromParts(${p.join(', ')})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (
+        (name === 'Time_year' ||
+          name === 'Time_month' ||
+          name === 'Time_day' ||
+          name === 'Time_hours' ||
+          name === 'Time_minutes' ||
+          name === 'Time_seconds' ||
+          name === 'Time_weekday') &&
+        args.length >= 1
+      ) {
+        const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @${name}(double ${ms.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Time_formatIso' && args.length >= 1) {
+        const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call ptr @Time_formatIso(double ${ms.reg})`);
+        return { reg, type: 'ptr', kind: 'string' };
+      }
+      if (name === 'Time_parseIso' && args.length >= 1) {
+        const iso = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @Time_parseIso(ptr ${iso.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (
+        (name === 'Time_addSeconds' ||
+          name === 'Time_addMinutes' ||
+          name === 'Time_addHours' ||
+          name === 'Time_addDays' ||
+          name === 'Time_diffMs') &&
+        args.length >= 2
+      ) {
+        const a = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const b = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @${name}(double ${a.reg}, double ${b.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if (name === 'Time_sleep' && args.length >= 1) {
+        const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        lines.push(`  call void @Time_sleep(double ${ms.reg})`);
         return { reg: '0.0', type: 'double', kind: 'number' };
       }
 

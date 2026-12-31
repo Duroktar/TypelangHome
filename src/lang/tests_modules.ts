@@ -893,6 +893,8 @@ println(to_string(res));
           ['JSON', 'let s = JSON.stringify(1)'],
           ['Path', 'let p = Path.join("a", "b")'],
           ['Base64', 'let b = Base64.encode("hi")'],
+          ['URL', 'let u = URL.encode("a b")'],
+          ['Time', 'let t = Time.now()'],
           ['Option', 'let x = Option.map(Some(1), fn(n) { n + 1 })'],
           ['Result', 'let x = Result.unwrap(Ok(1))'],
           ['State', 'let s = State.get()'],

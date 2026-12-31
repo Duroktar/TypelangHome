@@ -6368,33 +6368,7 @@ export class TypeChecker {
         return this.checkMatch(expr.arms, expr.hasRest, scrutineeType, undefined, env, expr.loc);
       }
       case 'e_switch': {
-        const discriminantType = this.synthExpr(expr.discriminant, env);
-        let resultType: Type | undefined = undefined;
-
-        for (const c of expr.cases) {
-          const caseVals = c.values && c.values.length > 0 ? c.values : [c.value];
-          for (const val of caseVals) {
-            const caseValueType = this.synthExpr(val, env);
-            this.unify(discriminantType, caseValueType, val.loc || expr.loc);
-          }
-          const bodyType = this.synthExpr(c.body, env);
-          if (!resultType) {
-            resultType = bodyType;
-          } else {
-            this.unify(resultType, bodyType, c.body.loc || expr.loc);
-          }
-        }
-
-        if (expr.defaultCase) {
-          const defaultType = this.synthExpr(expr.defaultCase, env);
-          if (!resultType) {
-            resultType = defaultType;
-          } else {
-            this.unify(resultType, defaultType, expr.defaultCase.loc || expr.loc);
-          }
-        }
-
-        return resultType || PRIM_VOID;
+        return this.checkSwitchExpr(expr, undefined, env);
       }
       case 'e_list_comp': {
         const iterType = this.synthExpr(expr.iterable, env);
@@ -6609,18 +6583,7 @@ export class TypeChecker {
     }
 
     if (expr.kind === 'e_switch') {
-      const discriminantType = this.synthExpr(expr.discriminant, env);
-      for (const c of expr.cases) {
-        const caseVals = c.values && c.values.length > 0 ? c.values : [c.value];
-        for (const val of caseVals) {
-          const caseValueType = this.synthExpr(val, env);
-          this.unify(discriminantType, caseValueType, val.loc || expr.loc);
-        }
-        this.checkExpr(c.body, expectedPruned, env);
-      }
-      if (expr.defaultCase) {
-        this.checkExpr(expr.defaultCase, expectedPruned, env);
-      }
+      this.checkSwitchExpr(expr, expectedPruned, env);
       return;
     }
 
@@ -6923,6 +6886,79 @@ export class TypeChecker {
     }
   }
 
+  private checkSwitchExpr(
+    expr: Extract<Expr, { kind: 'e_switch' }>,
+    expectedResultType: Type | undefined,
+    env: TypeEnv
+  ): Type {
+    const discriminantType = this.synthExpr(expr.discriminant, env);
+    let resultType: Type | undefined = expectedResultType;
+    const seenCaseLiterals = new Set<string>();
+    const coveredBoolCases = new Set<boolean>();
+
+    for (const c of expr.cases) {
+      const caseVals = c.values && c.values.length > 0 ? c.values : [c.value];
+      for (const val of caseVals) {
+        const caseValueType = this.synthExpr(val, env);
+        this.unify(discriminantType, caseValueType, val.loc || expr.loc);
+        if (val.kind === 'e_literal' && (typeof val.value === 'number' || typeof val.value === 'string' || typeof val.value === 'boolean')) {
+          const litKey = `${typeof val.value}:${String(val.value)}`;
+          if (seenCaseLiterals.has(litKey)) {
+            this.addWarning(
+              `Duplicate switch case ${JSON.stringify(val.value)} will never match.`,
+              val.loc || c.loc || expr.loc,
+              'Control Flow'
+            );
+          } else {
+            seenCaseLiterals.add(litKey);
+          }
+          if (typeof val.value === 'boolean') {
+            coveredBoolCases.add(val.value);
+          }
+        }
+      }
+      if (expectedResultType) {
+        this.checkExpr(c.body, expectedResultType, env);
+      } else {
+        const bodyType = this.synthExpr(c.body, env);
+        if (!resultType) {
+          resultType = bodyType;
+        } else {
+          this.unify(resultType, bodyType, c.body.loc || expr.loc);
+        }
+      }
+    }
+
+    if (expr.defaultCase) {
+      if (expectedResultType) {
+        this.checkExpr(expr.defaultCase, expectedResultType, env);
+      } else {
+        const defaultType = this.synthExpr(expr.defaultCase, env);
+        if (!resultType) {
+          resultType = defaultType;
+        } else {
+          this.unify(resultType, defaultType, expr.defaultCase.loc || expr.loc);
+        }
+      }
+    } else {
+      const discPruned = prune(discriminantType);
+      if (discPruned.kind === 'prim' && discPruned.name === 'boolean') {
+        const missingBools: string[] = [];
+        if (!coveredBoolCases.has(true)) missingBools.push('true');
+        if (!coveredBoolCases.has(false)) missingBools.push('false');
+        if (missingBools.length > 0) {
+          this.addWarning(
+            `Non-exhaustive switch on 'boolean': missing case ${missingBools.join(', ')} or 'default'.`,
+            expr.loc,
+            'Control Flow'
+          );
+        }
+      }
+    }
+
+    return resultType || PRIM_VOID;
+  }
+
   private checkExhaustiveness(
     arms: MatchArm[],
     hasRest: boolean | undefined,
@@ -6966,6 +7002,25 @@ export class TypeChecker {
     };
 
     const unwrapAs = (p: Pattern): Pattern => (p.kind === 'p_as' ? unwrapAs(p.pattern) : p);
+    const isWildLike = (p: Pattern): boolean => {
+      const u = unwrapAs(p);
+      return u.kind === 'p_wildcard' || u.kind === 'p_var' || u.kind === 'p_rest';
+    };
+
+    const expandRecordRow = (pat: Pattern, fields: Array<{ name: string; type: Type }>): Pattern[] | null => {
+      const head = unwrapAs(pat);
+      if (head.kind === 'p_record') {
+        const fMap = new Map<string, Pattern>();
+        for (const f of head.fields) {
+          fMap.set(f.name, f.pattern ? f.pattern : { kind: 'p_wildcard' as const });
+        }
+        return fields.map(tf => fMap.get(tf.name) || { kind: 'p_wildcard' as const });
+      }
+      if (this.isIrrefutablePattern(head)) {
+        return fields.map(() => ({ kind: 'p_wildcard' as const }));
+      }
+      return null;
+    };
 
     const isPatternMatrixExhaustive = (rows: Pattern[][], types: Type[], depth = 0): boolean => {
       if (depth > 8) return false;
@@ -6975,9 +7030,6 @@ export class TypeChecker {
 
       const t0 = prune(types[0]);
       const restTypes = types.slice(1);
-      const wildRows = rows
-        .filter(r => this.isIrrefutablePattern(r[0]))
-        .map(r => r.slice(1));
 
       const decl = lookupGadtDecl(t0);
       if (decl) {
@@ -7015,12 +7067,188 @@ export class TypeChecker {
         });
       }
 
+      if (t0.kind === 'tup' && t0.elements.length >= 2) {
+        const n = t0.elements.length;
+        const tupRows: Pattern[][] = [];
+        for (const r of rows) {
+          const head = unwrapAs(r[0]);
+          if (head.kind === 'p_tuple' && head.elements.length === n) {
+            tupRows.push([...head.elements, ...r.slice(1)]);
+          } else if (this.isIrrefutablePattern(head)) {
+            const wilds: Pattern[] = t0.elements.map(() => ({ kind: 'p_wildcard' as const }));
+            tupRows.push([...wilds, ...r.slice(1)]);
+          }
+        }
+        return isPatternMatrixExhaustive(tupRows, [...t0.elements, ...restTypes], depth + 1);
+      }
+
+      if (t0.kind === 'rec') {
+        const recRows: Pattern[][] = [];
+        for (const r of rows) {
+          const expanded = expandRecordRow(r[0], t0.fields);
+          if (expanded) {
+            recRows.push([...expanded, ...r.slice(1)]);
+          }
+        }
+        return isPatternMatrixExhaustive(
+          recRows,
+          [...t0.fields.map(f => f.type), ...restTypes],
+          depth + 1
+        );
+      }
+
+      const wildRows = rows
+        .filter(r => this.isIrrefutablePattern(r[0]))
+        .map(r => r.slice(1));
       return isPatternMatrixExhaustive(wildRows, restTypes, depth + 1);
     };
 
-    const gadtDecl = lookupGadtDecl(scrutineeType);
+    const isPatternRowUseful = (priorRows: Pattern[][], cand: Pattern[], types: Type[], depth = 0): boolean => {
+      if (cand.length === 0) return priorRows.length === 0;
+      if (priorRows.length === 0) return true;
+      if (depth > 8) return true;
+
+      const t0 = prune(types[0]);
+      const restTypes = types.slice(1);
+      const c0 = unwrapAs(cand[0]);
+      const restCand = cand.slice(1);
+      const decl = lookupGadtDecl(t0);
+
+      if (c0.kind === 'p_ctor') {
+        if (!decl) return true;
+        const cDecl = decl.constructors.find(c => c.name === c0.name);
+        if (!cDecl || c0.args.length !== cDecl.params.length) return true;
+        const specPrior: Pattern[][] = [];
+        for (const r of priorRows) {
+          const h = unwrapAs(r[0]);
+          if (h.kind === 'p_ctor' && h.name === c0.name && h.args.length === cDecl.params.length) {
+            specPrior.push([...h.args, ...r.slice(1)]);
+          } else if (isWildLike(h)) {
+            const wildArgs: Pattern[] = cDecl.params.map(() => ({ kind: 'p_wildcard' as const }));
+            specPrior.push([...wildArgs, ...r.slice(1)]);
+          }
+        }
+        const paramTypes = instantiateCtorParamTypes(decl, cDecl, t0);
+        return isPatternRowUseful(specPrior, [...c0.args, ...restCand], [...paramTypes, ...restTypes], depth + 1);
+      }
+
+      if (c0.kind === 'p_literal') {
+        const specPrior: Pattern[][] = [];
+        for (const r of priorRows) {
+          const h = unwrapAs(r[0]);
+          if ((h.kind === 'p_literal' && h.value === c0.value) || isWildLike(h)) {
+            specPrior.push(r.slice(1));
+          }
+        }
+        return isPatternRowUseful(specPrior, restCand, restTypes, depth + 1);
+      }
+
+      if (c0.kind === 'p_tuple' && t0.kind === 'tup' && t0.elements.length === c0.elements.length) {
+        const n = t0.elements.length;
+        const specPrior: Pattern[][] = [];
+        for (const r of priorRows) {
+          const h = unwrapAs(r[0]);
+          if (h.kind === 'p_tuple' && h.elements.length === n) {
+            specPrior.push([...h.elements, ...r.slice(1)]);
+          } else if (this.isIrrefutablePattern(h)) {
+            const wilds: Pattern[] = t0.elements.map(() => ({ kind: 'p_wildcard' as const }));
+            specPrior.push([...wilds, ...r.slice(1)]);
+          }
+        }
+        return isPatternRowUseful(specPrior, [...c0.elements, ...restCand], [...t0.elements, ...restTypes], depth + 1);
+      }
+
+      if (c0.kind === 'p_record' && t0.kind === 'rec') {
+        const candFields = expandRecordRow(c0, t0.fields);
+        if (!candFields) return true;
+        const specPrior: Pattern[][] = [];
+        for (const r of priorRows) {
+          const expanded = expandRecordRow(r[0], t0.fields);
+          if (expanded) {
+            specPrior.push([...expanded, ...r.slice(1)]);
+          }
+        }
+        return isPatternRowUseful(
+          specPrior,
+          [...candFields, ...restCand],
+          [...t0.fields.map(f => f.type), ...restTypes],
+          depth + 1
+        );
+      }
+
+      // Irrefutable candidate head (_, x, or x @ ...)
+      if (this.isIrrefutablePattern(c0)) {
+        if (decl) {
+          return decl.constructors.some(c => {
+            const specPrior: Pattern[][] = [];
+            for (const r of priorRows) {
+              const h = unwrapAs(r[0]);
+              if (h.kind === 'p_ctor' && h.name === c.name && h.args.length === c.params.length) {
+                specPrior.push([...h.args, ...r.slice(1)]);
+              } else if (isWildLike(h)) {
+                const wildArgs: Pattern[] = c.params.map(() => ({ kind: 'p_wildcard' as const }));
+                specPrior.push([...wildArgs, ...r.slice(1)]);
+              }
+            }
+            const wildCand: Pattern[] = c.params.map(() => ({ kind: 'p_wildcard' as const }));
+            const paramTypes = instantiateCtorParamTypes(decl, c, t0);
+            return isPatternRowUseful(specPrior, [...wildCand, ...restCand], [...paramTypes, ...restTypes], depth + 1);
+          });
+        }
+
+        if (t0.kind === 'prim' && t0.name === 'boolean') {
+          return [true, false].some(b => {
+            const specPrior: Pattern[][] = [];
+            for (const r of priorRows) {
+              const h = unwrapAs(r[0]);
+              if ((h.kind === 'p_literal' && h.value === b) || isWildLike(h)) {
+                specPrior.push(r.slice(1));
+              }
+            }
+            return isPatternRowUseful(specPrior, restCand, restTypes, depth + 1);
+          });
+        }
+
+        if (t0.kind === 'tup' && t0.elements.length >= 2) {
+          const n = t0.elements.length;
+          const specPrior: Pattern[][] = [];
+          for (const r of priorRows) {
+            const h = unwrapAs(r[0]);
+            if (h.kind === 'p_tuple' && h.elements.length === n) {
+              specPrior.push([...h.elements, ...r.slice(1)]);
+            } else if (this.isIrrefutablePattern(h)) {
+              const wilds: Pattern[] = t0.elements.map(() => ({ kind: 'p_wildcard' as const }));
+              specPrior.push([...wilds, ...r.slice(1)]);
+            }
+          }
+          const wilds: Pattern[] = t0.elements.map(() => ({ kind: 'p_wildcard' as const }));
+          return isPatternRowUseful(specPrior, [...wilds, ...restCand], [...t0.elements, ...restTypes], depth + 1);
+        }
+
+        if (t0.kind === 'rec') {
+          const specPrior: Pattern[][] = [];
+          for (const r of priorRows) {
+            const expanded = expandRecordRow(r[0], t0.fields);
+            if (expanded) {
+              specPrior.push([...expanded, ...r.slice(1)]);
+            }
+          }
+          const wilds: Pattern[] = t0.fields.map(() => ({ kind: 'p_wildcard' as const }));
+          return isPatternRowUseful(specPrior, [...wilds, ...restCand], [...t0.fields.map(f => f.type), ...restTypes], depth + 1);
+        }
+
+        const wildPrior = priorRows.filter(r => this.isIrrefutablePattern(r[0])).map(r => r.slice(1));
+        return isPatternRowUseful(wildPrior, restCand, restTypes, depth + 1);
+      }
+
+      return true;
+    };
+
+    const prunedScrutinee = prune(scrutineeType);
+    const gadtDecl = lookupGadtDecl(prunedScrutinee);
 
     let coveredAll = false;
+    const priorUnguardedRows: Pattern[][] = [];
     const coveredCtors = new Set<string>();
     const ctorArgRows = new Map<string, Pattern[][]>();
     const coveredBools = new Set<boolean>();
@@ -7045,6 +7273,15 @@ export class TypeChecker {
       const basePat = unwrapAs(arm.pattern);
 
       if (isUnguarded && this.isIrrefutablePattern(arm.pattern)) {
+        if (!isPatternRowUseful(priorUnguardedRows, [arm.pattern], [prunedScrutinee])) {
+          this.addWarning(
+            `Unreachable match arm: pattern is already covered by an earlier arm.`,
+            arm.loc || loc,
+            'Pattern Match'
+          );
+          continue;
+        }
+        priorUnguardedRows.push([arm.pattern]);
         coveredAll = true;
         continue;
       }
@@ -7058,7 +7295,16 @@ export class TypeChecker {
           );
           continue;
         }
+        if (!isPatternRowUseful(priorUnguardedRows, [arm.pattern], [prunedScrutinee])) {
+          this.addWarning(
+            `Unreachable match arm: pattern is already covered by an earlier arm.`,
+            arm.loc || loc,
+            'Pattern Match'
+          );
+          continue;
+        }
         if (isUnguarded) {
+          priorUnguardedRows.push([arm.pattern]);
           const isWholeCtorArm = basePat.args.every(a => this.isIrrefutablePattern(a));
           const list = ctorArgRows.get(basePat.name) || [];
           list.push(basePat.args);
@@ -7068,7 +7314,7 @@ export class TypeChecker {
           if (!ctorNowExhaustive && gadtDecl) {
             const cDecl = gadtDecl.constructors.find(c => c.name === basePat.name);
             if (cDecl && basePat.args.length === cDecl.params.length) {
-              const paramTypes = instantiateCtorParamTypes(gadtDecl, cDecl, scrutineeType);
+              const paramTypes = instantiateCtorParamTypes(gadtDecl, cDecl, prunedScrutinee);
               ctorNowExhaustive = isPatternMatrixExhaustive(list, paramTypes);
             }
           }
@@ -7093,8 +7339,9 @@ export class TypeChecker {
             continue;
           }
           if (isUnguarded) {
+            priorUnguardedRows.push([arm.pattern]);
             coveredBools.add(basePat.value);
-            if (scrutineeType.kind === 'prim' && scrutineeType.name === 'boolean' && coveredBools.has(true) && coveredBools.has(false)) {
+            if (prunedScrutinee.kind === 'prim' && prunedScrutinee.name === 'boolean' && coveredBools.has(true) && coveredBools.has(false)) {
               coveredAll = true;
             }
           }
@@ -7109,13 +7356,35 @@ export class TypeChecker {
             continue;
           }
           if (isUnguarded) {
+            priorUnguardedRows.push([arm.pattern]);
             coveredLiterals.add(litKey);
           }
+        }
+        continue;
+      }
+
+      // Compound patterns (tuples, records) — check subsumption via pattern matrix usefulness
+      if (!isPatternRowUseful(priorUnguardedRows, [arm.pattern], [prunedScrutinee])) {
+        this.addWarning(
+          `Unreachable match arm: pattern is already covered by an earlier arm.`,
+          arm.loc || loc,
+          'Pattern Match'
+        );
+        continue;
+      }
+      if (isUnguarded) {
+        priorUnguardedRows.push([arm.pattern]);
+        if (
+          (prunedScrutinee.kind === 'tup' || prunedScrutinee.kind === 'rec') &&
+          isPatternMatrixExhaustive(priorUnguardedRows, [prunedScrutinee])
+        ) {
+          coveredAll = true;
         }
       }
     }
 
     if (hasRest || coveredAll) return;
+    if (isPatternMatrixExhaustive(priorUnguardedRows, [prunedScrutinee])) return;
 
     // 1. GADT Exhaustiveness check
     if (gadtDecl) {
@@ -7157,7 +7426,7 @@ export class TypeChecker {
     }
 
     // 2. Boolean exhaustiveness check (true / false)
-    if (scrutineeType.kind === 'prim' && scrutineeType.name === 'boolean') {
+    if (prunedScrutinee.kind === 'prim' && prunedScrutinee.name === 'boolean') {
       const missingBools: string[] = [];
       if (!coveredBools.has(true)) missingBools.push('true');
       if (!coveredBools.has(false)) missingBools.push('false');
@@ -7180,16 +7449,40 @@ export class TypeChecker {
       return;
     }
 
-    // 3. Infinite primitives & tuples require wildcard '_' or '...' fallback arm
+    // 3. Compound records & tuples with uncovered combinations
     if (
-      (scrutineeType.kind === 'prim' && (scrutineeType.name === 'number' || scrutineeType.name === 'string')) ||
-      scrutineeType.kind === 'tup'
+      (prunedScrutinee.kind === 'tup' && prunedScrutinee.elements.length >= 2) ||
+      prunedScrutinee.kind === 'rec'
     ) {
       const lastArmLine = arms.length > 0
         ? (arms[arms.length - 1].body.loc?.endLine || arms[arms.length - 1].body.loc?.line || arms[arms.length - 1].loc?.line || (loc?.line || 1))
         : (loc?.line || 1);
       this.addError(
-        `Non-exhaustive pattern match on type '${typeToString(scrutineeType)}'. Add a wildcard '_' or '...' fallback arm.`,
+        `Non-exhaustive pattern match on type '${typeToString(prunedScrutinee)}'. Some combinations are uncovered; add the missing cases or a wildcard '_' / '...' fallback arm.`,
+        loc,
+        'Pattern Match',
+        [
+          {
+            title: `💡 Add wildcard match arm (_ => ...)`,
+            actionKind: 'add_match_arm',
+            targetLine: lastArmLine,
+            replacementText: `    _ => ?fallback\n`
+          }
+        ]
+      );
+      return;
+    }
+
+    // 4. Infinite primitives & arrays require wildcard '_' or '...' fallback arm
+    if (
+      (prunedScrutinee.kind === 'prim' && (prunedScrutinee.name === 'number' || prunedScrutinee.name === 'string')) ||
+      prunedScrutinee.kind === 'tup'
+    ) {
+      const lastArmLine = arms.length > 0
+        ? (arms[arms.length - 1].body.loc?.endLine || arms[arms.length - 1].body.loc?.line || arms[arms.length - 1].loc?.line || (loc?.line || 1))
+        : (loc?.line || 1);
+      this.addError(
+        `Non-exhaustive pattern match on type '${typeToString(prunedScrutinee)}'. Add a wildcard '_' or '...' fallback arm.`,
         loc,
         'Pattern Match',
         [

@@ -3180,6 +3180,131 @@ println("ok")`,
     `,
     expectedTypeErrors: 0,
     expectedStdoutSubstrings: ['30', '-1', '10', '77', '42', '-99', '21', '99', '2', 'true']
+  },
+  {
+    id: 'test_tuple_and_record_match_exhaustive',
+    name: 'Pattern Match: Exhaustive Tuple and Record Decomposition',
+    category: 'Pattern Diagnostics',
+    description: 'Verifies fixed tuples and record patterns prove exhaustiveness across finite fields without needing a catch-all arm.',
+    code: `
+      import Option;
+
+      function xorPair(a: boolean, b: boolean): boolean {
+        return match ((a, b)) {
+          (true, false) => true,
+          (false, true) => true,
+          (true, true) => false,
+          (false, false) => false
+        };
+      }
+
+      function pairOpt(flag: boolean, o: Option<number>): number {
+        return match ((flag, o)) {
+          (true, Some(v)) => v + 1,
+          (true, None) => 1,
+          (false, Some(v)) => v,
+          (false, None) => 0
+        };
+      }
+
+      function checkStatus(r: { ok: boolean, code: number }): string {
+        return match (r) {
+          { ok: true, code: c } => "ok:" + to_string(c),
+          { ok: false, code: c } => "err:" + to_string(c)
+        };
+      }
+
+      println(to_string(xorPair(true, false)));
+      println(to_string(pairOpt(true, Some(9))));
+      println(checkStatus({ ok: false, code: 503 }));
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: ['true', '10', 'err:503']
+  },
+  {
+    id: 'test_err_tuple_match_non_exhaustive',
+    name: 'Pattern Match: Incomplete Tuple Combination Rejected',
+    category: 'Pattern Diagnostics',
+    description: 'Ensures missing a boolean tuple combination produces a non-exhaustive pattern match error.',
+    code: `
+      function badTuple(a: boolean, b: boolean): number {
+        return match ((a, b)) {
+          (true, true) => 1,
+          (true, false) => 2,
+          (false, true) => 3
+        };
+      }
+    `,
+    expectedTypeErrors: 1,
+    expectedErrorSubstrings: ['Non-exhaustive pattern match', 'combinations']
+  },
+  {
+    id: 'test_warn_nested_pattern_subsumption',
+    name: 'Pattern Match: Nested Pattern Subsumption Warnings',
+    category: 'Pattern Diagnostics',
+    description: 'Verifies nested constructor and tuple pattern subsumption emits unreachable match arm warnings.',
+    code: `
+      import Option;
+
+      function dupCtor(o: Option<number>): number {
+        return match (o) {
+          Some(1) => 10,
+          Some(1) => 20,
+          _ => 0
+        };
+      }
+
+      function dupTuple(a: boolean, b: boolean): number {
+        return match ((a, b)) {
+          (true, _) => 1,
+          (true, false) => 2,
+          (false, _) => 3
+        };
+      }
+
+      println(dupCtor(Some(1)));
+      println(dupTuple(true, false));
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: ['10', '1'],
+    expectedDiagnostics: [
+      { line: 7, category: 'Pattern Match', severity: 'warning', messageSubstring: 'Unreachable match arm' },
+      { line: 15, category: 'Pattern Match', severity: 'warning', messageSubstring: 'Unreachable match arm' }
+    ]
+  },
+  {
+    id: 'test_warn_switch_duplicate_and_boolean_non_exhaustive',
+    name: 'Switch Diagnostics: Duplicate Case & Boolean Coverage Warnings',
+    category: 'Pattern Diagnostics',
+    description: 'Verifies switch expressions warn on duplicate literal cases and missing boolean cases without default.',
+    code: `
+      function classifyCode(n: number): string {
+        return switch (n) {
+          case 1:
+            "one"
+          case 1:
+            "dup"
+          default:
+            "other"
+        };
+      }
+
+      function partialBool(b: boolean): number {
+        return switch (b) {
+          case true:
+            1
+        };
+      }
+
+      println(classifyCode(1));
+      println(partialBool(true));
+    `,
+    expectedTypeErrors: 0,
+    expectedStdoutSubstrings: ['one', '1'],
+    expectedDiagnostics: [
+      { line: 6, category: 'Control Flow', severity: 'warning', messageSubstring: 'Duplicate switch case' },
+      { line: 14, category: 'Control Flow', severity: 'warning', messageSubstring: "Non-exhaustive switch on 'boolean'" }
+    ]
   }
 ];
 

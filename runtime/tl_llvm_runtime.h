@@ -458,6 +458,53 @@ void* Node_json(void* res, void* data);
 void* Node_status(void* res, void* code);
 void* Node_now(void);
 
+/* Path, Base64, URL, and Time stdlib helpers */
+char* Path_join(const char* a, const char* b);
+char* Path_joinAll(void* parts);
+char* Path_normalize(const char* p);
+char* Path_dirname(const char* p);
+char* Path_basename(const char* p);
+char* Path_extname(const char* p);
+char* Path_stem(const char* p);
+char* Path_withExt(const char* p, const char* ext);
+bool Path_isAbsolute(const char* p);
+void* Path_split(const char* p);
+
+char* Base64_encode(const char* input);
+char* Base64_decode(const char* encoded);
+char* Base64_encodeUrl(const char* input);
+char* Base64_decodeUrl(const char* encoded);
+bool Base64_isValid(const char* input);
+
+void* URL_parse(const char* raw);
+char* URL_format(void* parts);
+char* URL_encode(const char* input);
+char* URL_decode(const char* encoded);
+void* URL_parseQuery(const char* input);
+char* URL_buildQuery(void* params);
+char* URL_getParam(const char* url_or_query, const char* key);
+bool URL_hasParam(const char* url_or_query, const char* key);
+bool URL_isValid(const char* raw);
+
+double Time_now(void);
+double Time_nowSeconds(void);
+double Time_fromParts(double year, double month, double day, double hours, double minutes, double seconds);
+double Time_year(double ms);
+double Time_month(double ms);
+double Time_day(double ms);
+double Time_hours(double ms);
+double Time_minutes(double ms);
+double Time_seconds(double ms);
+double Time_weekday(double ms);
+char* Time_formatIso(double ms);
+double Time_parseIso(const char* iso);
+double Time_addSeconds(double ms, double sec);
+double Time_addMinutes(double ms, double min);
+double Time_addHours(double ms, double hrs);
+double Time_addDays(double ms, double days);
+double Time_diffMs(double a, double b);
+void Time_sleep(double ms);
+
 #ifdef __cplusplus
 }
 #endif

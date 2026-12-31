@@ -62,6 +62,7 @@ interface DownloadsPageProps {
   onNavigatePlayground: () => void;
   onNavigateIde: () => void;
   onNavigateExtension: () => void;
+  onNavigateStdLib?: () => void;
   onOpenSpec?: () => void;
 }
 
@@ -228,6 +229,7 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
   onNavigatePlayground,
   onNavigateIde,
   onNavigateExtension,
+  onNavigateStdLib,
   onOpenSpec,
 }) => {
   const detectedOs = useMemo(() => detectClientOs(), []);
@@ -337,6 +339,15 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
             >
               Extension
             </button>
+            {onNavigateStdLib && (
+              <button
+                type="button"
+                onClick={onNavigateStdLib}
+                className="hover:text-white transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+              >
+                Stdlib
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center shrink-0">

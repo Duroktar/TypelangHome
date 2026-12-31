@@ -16,6 +16,49 @@ import {
   promptStdinSync,
   readStdinAllSync,
 } from './runtime_adapter';
+import {
+  pathJoin,
+  pathJoinAll,
+  pathNormalize,
+  pathDirname,
+  pathBasename,
+  pathExtname,
+  pathStem,
+  pathWithExt,
+  pathIsAbsolute,
+  pathSplit,
+  base64Encode,
+  base64Decode,
+  base64EncodeUrl,
+  base64DecodeUrl,
+  base64IsValid,
+  urlParse,
+  urlFormat,
+  urlEncode,
+  urlDecode,
+  urlParseQueryPairs,
+  urlBuildQueryFromEntries,
+  urlGetParam,
+  urlHasParam,
+  urlIsValid,
+  timeNow,
+  timeNowSeconds,
+  timeFromParts,
+  timeYear,
+  timeMonth,
+  timeDay,
+  timeHours,
+  timeMinutes,
+  timeSeconds,
+  timeWeekday,
+  timeFormatIso,
+  timeParseIso,
+  timeAddSeconds,
+  timeAddMinutes,
+  timeAddHours,
+  timeAddDays,
+  timeDiffMs,
+} from './extra_stdlib';
 
 export interface LLVMExecuteOptions {
   args?: string[];
@@ -3462,6 +3505,140 @@ export class LLVMInterpreter {
       case 'Date_now':
       case 'time_now':
         return { handled: true, value: Date.now() };
+
+      // Path Module
+      case 'Path_join':
+        return { handled: true, value: pathJoin(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+      case 'Path_joinAll': {
+        const elems = this.extractArrayElements(args[0]).map(v => this.unwrapString(v));
+        return { handled: true, value: pathJoinAll(elems) };
+      }
+      case 'Path_normalize':
+        return { handled: true, value: pathNormalize(this.unwrapString(args[0])) };
+      case 'Path_dirname':
+        return { handled: true, value: pathDirname(this.unwrapString(args[0])) };
+      case 'Path_basename':
+        return { handled: true, value: pathBasename(this.unwrapString(args[0])) };
+      case 'Path_extname':
+        return { handled: true, value: pathExtname(this.unwrapString(args[0])) };
+      case 'Path_stem':
+        return { handled: true, value: pathStem(this.unwrapString(args[0])) };
+      case 'Path_withExt':
+        return { handled: true, value: pathWithExt(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+      case 'Path_isAbsolute':
+        return { handled: true, value: pathIsAbsolute(this.unwrapString(args[0])) };
+      case 'Path_split':
+        return { handled: true, value: this.makeArrayObject(pathSplit(this.unwrapString(args[0]))) };
+
+      // Base64 Module
+      case 'Base64_encode':
+        return { handled: true, value: base64Encode(this.unwrapString(args[0])) };
+      case 'Base64_decode':
+        return { handled: true, value: base64Decode(this.unwrapString(args[0])) };
+      case 'Base64_encodeUrl':
+        return { handled: true, value: base64EncodeUrl(this.unwrapString(args[0])) };
+      case 'Base64_decodeUrl':
+        return { handled: true, value: base64DecodeUrl(this.unwrapString(args[0])) };
+      case 'Base64_isValid':
+        return { handled: true, value: base64IsValid(this.unwrapString(args[0])) };
+
+      // URL Module
+      case 'URL_parse': {
+        const p = urlParse(this.unwrapString(args[0]));
+        return { handled: true, value: this.buildLLVMRecord(p as unknown as Record<string, any>) };
+      }
+      case 'URL_format': {
+        const rawRec = args[0] && typeof args[0] === 'object' && args[0]._isRecord && args[0]._rec ? args[0]._rec : args[0] || {};
+        const parts: Record<string, string> = {};
+        for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
+          const fv = rawRec[k];
+          parts[k] = fv !== null && fv !== undefined ? this.unwrapString(fv) : '';
+        }
+        return { handled: true, value: urlFormat(parts) };
+      }
+      case 'URL_encode':
+        return { handled: true, value: urlEncode(this.unwrapString(args[0])) };
+      case 'URL_decode':
+        return { handled: true, value: urlDecode(this.unwrapString(args[0])) };
+      case 'URL_parseQuery': {
+        const ptr = this.nextHeapPtr++;
+        const m = new Map<string, any>();
+        for (const [k, v] of urlParseQueryPairs(this.unwrapString(args[0]))) {
+          m.set(k, v);
+        }
+        const obj = { _ptr: ptr, _isMap: true, _map: m };
+        this.heap.set(ptr, obj);
+        return { handled: true, value: obj };
+      }
+      case 'URL_buildQuery': {
+        const src = args[0];
+        const entries: Array<[string, string]> = [];
+        if (src && typeof src === 'object' && src._isMap && src._map instanceof Map) {
+          for (const [k, v] of src._map.entries()) {
+            entries.push([String(k), v !== null && v !== undefined ? this.unwrapString(v) : '']);
+          }
+        } else if (src && typeof src === 'object' && src._isRecord && src._rec) {
+          for (const [k, v] of Object.entries(src._rec)) {
+            entries.push([String(k), v !== null && v !== undefined ? this.unwrapString(v) : '']);
+          }
+        }
+        return { handled: true, value: urlBuildQueryFromEntries(entries) };
+      }
+      case 'URL_getParam':
+        return { handled: true, value: urlGetParam(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+      case 'URL_hasParam':
+        return { handled: true, value: urlHasParam(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+      case 'URL_isValid':
+        return { handled: true, value: urlIsValid(this.unwrapString(args[0])) };
+
+      // Time Module
+      case 'Time_now':
+        return { handled: true, value: timeNow() };
+      case 'Time_nowSeconds':
+        return { handled: true, value: timeNowSeconds() };
+      case 'Time_fromParts':
+        return {
+          handled: true,
+          value: timeFromParts(
+            this.unboxNumber(args[0]),
+            this.unboxNumber(args[1]),
+            this.unboxNumber(args[2]),
+            this.unboxNumber(args[3]),
+            this.unboxNumber(args[4]),
+            this.unboxNumber(args[5])
+          ),
+        };
+      case 'Time_year':
+        return { handled: true, value: timeYear(this.unboxNumber(args[0])) };
+      case 'Time_month':
+        return { handled: true, value: timeMonth(this.unboxNumber(args[0])) };
+      case 'Time_day':
+        return { handled: true, value: timeDay(this.unboxNumber(args[0])) };
+      case 'Time_hours':
+        return { handled: true, value: timeHours(this.unboxNumber(args[0])) };
+      case 'Time_minutes':
+        return { handled: true, value: timeMinutes(this.unboxNumber(args[0])) };
+      case 'Time_seconds':
+        return { handled: true, value: timeSeconds(this.unboxNumber(args[0])) };
+      case 'Time_weekday':
+        return { handled: true, value: timeWeekday(this.unboxNumber(args[0])) };
+      case 'Time_formatIso':
+        return { handled: true, value: timeFormatIso(this.unboxNumber(args[0])) };
+      case 'Time_parseIso':
+        return { handled: true, value: timeParseIso(this.unwrapString(args[0])) };
+      case 'Time_addSeconds':
+        return { handled: true, value: timeAddSeconds(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Time_addMinutes':
+        return { handled: true, value: timeAddMinutes(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Time_addHours':
+        return { handled: true, value: timeAddHours(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Time_addDays':
+        return { handled: true, value: timeAddDays(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Time_diffMs':
+        return { handled: true, value: timeDiffMs(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Time_sleep':
+        return this.executeBuiltin('OS_sleep', args);
+
       default:
         return { handled: false, value: 0 };
     }

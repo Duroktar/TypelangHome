@@ -221,11 +221,13 @@ TypeLang separates built-ins into a minimal **Global Prelude** and **Explicit-Im
 - **Explicit Import Required (compile & runtime error otherwise)**:
   - System, I/O, and runtime: `OS`, `FS`, `Net`, `HTTP`, `DOM`, `Node`, `IO`, `Task`
   - Concurrency & synchronization: `Async` (`Future<T>`), `Thread` (`ThreadHandle<T>`), `Channel` (`Channel<T>`), `Sync` (`Mutex<T>`, `Atomic`)
-  - Math and serialization: `Math`, `JSON`
+  - Data, encoding, web, and time utilities: `Math`, `JSON`, `Path`, `Base64`, `URL`, `Time`
   - Helper / sum / validation modules: `Option` *(helpers)*, `Result` *(helpers)*, `Either` *(type, `Left`/`Right`, and helpers)*, `Validation`
   - Functional / algebraic modules: `Reader`, `Writer`, `State`, `Setoid`, `Ord`, `Semigroup` *(and `SemiGroup` alias)*, `Monoid`, `Group`, `Functor`, `Contravariant`, `Applicative`, `Bifunctor`, `Profunctor`, `Foldable`
 
 Use `import Mod`, `import Mod as Alias`, `import Mod.{ name }`, or `import Mod.{ * }` at the top of any file or module that accesses these namespaces.
+
+Pattern matching performs pattern-matrix exhaustiveness checking across GADTs, booleans, fixed tuples (`(a, b)` or `[a, b]`), and record destructuring patterns (`{ field: pat }`), plus nested subsumption warnings for unreachable arms and duplicate-case / missing-boolean warnings in `switch`.
 
 ## Concurrency & pluggable runtime
 

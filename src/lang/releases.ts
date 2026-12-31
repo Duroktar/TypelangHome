@@ -127,7 +127,12 @@ export function fetchLatestGitHubRelease(options?: {
  * falling back to `raw.githubusercontent.com` when the file isn't co-hosted.
  */
 export async function fetchManifestWithFallback<T>(filename: string): Promise<T> {
-  const candidates = [`/downloads/${filename}`, `${GITHUB_RAW_DOWNLOADS_BASE}/${filename}`];
+  const baseUrl =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.BASE_URL) ||
+    '/';
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const candidates = [`${normalizedBase}downloads/${filename}`, `${GITHUB_RAW_DOWNLOADS_BASE}/${filename}`];
   let lastError: unknown = null;
   for (const url of candidates) {
     try {

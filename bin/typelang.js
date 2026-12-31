@@ -2095,6 +2095,21 @@ var init_parser = __esm({
           this.consume("SYMBOL", "}", "Expected '}' after record pattern");
           return { kind: "p_record", fields, loc: tok.loc };
         }
+        if (this.match("SYMBOL", "(")) {
+          const first = this.parsePattern();
+          if (this.match("SYMBOL", ",")) {
+            const elements = [first];
+            if (!this.check("SYMBOL", ")")) {
+              do {
+                elements.push(this.parsePattern());
+              } while (this.match("SYMBOL", ","));
+            }
+            this.consume("SYMBOL", ")", "Expected ')' after tuple pattern");
+            return { kind: "p_tuple", elements, loc: tok.loc };
+          }
+          this.consume("SYMBOL", ")", "Expected ')' after pattern");
+          return first;
+        }
         if (this.match("SYMBOL", "[")) {
           const elements = [];
           if (!this.check("SYMBOL", "]")) {
@@ -2320,7 +2335,15 @@ function getStdLibMemberDoc(moduleName, memberName, parameterNames = [], resultT
     readRequest: "Reads and parses an HTTP/1.1 request from a socket.",
     writeResponse: "Writes an HTTP/1.1 response with headers and body to a socket.",
     urlEncode: "Percent-encodes a string for URL components.",
-    urlDecode: "Decodes a percent-encoded URL component string."
+    urlDecode: "Decodes a percent-encoded URL component string.",
+    format: "Formats structured components back into a canonical string.",
+    parseQuery: "Parses URL query parameters into a Map<string, string>.",
+    buildQuery: "Encodes a Map<string, string> into a query string.",
+    getParam: 'Returns the value of a query parameter or "".',
+    hasParam: "Returns whether a query parameter key is present.",
+    fromParts: "Constructs a UTC millisecond timestamp from date/time components.",
+    formatIso: "Formats a UTC millisecond timestamp as an ISO-8601 string.",
+    parseIso: "Parses an ISO-8601 timestamp string into Unix epoch milliseconds."
   };
   const description = fn?.description || operationDocs[memberName] || `Provides the ${memberName} operation for values in the ${moduleName} module.`;
   const example = fn?.example;
@@ -3393,17 +3416,26 @@ const $IO = {
         name: "Array",
         category: "Core",
         tagline: "Standard array and list manipulation utilities",
-        description: "High-performance collection methods for arrays including immutable transformation, mapping, filtering, reducing, slicing, and concatenating.",
+        description: "High-performance collection methods for arrays including immutable transformation, mapping, filtering, reducing, slicing, searching, sorting, and range generation.",
         typeDefinition: `type Array<a> = [a]`,
         typeLangSource: `module Array {
-  export extern function len<a>(arr: [a]): number
-  export extern function map<a, b>(arr: [a], fn: (elem: a) => b): [b]
-  export extern function filter<a>(arr: [a], pred: (elem: a) => boolean): [a]
-  export extern function reduce<a, acc>(arr: [a], initial: acc, fn: (accumulator: acc, elem: a) => acc): acc
-  export extern function push<a>(arr: [a], elem: a): [a]
-  export extern function slice<a>(arr: [a], start: number, end: number): [a]
-  export extern function concat<a>(a: [a], b: [a]): [a]
-  export extern function join(arr: [string], separator: string): string
+  export function len<a>(arr: a[]): number
+  export function map<a, b>(arr: a[], f: (x: a) => b): b[]
+  export function filter<a>(arr: a[], pred: (x: a) => boolean): a[]
+  export function reduce<a, b>(arr: a[], init: b, f: (acc: b, x: a) => b): b
+  export function push<a>(arr: a[], val: a): a[]
+  export function slice<a>(arr: a[], start: number, end: number): a[]
+  export function concat<a>(a: a[], b: a[]): a[]
+  export function join<a>(arr: a[], sep: string): string
+  export function reverse<a>(arr: a[]): a[]
+  export function includes<a>(arr: a[], val: a): boolean
+  export function indexOf<a>(arr: a[], val: a): number
+  export function find<a>(arr: a[], pred: (x: a) => boolean): a
+  export function some<a>(arr: a[], pred: (x: a) => boolean): boolean
+  export function every<a>(arr: a[], pred: (x: a) => boolean): boolean
+  export function flatMap<a, b>(arr: a[], f: (x: a) => b[]): b[]
+  export function sort<a>(arr: a[]): a[]
+  export function range(start: number, end: number): number[]
 }`,
         jsSource: `const $Array = {
   len: (arr) => Array.isArray(arr) ? arr.length : 0,
@@ -3413,7 +3445,16 @@ const $IO = {
   push: (arr, elem) => Array.isArray(arr) ? [...arr, elem] : [elem],
   slice: (arr, start, end) => Array.isArray(arr) ? arr.slice(start, end) : [],
   concat: (a, b) => Array.isArray(a) && Array.isArray(b) ? a.concat(b) : [],
-  join: (arr, sep) => Array.isArray(arr) ? arr.join(sep) : ""
+  join: (arr, sep) => Array.isArray(arr) ? arr.join(sep) : "",
+  reverse: (arr) => Array.isArray(arr) ? [...arr].reverse() : [],
+  includes: (arr, val) => Array.isArray(arr) ? arr.includes(val) : false,
+  indexOf: (arr, val) => Array.isArray(arr) ? arr.indexOf(val) : -1,
+  find: (arr, pred) => Array.isArray(arr) ? arr.find(pred) : null,
+  some: (arr, pred) => Array.isArray(arr) ? arr.some(pred) : false,
+  every: (arr, pred) => Array.isArray(arr) ? arr.every(pred) : false,
+  flatMap: (arr, fn) => Array.isArray(arr) ? arr.flatMap(fn) : [],
+  sort: (arr) => Array.isArray(arr) ? [...arr].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : [],
+  range: (start, end) => { const out = []; for (let i = start; i < end; i++) out.push(i); return out; }
 };`,
         functions: [
           {
@@ -3422,7 +3463,7 @@ const $IO = {
             description: "Returns the number of elements in an array.",
             typeLangImpl: "extern function len<a>(arr: [a]): number",
             jsImpl: "(arr) => arr.length",
-            example: "Array.len([1, 2, 3]) // 3"
+            example: "println(to_string(Array.len([1, 2, 3])))"
           },
           {
             name: "map",
@@ -3430,7 +3471,7 @@ const $IO = {
             description: "Creates a new array by applying fn to every element.",
             typeLangImpl: "extern function map<a, b>(arr: [a], fn: (x: a) => b): [b]",
             jsImpl: "(arr, fn) => arr.map(fn)",
-            example: "Array.map([1, 2, 3], (x: number) => x * 2)"
+            example: "let doubled = Array.map([1, 2, 3], fn(x: number) => x * 2)\nprintln(to_string(doubled))"
           },
           {
             name: "filter",
@@ -3438,15 +3479,119 @@ const $IO = {
             description: "Filters array elements matching predicate pred.",
             typeLangImpl: "extern function filter<a>(arr: [a], pred: (x: a) => boolean): [a]",
             jsImpl: "(arr, pred) => arr.filter(pred)",
-            example: "Array.filter([1, 2, 3, 4], (x: number) => x % 2 == 0)"
+            example: "let evens = Array.filter([1, 2, 3, 4], fn(x: number) => x % 2 == 0)\nprintln(to_string(evens))"
           },
           {
             name: "reduce",
-            signature: "reduce<a, acc>(arr: [a], init: acc, fn: (acc: acc, x: a) => acc): acc",
-            description: "Reduces array to a single value using accumulator fn.",
-            typeLangImpl: "extern function reduce<a, acc>(arr: [a], init: acc, fn: (acc: acc, x: a) => acc): acc",
+            signature: "reduce<a, b>(arr: [a], init: b, fn: (acc: b, elem: a) => b): b",
+            description: "Reduces an array to a single value starting from init and folding left with fn.",
+            typeLangImpl: "extern function reduce<a, b>(arr: [a], init: b, fn: (acc: b, elem: a) => b): b",
             jsImpl: "(arr, init, fn) => arr.reduce(fn, init)",
-            example: "Array.reduce([1, 2, 3], 0, (acc: number, x: number) => acc + x)"
+            example: "let sum = Array.reduce([1, 2, 3, 4], 0, fn(acc: number, x: number) => acc + x)\nprintln(to_string(sum))"
+          },
+          {
+            name: "push",
+            signature: "push<a>(arr: [a], elem: a): [a]",
+            description: "Returns a new array with elem appended to the end.",
+            typeLangImpl: "extern function push<a>(arr: [a], elem: a): [a]",
+            jsImpl: "(arr, elem) => [...arr, elem]",
+            example: "println(to_string(Array.push([1, 2], 3)))"
+          },
+          {
+            name: "slice",
+            signature: "slice<a>(arr: [a], start: number, end: number): [a]",
+            description: "Returns a shallow copy of the subarray between start (inclusive) and end (exclusive).",
+            typeLangImpl: "extern function slice<a>(arr: [a], start: number, end: number): [a]",
+            jsImpl: "(arr, start, end) => arr.slice(start, end)",
+            example: "println(to_string(Array.slice([10, 20, 30, 40], 1, 3)))"
+          },
+          {
+            name: "concat",
+            signature: "concat<a>(a: [a], b: [a]): [a]",
+            description: "Concatenates two arrays into a new array preserving order.",
+            typeLangImpl: "extern function concat<a>(a: [a], b: [a]): [a]",
+            jsImpl: "(a, b) => a.concat(b)",
+            example: "println(to_string(Array.concat([1, 2], [3, 4])))"
+          },
+          {
+            name: "join",
+            signature: "join<a>(arr: [a], sep: string): string",
+            description: "Joins array elements into a single string separated by sep.",
+            typeLangImpl: "extern function join<a>(arr: [a], sep: string): string",
+            jsImpl: "(arr, sep) => arr.join(sep)",
+            example: 'println(Array.join(["a", "b", "c"], "-"))'
+          },
+          {
+            name: "reverse",
+            signature: "reverse<a>(arr: [a]): [a]",
+            description: "Returns a new array with elements in reverse order.",
+            typeLangImpl: "extern function reverse<a>(arr: [a]): [a]",
+            jsImpl: "(arr) => [...arr].reverse()",
+            example: "println(to_string(Array.reverse([1, 2, 3])))"
+          },
+          {
+            name: "includes",
+            signature: "includes<a>(arr: [a], val: a): boolean",
+            description: "Reports whether arr contains an element equal to val.",
+            typeLangImpl: "extern function includes<a>(arr: [a], val: a): boolean",
+            jsImpl: "(arr, val) => arr.includes(val)",
+            example: "println(to_string(Array.includes([1, 2, 3], 2)))"
+          },
+          {
+            name: "indexOf",
+            signature: "indexOf<a>(arr: [a], val: a): number",
+            description: "Returns the index of the first occurrence of val, or -1 if absent.",
+            typeLangImpl: "extern function indexOf<a>(arr: [a], val: a): number",
+            jsImpl: "(arr, val) => arr.indexOf(val)",
+            example: 'println(to_string(Array.indexOf(["x", "y", "z"], "y")))'
+          },
+          {
+            name: "find",
+            signature: "find<a>(arr: [a], pred: (x: a) => boolean): a",
+            description: "Returns the first element matching pred.",
+            typeLangImpl: "extern function find<a>(arr: [a], pred: (x: a) => boolean): a",
+            jsImpl: "(arr, pred) => arr.find(pred)",
+            example: "let found = Array.find([3, 7, 10, 14], fn(x: number) => x > 8)\nprintln(to_string(found))"
+          },
+          {
+            name: "some",
+            signature: "some<a>(arr: [a], pred: (x: a) => boolean): boolean",
+            description: "Returns true if at least one element satisfies pred.",
+            typeLangImpl: "extern function some<a>(arr: [a], pred: (x: a) => boolean): boolean",
+            jsImpl: "(arr, pred) => arr.some(pred)",
+            example: "println(to_string(Array.some([1, 3, 4], fn(x: number) => x % 2 == 0)))"
+          },
+          {
+            name: "every",
+            signature: "every<a>(arr: [a], pred: (x: a) => boolean): boolean",
+            description: "Returns true if every element satisfies pred.",
+            typeLangImpl: "extern function every<a>(arr: [a], pred: (x: a) => boolean): boolean",
+            jsImpl: "(arr, pred) => arr.every(pred)",
+            example: "println(to_string(Array.every([2, 4, 6], fn(x: number) => x % 2 == 0)))"
+          },
+          {
+            name: "flatMap",
+            signature: "flatMap<a, b>(arr: [a], fn: (x: a) => [b]): [b]",
+            description: "Maps each element to an array and flattens the result by one level.",
+            typeLangImpl: "extern function flatMap<a, b>(arr: [a], fn: (x: a) => [b]): [b]",
+            jsImpl: "(arr, fn) => arr.flatMap(fn)",
+            example: "println(to_string(Array.flatMap([1, 2, 3], fn(x: number) => [x, x * 10])))"
+          },
+          {
+            name: "sort",
+            signature: "sort<a>(arr: [a]): [a]",
+            description: "Returns a new array sorted in ascending order.",
+            typeLangImpl: "extern function sort<a>(arr: [a]): [a]",
+            jsImpl: "(arr) => [...arr].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))",
+            example: "println(to_string(Array.sort([3, 1, 4, 1, 5])))"
+          },
+          {
+            name: "range",
+            signature: "range(start: number, end: number): [number]",
+            description: "Generates an array of integers from start (inclusive) up to end (exclusive).",
+            typeLangImpl: "extern function range(start: number, end: number): [number]",
+            jsImpl: "(start, end) => Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i)",
+            example: "println(to_string(Array.range(0, 5)))"
           }
         ]
       },
@@ -3454,22 +3599,56 @@ const $IO = {
         id: "String",
         name: "String",
         category: "Core",
-        tagline: "Text manipulation, parsing, and substring operations",
-        description: "Standard string utilities for computing string length, extracting substrings, splitting by delimiters, and parsing numbers.",
+        tagline: "Text manipulation, parsing, searching, and formatting operations",
+        description: "Standard UTF-8 string utilities for length, slicing, splitting, trimming, casing, replacing, padding, character codes, and numeric parsing.",
         typeDefinition: `type String = string`,
         typeLangSource: `module String {
-  export extern function len(s: string): number
-  export extern function slice(s: string, start: number, end: number): string
-  export extern function split(s: string, delimiter: string): [string]
-  export extern function contains(s: string, substr: string): boolean
-  export extern function parseInt(s: string): number
-  export extern function parseFloat(s: string): number
+  export function len(s: string): number
+  export function slice(s: string, start: number, end: number): string
+  export function substring(s: string, start: number, end: number): string
+  export function split(s: string, delim: string): string[]
+  export function contains(s: string, sub: string): boolean
+  export function startsWith(s: string, prefix: string): boolean
+  export function endsWith(s: string, suffix: string): boolean
+  export function indexOf(s: string, needle: string): number
+  export function lastIndexOf(s: string, needle: string): number
+  export function trim(s: string): string
+  export function toUpperCase(s: string): string
+  export function toLowerCase(s: string): string
+  export function concat(a: string, b: string): string
+  export function replace(s: string, search: string, replacement: string): string
+  export function replaceAll(s: string, search: string, replacement: string): string
+  export function repeat(s: string, count: number): string
+  export function padStart(s: string, targetLen: number, pad: string): string
+  export function padEnd(s: string, targetLen: number, pad: string): string
+  export function isEmpty(s: string): boolean
+  export function charCodeAt(s: string, idx: number): number
+  export function fromCharCode(code: number): string
+  export function parseInt(s: string): number
+  export function parseFloat(s: string): number
 }`,
         jsSource: `const $String = {
   len: (s) => String(s).length,
   slice: (s, start, end) => String(s).slice(start, end),
+  substring: (s, start, end) => String(s).substring(start, end),
   split: (s, delim) => String(s).split(delim),
   contains: (s, sub) => String(s).includes(sub),
+  startsWith: (s, prefix) => String(s).startsWith(prefix),
+  endsWith: (s, suffix) => String(s).endsWith(suffix),
+  indexOf: (s, needle) => String(s).indexOf(needle),
+  lastIndexOf: (s, needle) => String(s).lastIndexOf(needle),
+  trim: (s) => String(s).trim(),
+  toUpperCase: (s) => String(s).toUpperCase(),
+  toLowerCase: (s) => String(s).toLowerCase(),
+  concat: (a, b) => String(a) + String(b),
+  replace: (s, search, repl) => String(s).replace(search, repl),
+  replaceAll: (s, search, repl) => String(s).split(search).join(repl),
+  repeat: (s, n) => String(s).repeat(Math.max(0, n)),
+  padStart: (s, len, pad) => String(s).padStart(len, pad),
+  padEnd: (s, len, pad) => String(s).padEnd(len, pad),
+  isEmpty: (s) => String(s).length === 0,
+  charCodeAt: (s, i) => String(s).charCodeAt(i),
+  fromCharCode: (c) => String.fromCharCode(c),
   parseInt: (s) => Number.parseInt(String(s), 10),
   parseFloat: (s) => Number.parseFloat(String(s))
 };`,
@@ -3480,15 +3659,175 @@ const $IO = {
             description: "Returns the character length of a string.",
             typeLangImpl: "extern function len(s: string): number",
             jsImpl: "(s) => String(s).length",
-            example: 'String.len("hello") // 5'
+            example: 'println(to_string(String.len("hello")))'
+          },
+          {
+            name: "slice",
+            signature: "slice(s: string, start: number, end: number): string",
+            description: "Extracts a section of a string from start (inclusive) to end (exclusive).",
+            typeLangImpl: "extern function slice(s: string, start: number, end: number): string",
+            jsImpl: "(s, start, end) => String(s).slice(start, end)",
+            example: 'println(String.slice("TypeLang", 0, 4))'
+          },
+          {
+            name: "substring",
+            signature: "substring(s: string, start: number, end: number): string",
+            description: "Returns the substring between indices start and end.",
+            typeLangImpl: "extern function substring(s: string, start: number, end: number): string",
+            jsImpl: "(s, start, end) => String(s).substring(start, end)",
+            example: 'println(String.substring("TypeLang", 4, 8))'
           },
           {
             name: "split",
-            signature: "split(s: string, delimiter: string): [string]",
-            description: "Splits a string into a list of substrings separated by delimiter.",
-            typeLangImpl: "extern function split(s: string, delimiter: string): [string]",
+            signature: "split(s: string, delim: string): [string]",
+            description: "Splits a string into a list of substrings separated by delim.",
+            typeLangImpl: "extern function split(s: string, delim: string): [string]",
             jsImpl: "(s, delim) => String(s).split(delim)",
-            example: 'String.split("a,b,c", ",") // ["a", "b", "c"]'
+            example: 'println(to_string(String.split("a,b,c", ",")))'
+          },
+          {
+            name: "contains",
+            signature: "contains(s: string, sub: string): boolean",
+            description: "Checks whether sub appears anywhere inside s.",
+            typeLangImpl: "extern function contains(s: string, sub: string): boolean",
+            jsImpl: "(s, sub) => String(s).includes(sub)",
+            example: 'println(to_string(String.contains("hello world", "world")))'
+          },
+          {
+            name: "startsWith",
+            signature: "startsWith(s: string, prefix: string): boolean",
+            description: "Checks whether s begins with prefix.",
+            typeLangImpl: "extern function startsWith(s: string, prefix: string): boolean",
+            jsImpl: "(s, prefix) => String(s).startsWith(prefix)",
+            example: 'println(to_string(String.startsWith("typelang", "type")))'
+          },
+          {
+            name: "endsWith",
+            signature: "endsWith(s: string, suffix: string): boolean",
+            description: "Checks whether s ends with suffix.",
+            typeLangImpl: "extern function endsWith(s: string, suffix: string): boolean",
+            jsImpl: "(s, suffix) => String(s).endsWith(suffix)",
+            example: 'println(to_string(String.endsWith("main.tl", ".tl")))'
+          },
+          {
+            name: "indexOf",
+            signature: "indexOf(s: string, needle: string): number",
+            description: "Returns the index of the first occurrence of needle in s, or -1.",
+            typeLangImpl: "extern function indexOf(s: string, needle: string): number",
+            jsImpl: "(s, needle) => String(s).indexOf(needle)",
+            example: 'println(to_string(String.indexOf("banana", "na")))'
+          },
+          {
+            name: "lastIndexOf",
+            signature: "lastIndexOf(s: string, needle: string): number",
+            description: "Returns the index of the last occurrence of needle in s, or -1.",
+            typeLangImpl: "extern function lastIndexOf(s: string, needle: string): number",
+            jsImpl: "(s, needle) => String(s).lastIndexOf(needle)",
+            example: 'println(to_string(String.lastIndexOf("banana", "na")))'
+          },
+          {
+            name: "trim",
+            signature: "trim(s: string): string",
+            description: "Removes leading and trailing whitespace from s.",
+            typeLangImpl: "extern function trim(s: string): string",
+            jsImpl: "(s) => String(s).trim()",
+            example: 'println(String.trim("  hello  "))'
+          },
+          {
+            name: "toUpperCase",
+            signature: "toUpperCase(s: string): string",
+            description: "Converts all characters in s to uppercase.",
+            typeLangImpl: "extern function toUpperCase(s: string): string",
+            jsImpl: "(s) => String(s).toUpperCase()",
+            example: 'println(String.toUpperCase("hello"))'
+          },
+          {
+            name: "toLowerCase",
+            signature: "toLowerCase(s: string): string",
+            description: "Converts all characters in s to lowercase.",
+            typeLangImpl: "extern function toLowerCase(s: string): string",
+            jsImpl: "(s) => String(s).toLowerCase()",
+            example: 'println(String.toLowerCase("HELLO"))'
+          },
+          {
+            name: "concat",
+            signature: "concat(a: string, b: string): string",
+            description: "Concatenates two strings into one.",
+            typeLangImpl: "extern function concat(a: string, b: string): string",
+            jsImpl: "(a, b) => String(a) + String(b)",
+            example: 'println(String.concat("Type", "Lang"))'
+          },
+          {
+            name: "replace",
+            signature: "replace(s: string, search: string, replacement: string): string",
+            description: "Replaces the first occurrence of search in s with replacement.",
+            typeLangImpl: "extern function replace(s: string, search: string, replacement: string): string",
+            jsImpl: "(s, search, replacement) => String(s).replace(search, replacement)",
+            example: 'println(String.replace("foo bar foo", "foo", "baz"))'
+          },
+          {
+            name: "replaceAll",
+            signature: "replaceAll(s: string, search: string, replacement: string): string",
+            description: "Replaces all occurrences of search in s with replacement.",
+            typeLangImpl: "extern function replaceAll(s: string, search: string, replacement: string): string",
+            jsImpl: "(s, search, replacement) => String(s).split(search).join(replacement)",
+            example: 'println(String.replaceAll("foo bar foo", "foo", "baz"))'
+          },
+          {
+            name: "repeat",
+            signature: "repeat(s: string, count: number): string",
+            description: "Repeats s count times and returns the concatenated result.",
+            typeLangImpl: "extern function repeat(s: string, count: number): string",
+            jsImpl: "(s, count) => String(s).repeat(count)",
+            example: 'println(String.repeat("-", 10))'
+          },
+          {
+            name: "padStart",
+            signature: "padStart(s: string, targetLen: number, pad: string): string",
+            description: "Pads the start of s with pad until the result reaches targetLen.",
+            typeLangImpl: "extern function padStart(s: string, targetLen: number, pad: string): string",
+            jsImpl: "(s, targetLen, pad) => String(s).padStart(targetLen, pad)",
+            example: 'println(String.padStart("42", 5, "0"))'
+          },
+          {
+            name: "padEnd",
+            signature: "padEnd(s: string, targetLen: number, pad: string): string",
+            description: "Pads the end of s with pad until the result reaches targetLen.",
+            typeLangImpl: "extern function padEnd(s: string, targetLen: number, pad: string): string",
+            jsImpl: "(s, targetLen, pad) => String(s).padEnd(targetLen, pad)",
+            example: 'println(String.padEnd("hi", 5, "."))'
+          },
+          {
+            name: "isEmpty",
+            signature: "isEmpty(s: string): boolean",
+            description: "Returns true when s has zero length.",
+            typeLangImpl: "function isEmpty(s: string): boolean { String.len(s) == 0 }",
+            jsImpl: "(s) => String(s).length === 0",
+            example: 'println(to_string(String.isEmpty("")))'
+          },
+          {
+            name: "charCodeAt",
+            signature: "charCodeAt(s: string, idx: number): number",
+            description: "Returns the numeric character code at index idx in s.",
+            typeLangImpl: "extern function charCodeAt(s: string, idx: number): number",
+            jsImpl: "(s, idx) => String(s).charCodeAt(idx)",
+            example: 'println(to_string(String.charCodeAt("A", 0)))'
+          },
+          {
+            name: "fromCharCode",
+            signature: "fromCharCode(code: number): string",
+            description: "Constructs a single-character string from a numeric character code.",
+            typeLangImpl: "extern function fromCharCode(code: number): string",
+            jsImpl: "(code) => String.fromCharCode(code)",
+            example: "println(String.fromCharCode(65))"
+          },
+          {
+            name: "parseInt",
+            signature: "parseInt(s: string): number",
+            description: "Parses a base-10 integer from a string.",
+            typeLangImpl: "extern function parseInt(s: string): number",
+            jsImpl: "(s) => Number.parseInt(String(s), 10)",
+            example: 'println(to_string(String.parseInt("42")))'
           },
           {
             name: "parseFloat",
@@ -3496,7 +3835,7 @@ const $IO = {
             description: "Parses a string into a floating-point number.",
             typeLangImpl: "extern function parseFloat(s: string): number",
             jsImpl: "(s) => Number.parseFloat(String(s))",
-            example: 'String.parseFloat("3.14159") // 3.14159'
+            example: 'println(to_string(String.parseFloat("3.14159")))'
           }
         ]
       },
@@ -3558,7 +3897,55 @@ const $IO = {
             description: "Returns the square root of a number.",
             typeLangImpl: "extern function sqrt(x: number): number",
             jsImpl: "Math.sqrt",
-            example: "Math.sqrt(16) // 4"
+            example: "import Math\nprintln(to_string(Math.sqrt(16)))"
+          },
+          {
+            name: "abs",
+            signature: "abs(x: number): number",
+            description: "Returns the absolute value of x.",
+            typeLangImpl: "extern function abs(x: number): number",
+            jsImpl: "Math.abs",
+            example: "import Math\nprintln(to_string(Math.abs(-42)))"
+          },
+          {
+            name: "floor",
+            signature: "floor(x: number): number",
+            description: "Rounds x down to the nearest integer.",
+            typeLangImpl: "extern function floor(x: number): number",
+            jsImpl: "Math.floor",
+            example: "import Math\nprintln(to_string(Math.floor(3.9)))"
+          },
+          {
+            name: "ceil",
+            signature: "ceil(x: number): number",
+            description: "Rounds x up to the nearest integer.",
+            typeLangImpl: "extern function ceil(x: number): number",
+            jsImpl: "Math.ceil",
+            example: "import Math\nprintln(to_string(Math.ceil(3.1)))"
+          },
+          {
+            name: "round",
+            signature: "round(x: number): number",
+            description: "Rounds x to the nearest integer.",
+            typeLangImpl: "extern function round(x: number): number",
+            jsImpl: "Math.round",
+            example: "import Math\nprintln(to_string(Math.round(3.6)))"
+          },
+          {
+            name: "min",
+            signature: "min(a: number, b: number): number",
+            description: "Returns the smaller of a and b.",
+            typeLangImpl: "extern function min(a: number, b: number): number",
+            jsImpl: "Math.min",
+            example: "import Math\nprintln(to_string(Math.min(10, 4)))"
+          },
+          {
+            name: "max",
+            signature: "max(a: number, b: number): number",
+            description: "Returns the larger of a and b.",
+            typeLangImpl: "extern function max(a: number, b: number): number",
+            jsImpl: "Math.max",
+            example: "import Math\nprintln(to_string(Math.max(10, 4)))"
           },
           {
             name: "pow",
@@ -3566,15 +3953,111 @@ const $IO = {
             description: "Returns base raised to the power of exp.",
             typeLangImpl: "extern function pow(base: number, exp: number): number",
             jsImpl: "Math.pow",
-            example: "Math.pow(2, 8) // 256"
+            example: "import Math\nprintln(to_string(Math.pow(2, 8)))"
+          },
+          {
+            name: "random",
+            signature: "random(): number",
+            description: "Returns a pseudo-random floating-point number in [0, 1).",
+            typeLangImpl: "extern function random(): number",
+            jsImpl: "Math.random",
+            example: "import Math\nprintln(to_string(Math.random()))"
           },
           {
             name: "sin",
-            signature: "sin(rad: number): number",
+            signature: "sin(x: number): number",
             description: "Returns the sine of an angle in radians.",
-            typeLangImpl: "extern function sin(rad: number): number",
+            typeLangImpl: "extern function sin(x: number): number",
             jsImpl: "Math.sin",
-            example: "Math.sin(Math.PI / 2) // 1"
+            example: "import Math\nprintln(to_string(Math.sin(Math.PI / 2)))"
+          },
+          {
+            name: "cos",
+            signature: "cos(x: number): number",
+            description: "Returns the cosine of an angle in radians.",
+            typeLangImpl: "extern function cos(x: number): number",
+            jsImpl: "Math.cos",
+            example: "import Math\nprintln(to_string(Math.cos(0)))"
+          },
+          {
+            name: "atan2",
+            signature: "atan2(y: number, x: number): number",
+            description: "Returns the angle in radians from the positive x-axis to the point (x, y).",
+            typeLangImpl: "extern function atan2(y: number, x: number): number",
+            jsImpl: "Math.atan2",
+            example: "import Math\nprintln(to_string(Math.atan2(1, 1)))"
+          },
+          {
+            name: "log",
+            signature: "log(x: number): number",
+            description: "Returns the natural logarithm (base e) of x.",
+            typeLangImpl: "extern function log(x: number): number",
+            jsImpl: "Math.log",
+            example: "import Math\nprintln(to_string(Math.log(Math.E)))"
+          },
+          {
+            name: "bitwise_and",
+            signature: "bitwise_and(a: number, b: number): number",
+            description: "Computes the 32-bit bitwise AND of a and b.",
+            typeLangImpl: "extern function bitwise_and(a: number, b: number): number",
+            jsImpl: "(a, b) => Number(a) & Number(b)",
+            example: "import Math\nprintln(to_string(Math.bitwise_and(12, 10)))"
+          },
+          {
+            name: "bitwise_or",
+            signature: "bitwise_or(a: number, b: number): number",
+            description: "Computes the 32-bit bitwise OR of a and b.",
+            typeLangImpl: "extern function bitwise_or(a: number, b: number): number",
+            jsImpl: "(a, b) => Number(a) | Number(b)",
+            example: "import Math\nprintln(to_string(Math.bitwise_or(12, 10)))"
+          },
+          {
+            name: "bitwise_xor",
+            signature: "bitwise_xor(a: number, b: number): number",
+            description: "Computes the 32-bit bitwise XOR of a and b.",
+            typeLangImpl: "extern function bitwise_xor(a: number, b: number): number",
+            jsImpl: "(a, b) => Number(a) ^ Number(b)",
+            example: "import Math\nprintln(to_string(Math.bitwise_xor(12, 10)))"
+          },
+          {
+            name: "bitwise_not",
+            signature: "bitwise_not(x: number): number",
+            description: "Computes the 32-bit bitwise NOT (two\u2019s complement inversion) of x.",
+            typeLangImpl: "extern function bitwise_not(x: number): number",
+            jsImpl: "(x) => ~Number(x)",
+            example: "import Math\nprintln(to_string(Math.bitwise_not(0)))"
+          },
+          {
+            name: "bitwise_shl",
+            signature: "bitwise_shl(a: number, b: number): number",
+            description: "Shifts a left by b bits.",
+            typeLangImpl: "extern function bitwise_shl(a: number, b: number): number",
+            jsImpl: "(a, b) => Number(a) << Number(b)",
+            example: "import Math\nprintln(to_string(Math.bitwise_shl(1, 4)))"
+          },
+          {
+            name: "bitwise_shr",
+            signature: "bitwise_shr(a: number, b: number): number",
+            description: "Arithmetic right shift of a by b bits.",
+            typeLangImpl: "extern function bitwise_shr(a: number, b: number): number",
+            jsImpl: "(a, b) => Number(a) >> Number(b)",
+            example: "import Math\nprintln(to_string(Math.bitwise_shr(16, 2)))"
+          },
+          {
+            name: "PI",
+            signature: "PI: number",
+            description: "Ratio of a circle\u2019s circumference to its diameter (3.141592653589793).",
+            typeLangImpl: "export let PI: number = 3.141592653589793",
+            jsImpl: "Math.PI",
+            example: "import Math\nprintln(to_string(Math.PI))"
+          },
+          {
+            name: "E",
+            signature: "E: number",
+            description: "Euler\u2019s number, base of the natural logarithm (2.718281828459045).",
+            typeLangImpl: "export let E: number = 2.718281828459045",
+            jsImpl: "Math.E",
+            example: "import Math\nprintln(to_string(Math.E))"
           }
         ]
       },
@@ -4905,6 +5388,255 @@ type Atomic`,
           { name: "decodeUrl", signature: "decodeUrl(encoded: string): string", description: "Decodes padded or unpadded Base64URL back into UTF-8 text; throws on invalid input.", typeLangImpl: "function decodeUrl(encoded: string): string", jsImpl: "(s) => $Base64.decodeUrl(s)", example: 'Base64.decodeUrl("YStiL2M_") // "a+b/c?"' },
           { name: "isValid", signature: "isValid(input: string): boolean", description: "Returns true if input is valid standard Base64 or Base64URL.", typeLangImpl: "function isValid(input: string): boolean", jsImpl: "(s) => $Base64.isValid(s)", example: 'Base64.isValid("aGVsbG8=") // true' }
         ]
+      },
+      {
+        id: "URL",
+        name: "URL",
+        category: "Runtime",
+        tagline: "Portable URL parsing, formatting, and query-string utilities",
+        description: "Zero-dependency URL parser, formatter, percent encoder/decoder, and query-string inspector across browser, Node, C11, LLVM IR, WASM, and evaluator runtimes.",
+        typeDefinition: `type UrlParts = {
+  protocol: string,
+  host: string,
+  hostname: string,
+  port: string,
+  pathname: string,
+  search: string,
+  hash: string,
+  origin: string
+}`,
+        typeLangSource: `module URL {
+  export function parse(raw: string): UrlParts
+  export function format(parts: UrlParts): string
+  export function encode(input: string): string
+  export function decode(encoded: string): string
+  export function parseQuery(input: string): Map<string, string>
+  export function buildQuery(params: Map<string, string>): string
+  export function getParam(urlOrQuery: string, key: string): string
+  export function hasParam(urlOrQuery: string, key: string): boolean
+  export function isValid(raw: string): boolean
+}`,
+        jsSource: `const $URL = { parse, format, encode, decode, parseQuery, buildQuery, getParam, hasParam, isValid };`,
+        functions: [
+          { name: "parse", signature: "parse(raw: string): UrlParts", description: "Parses a URL string into protocol, host, hostname, port, pathname, search, hash, and origin fields.", typeLangImpl: "function parse(raw: string): UrlParts", jsImpl: "(s) => $URL.parse(s)", example: 'URL.parse("https://example.com:8443/api?v=2#top").hostname // "example.com"' },
+          { name: "format", signature: "format(parts: UrlParts): string", description: "Formats a UrlParts record back into a canonical URL string.", typeLangImpl: "function format(parts: UrlParts): string", jsImpl: "(p) => $URL.format(p)", example: 'URL.format(URL.parse("https://example.com/a?x=1"))' },
+          { name: "encode", signature: "encode(input: string): string", description: "Percent-encodes a URI component string using uppercase UTF-8 hex escapes.", typeLangImpl: "function encode(input: string): string", jsImpl: "(s) => $URL.encode(s)", example: 'URL.encode("hello world") // "hello%20world"' },
+          { name: "decode", signature: "decode(encoded: string): string", description: 'Decodes a percent-encoded URI component string (preserving literal "+").', typeLangImpl: "function decode(encoded: string): string", jsImpl: "(s) => $URL.decode(s)", example: 'URL.decode("hello%20world") // "hello world"' },
+          { name: "parseQuery", signature: "parseQuery(input: string): Map<string, string>", description: "Parses query parameters from a query string or full URL into a Map<string, string>.", typeLangImpl: "function parseQuery(input: string): Map<string, string>", jsImpl: "(s) => $URL.parseQuery(s)", example: 'URL.parseQuery("?page=2&sort=asc")' },
+          { name: "buildQuery", signature: "buildQuery(params: Map<string, string>): string", description: "Serializes a Map<string, string> into an encoded key=value query string.", typeLangImpl: "function buildQuery(params: Map<string, string>): string", jsImpl: "(m) => $URL.buildQuery(m)", example: 'URL.buildQuery(Map.set(Map.new(), "q", "type lang"))' },
+          { name: "getParam", signature: "getParam(urlOrQuery: string, key: string): string", description: 'Returns the value for the given query parameter key, or "" if missing.', typeLangImpl: "function getParam(urlOrQuery: string, key: string): string", jsImpl: "(u, k) => $URL.getParam(u, k)", example: 'URL.getParam("https://x.test/?lang=tl", "lang") // "tl"' },
+          { name: "hasParam", signature: "hasParam(urlOrQuery: string, key: string): boolean", description: "Returns true if the query parameter key is present in the URL or query string.", typeLangImpl: "function hasParam(urlOrQuery: string, key: string): boolean", jsImpl: "(u, k) => $URL.hasParam(u, k)", example: 'URL.hasParam("https://x.test/?debug", "debug") // true' },
+          { name: "isValid", signature: "isValid(raw: string): boolean", description: "Returns true if raw parses into a URL with a valid scheme and non-empty hostname.", typeLangImpl: "function isValid(raw: string): boolean", jsImpl: "(s) => $URL.isValid(s)", example: 'URL.isValid("https://typelang.dev") // true' }
+        ]
+      },
+      {
+        id: "Time",
+        name: "Time",
+        category: "Runtime",
+        tagline: "Portable UTC calendar math, ISO-8601 parsing, and monotonic helpers",
+        description: "Deterministic UTC timestamp construction, field extraction, ISO-8601 formatting/parsing, and duration arithmetic across all targets.",
+        typeDefinition: `module Time`,
+        typeLangSource: `module Time {
+  export function now(): number
+  export function nowSeconds(): number
+  export function fromParts(year: number, month: number, day: number, hours: number, minutes: number, seconds: number): number
+  export function year(ms: number): number
+  export function month(ms: number): number
+  export function day(ms: number): number
+  export function hours(ms: number): number
+  export function minutes(ms: number): number
+  export function seconds(ms: number): number
+  export function weekday(ms: number): number
+  export function formatIso(ms: number): string
+  export function parseIso(iso: string): number
+  export function addSeconds(ms: number, sec: number): number
+  export function addMinutes(ms: number, min: number): number
+  export function addHours(ms: number, hrs: number): number
+  export function addDays(ms: number, days: number): number
+  export function diffMs(a: number, b: number): number
+  export function sleep(ms: number): void
+}`,
+        jsSource: `const $Time = { now, nowSeconds, fromParts, year, month, day, hours, minutes, seconds, weekday, formatIso, parseIso, addSeconds, addMinutes, addHours, addDays, diffMs, sleep };`,
+        functions: [
+          { name: "now", signature: "now(): number", description: "Returns the current Unix epoch time in milliseconds.", typeLangImpl: "function now(): number", jsImpl: "() => $Time.now()", example: "let ts = Time.now()" },
+          { name: "nowSeconds", signature: "nowSeconds(): number", description: "Returns the current Unix epoch time in whole seconds.", typeLangImpl: "function nowSeconds(): number", jsImpl: "() => $Time.nowSeconds()", example: "let sec = Time.nowSeconds()" },
+          { name: "fromParts", signature: "fromParts(year: number, month: number, day: number, hours: number, minutes: number, seconds: number): number", description: "Constructs a UTC epoch timestamp (in milliseconds) from calendar components.", typeLangImpl: "function fromParts(year: number, month: number, day: number, hours: number, minutes: number, seconds: number): number", jsImpl: "(y, mo, d, h, mi, s) => $Time.fromParts(y, mo, d, h, mi, s)", example: "Time.fromParts(2026, 6, 15, 14, 30, 45)" },
+          { name: "year", signature: "year(ms: number): number", description: "Extracts the 4-digit UTC year from a timestamp in milliseconds.", typeLangImpl: "function year(ms: number): number", jsImpl: "(ms) => $Time.year(ms)", example: "Time.year(1781533845000) // 2026" },
+          { name: "month", signature: "month(ms: number): number", description: "Extracts the 1-based UTC month (1..12) from a timestamp in milliseconds.", typeLangImpl: "function month(ms: number): number", jsImpl: "(ms) => $Time.month(ms)", example: "Time.month(1781533845000) // 6" },
+          { name: "day", signature: "day(ms: number): number", description: "Extracts the 1-based UTC day of month (1..31) from a timestamp in milliseconds.", typeLangImpl: "function day(ms: number): number", jsImpl: "(ms) => $Time.day(ms)", example: "Time.day(1781533845000) // 15" },
+          { name: "hours", signature: "hours(ms: number): number", description: "Extracts the UTC hour (0..23) from a timestamp in milliseconds.", typeLangImpl: "function hours(ms: number): number", jsImpl: "(ms) => $Time.hours(ms)", example: "Time.hours(1781533845000) // 14" },
+          { name: "minutes", signature: "minutes(ms: number): number", description: "Extracts the UTC minute (0..59) from a timestamp in milliseconds.", typeLangImpl: "function minutes(ms: number): number", jsImpl: "(ms) => $Time.minutes(ms)", example: "Time.minutes(1781533845000) // 30" },
+          { name: "seconds", signature: "seconds(ms: number): number", description: "Extracts the UTC second (0..59) from a timestamp in milliseconds.", typeLangImpl: "function seconds(ms: number): number", jsImpl: "(ms) => $Time.seconds(ms)", example: "Time.seconds(1781533845000) // 45" },
+          { name: "weekday", signature: "weekday(ms: number): number", description: "Returns the UTC day of week (0 = Sunday .. 6 = Saturday).", typeLangImpl: "function weekday(ms: number): number", jsImpl: "(ms) => $Time.weekday(ms)", example: "Time.weekday(0) // 4" },
+          { name: "formatIso", signature: "formatIso(ms: number): string", description: "Formats a UTC millisecond timestamp as an ISO-8601 UTC string (YYYY-MM-DDTHH:mm:ss.sssZ).", typeLangImpl: "function formatIso(ms: number): string", jsImpl: "(ms) => $Time.formatIso(ms)", example: 'Time.formatIso(0) // "1970-01-01T00:00:00.000Z"' },
+          { name: "parseIso", signature: "parseIso(iso: string): number", description: "Parses an ISO-8601 timestamp string into Unix epoch milliseconds (0 if invalid).", typeLangImpl: "function parseIso(iso: string): number", jsImpl: "(s) => $Time.parseIso(s)", example: 'Time.parseIso("2026-06-15T14:30:45.000Z")' },
+          { name: "addSeconds", signature: "addSeconds(ms: number, sec: number): number", description: "Adds sec seconds to a millisecond timestamp.", typeLangImpl: "function addSeconds(ms: number, sec: number): number", jsImpl: "(ms, s) => $Time.addSeconds(ms, s)", example: "Time.addSeconds(0, 30) // 30000" },
+          { name: "addMinutes", signature: "addMinutes(ms: number, min: number): number", description: "Adds min minutes to a millisecond timestamp.", typeLangImpl: "function addMinutes(ms: number, min: number): number", jsImpl: "(ms, m) => $Time.addMinutes(ms, m)", example: "Time.addMinutes(0, 5) // 300000" },
+          { name: "addHours", signature: "addHours(ms: number, hrs: number): number", description: "Adds hrs hours to a millisecond timestamp.", typeLangImpl: "function addHours(ms: number, hrs: number): number", jsImpl: "(ms, h) => $Time.addHours(ms, h)", example: "Time.addHours(0, 2) // 7200000" },
+          { name: "addDays", signature: "addDays(ms: number, days: number): number", description: "Adds days days (86,400,000 ms each) to a millisecond timestamp.", typeLangImpl: "function addDays(ms: number, days: number): number", jsImpl: "(ms, d) => $Time.addDays(ms, d)", example: "Time.addDays(0, 1) // 86400000" },
+          { name: "diffMs", signature: "diffMs(a: number, b: number): number", description: "Returns the difference (a - b) between two millisecond timestamps.", typeLangImpl: "function diffMs(a: number, b: number): number", jsImpl: "(a, b) => $Time.diffMs(a, b)", example: "Time.diffMs(5000, 1200) // 3800" },
+          { name: "sleep", signature: "sleep(ms: number): void", description: "Pauses execution for the requested duration in milliseconds.", typeLangImpl: "function sleep(ms: number): void", jsImpl: "(ms) => $Time.sleep(ms)", example: "Time.sleep(10)" }
+        ]
+      },
+      {
+        id: "Map",
+        name: "Map",
+        category: "Core",
+        tagline: "Insertion-order string-keyed hash map available in the global prelude",
+        description: "Mutable string-keyed dictionary preserving insertion order. Backed by native hash maps on LLVM/C11/WASM and ES Map on JS/Node runtimes.",
+        typeDefinition: `type Map`,
+        typeLangSource: `module Map {
+  export function new(): Map
+  export function set<v>(m: Map, key: string, val: v): Map
+  export function get<v>(m: Map, key: string): v
+  export function has(m: Map, key: string): boolean
+  export function delete(m: Map, key: string): boolean
+  export function keys(m: Map): string[]
+  export function values<v>(m: Map): v[]
+  export function entries<v>(m: Map): v[]
+  export function size(m: Map): number
+  export function clear(m: Map): void
+}`,
+        jsSource: `const $Map = {
+  new: () => new Map(),
+  set: (m, k, v) => { m.set(String(k), v); return m; },
+  get: (m, k) => m.get(String(k)),
+  has: (m, k) => m.has(String(k)),
+  delete: (m, k) => m.delete(String(k)),
+  keys: (m) => Array.from(m.keys()),
+  values: (m) => Array.from(m.values()),
+  entries: (m) => Array.from(m.entries()),
+  size: (m) => m.size,
+  clear: (m) => { m.clear(); }
+};`,
+        functions: [
+          { name: "new", signature: "new(): Map", description: "Creates a new empty Map.", typeLangImpl: "function new(): Map", jsImpl: "() => new Map()", example: 'let m = Map.new()\nMap.set(m, "lang", "TypeLang")\nprintln(Map.get(m, "lang"))' },
+          { name: "set", signature: "set<v>(m: Map, key: string, val: v): Map", description: "Inserts or updates key with val in m and returns m.", typeLangImpl: "function set<v>(m: Map, key: string, val: v): Map", jsImpl: "(m, k, v) => m.set(String(k), v)", example: 'let m = Map.new()\nMap.set(m, "a", 1)\nMap.set(m, "b", 2)\nprintln(to_string(Map.size(m)))' },
+          { name: "get", signature: "get<v>(m: Map, key: string): v", description: "Retrieves the value stored under key in m.", typeLangImpl: "function get<v>(m: Map, key: string): v", jsImpl: "(m, k) => m.get(String(k))", example: 'let m = Map.new()\nMap.set(m, "port", 3000)\nprintln(to_string(Map.get(m, "port")))' },
+          { name: "has", signature: "has(m: Map, key: string): boolean", description: "Returns true if key exists in m.", typeLangImpl: "function has(m: Map, key: string): boolean", jsImpl: "(m, k) => m.has(String(k))", example: 'let m = Map.new()\nMap.set(m, "ok", true)\nprintln(to_string(Map.has(m, "ok")))' },
+          { name: "delete", signature: "delete(m: Map, key: string): boolean", description: "Removes key from m and returns true if it was present.", typeLangImpl: "function delete(m: Map, key: string): boolean", jsImpl: "(m, k) => m.delete(String(k))", example: 'let m = Map.new()\nMap.set(m, "tmp", 1)\nprintln(to_string(Map.delete(m, "tmp")))' },
+          { name: "keys", signature: "keys(m: Map): [string]", description: "Returns all keys in insertion order.", typeLangImpl: "function keys(m: Map): string[]", jsImpl: "(m) => Array.from(m.keys())", example: 'let m = Map.new()\nMap.set(m, "x", 10)\nMap.set(m, "y", 20)\nprintln(to_string(Map.keys(m)))' },
+          { name: "values", signature: "values<v>(m: Map): [v]", description: "Returns all values in insertion order.", typeLangImpl: "function values<v>(m: Map): v[]", jsImpl: "(m) => Array.from(m.values())", example: 'let m = Map.new()\nMap.set(m, "x", 10)\nMap.set(m, "y", 20)\nprintln(to_string(Map.values(m)))' },
+          { name: "entries", signature: "entries<v>(m: Map): [v]", description: "Returns all [key, value] entries in insertion order.", typeLangImpl: "function entries<v>(m: Map): v[]", jsImpl: "(m) => Array.from(m.entries())", example: 'let m = Map.new()\nMap.set(m, "k", "v")\nprintln(to_string(Map.entries(m)))' },
+          { name: "size", signature: "size(m: Map): number", description: "Returns the number of key-value pairs stored in m.", typeLangImpl: "function size(m: Map): number", jsImpl: "(m) => m.size", example: 'let m = Map.new()\nMap.set(m, "a", 1)\nprintln(to_string(Map.size(m)))' },
+          { name: "clear", signature: "clear(m: Map): void", description: "Removes all entries from m.", typeLangImpl: "function clear(m: Map): void", jsImpl: "(m) => { m.clear(); }", example: 'let m = Map.new()\nMap.set(m, "a", 1)\nMap.clear(m)\nprintln(to_string(Map.size(m)))' }
+        ]
+      },
+      {
+        id: "Set",
+        name: "Set",
+        category: "Core",
+        tagline: "Insertion-order collection of unique values in the global prelude",
+        description: "Hash set preserving insertion order for fast membership checks and deduplication across JS, Node, LLVM, C11, and WASM targets.",
+        typeDefinition: `type Set`,
+        typeLangSource: `module Set {
+  export function new(): Set
+  export function add<v>(s: Set, val: v): Set
+  export function has<v>(s: Set, val: v): boolean
+  export function delete<v>(s: Set, val: v): boolean
+  export function values<v>(s: Set): v[]
+  export function size(s: Set): number
+  export function clear(s: Set): void
+}`,
+        jsSource: `const $Set = {
+  new: () => new Set(),
+  add: (s, v) => { s.add(v); return s; },
+  has: (s, v) => s.has(v),
+  delete: (s, v) => s.delete(v),
+  values: (s) => Array.from(s.values()),
+  size: (s) => s.size,
+  clear: (s) => { s.clear(); }
+};`,
+        functions: [
+          { name: "new", signature: "new(): Set", description: "Creates a new empty Set.", typeLangImpl: "function new(): Set", jsImpl: "() => new Set()", example: 'let s = Set.new()\nSet.add(s, "alpha")\nprintln(to_string(Set.size(s)))' },
+          { name: "add", signature: "add<v>(s: Set, val: v): Set", description: "Adds val to s if not already present and returns s.", typeLangImpl: "function add<v>(s: Set, val: v): Set", jsImpl: "(s, v) => { s.add(v); return s; }", example: "let s = Set.new()\nSet.add(s, 1)\nSet.add(s, 1)\nprintln(to_string(Set.size(s)))" },
+          { name: "has", signature: "has<v>(s: Set, val: v): boolean", description: "Returns true if val is a member of s.", typeLangImpl: "function has<v>(s: Set, val: v): boolean", jsImpl: "(s, v) => s.has(v)", example: 'let s = Set.new()\nSet.add(s, "ok")\nprintln(to_string(Set.has(s, "ok")))' },
+          { name: "delete", signature: "delete<v>(s: Set, val: v): boolean", description: "Removes val from s and returns true if it was present.", typeLangImpl: "function delete<v>(s: Set, val: v): boolean", jsImpl: "(s, v) => s.delete(v)", example: 'let s = Set.new()\nSet.add(s, "x")\nprintln(to_string(Set.delete(s, "x")))' },
+          { name: "values", signature: "values<v>(s: Set): [v]", description: "Returns an array containing all members of s in insertion order.", typeLangImpl: "function values<v>(s: Set): v[]", jsImpl: "(s) => Array.from(s.values())", example: 'let s = Set.new()\nSet.add(s, "a")\nSet.add(s, "b")\nprintln(to_string(Set.values(s)))' },
+          { name: "size", signature: "size(s: Set): number", description: "Returns the number of unique values stored in s.", typeLangImpl: "function size(s: Set): number", jsImpl: "(s) => s.size", example: "let s = Set.new()\nSet.add(s, 42)\nprintln(to_string(Set.size(s)))" },
+          { name: "clear", signature: "clear(s: Set): void", description: "Removes all values from s.", typeLangImpl: "function clear(s: Set): void", jsImpl: "(s) => { s.clear(); }", example: "let s = Set.new()\nSet.add(s, 1)\nSet.clear(s)\nprintln(to_string(Set.size(s)))" }
+        ]
+      },
+      {
+        id: "JSON",
+        name: "JSON",
+        category: "Core",
+        tagline: "Portable JSON parsing and serialization",
+        description: "Recursive-descent JSON parser and serializer backed by thin native/WASM intrinsics and standard JSON in JS/Node.",
+        typeDefinition: `module JSON`,
+        typeLangSource: `module JSON {
+  export function parse<a>(src: string): a
+  export function stringify<a>(val: a): string
+}`,
+        jsSource: `const $JSON = {
+  parse: (src) => JSON.parse(String(src)),
+  stringify: (val) => JSON.stringify(val)
+};`,
+        functions: [
+          { name: "parse", signature: "parse<a>(src: string): a", description: "Parses a JSON string into a TypeLang value.", typeLangImpl: "function parse<a>(src: string): a", jsImpl: "(src) => JSON.parse(String(src))", example: 'import JSON\nlet data = JSON.parse("[1, 2, 3]")\nprintln(to_string(data))' },
+          { name: "stringify", signature: "stringify<a>(val: a): string", description: "Serializes a TypeLang value to a compact JSON string.", typeLangImpl: "function stringify<a>(val: a): string", jsImpl: "(val) => JSON.stringify(val)", example: "import JSON\nprintln(JSON.stringify([1, 2, 3]))" }
+        ]
+      },
+      {
+        id: "OS",
+        name: "OS",
+        category: "Runtime",
+        tagline: "Process arguments, environment variables, sleep, and exit",
+        description: "Cross-target operating system helpers for inspecting CLI arguments, reading environment variables, pausing execution, and exiting with a status code.",
+        typeDefinition: `module OS`,
+        typeLangSource: `module OS {
+  export function args(): string[]
+  export function argCount(): number
+  export function env(name: string): string
+  export function exit(code: number): void
+  export function sleep(ms: number): void
+}`,
+        jsSource: `const $OS = {
+  args: () => (typeof process !== "undefined" ? process.argv.slice(2) : []),
+  argCount: () => (typeof process !== "undefined" ? Math.max(0, process.argv.length - 2) : 0),
+  env: (name) => (typeof process !== "undefined" && process.env[name] ? process.env[name] : ""),
+  exit: (code) => { if (typeof process !== "undefined") process.exit(code); },
+  sleep: (_ms) => {}
+};`,
+        functions: [
+          { name: "args", signature: "args(): [string]", description: "Returns the command-line arguments passed to the program.", typeLangImpl: "function args(): string[]", jsImpl: "() => process.argv.slice(2)", example: "import OS\nprintln(to_string(OS.args()))" },
+          { name: "argCount", signature: "argCount(): number", description: "Returns the number of command-line arguments.", typeLangImpl: "function argCount(): number", jsImpl: "() => process.argv.length - 2", example: "import OS\nprintln(to_string(OS.argCount()))" },
+          { name: "env", signature: "env(name: string): string", description: 'Reads an environment variable by name, or "" when unset.', typeLangImpl: "function env(name: string): string", jsImpl: '(name) => process.env[name] ?? ""', example: 'import OS\nprintln(OS.env("HOME"))' },
+          { name: "exit", signature: "exit(code: number): void", description: "Terminates the process with the given numeric exit code.", typeLangImpl: "function exit(code: number): void", jsImpl: "(code) => process.exit(code)", example: "import OS\nOS.exit(0)" },
+          { name: "sleep", signature: "sleep(ms: number): void", description: "Blocks execution for the specified number of milliseconds.", typeLangImpl: "function sleep(ms: number): void", jsImpl: "(ms) => sleepSync(ms)", example: "import OS\nOS.sleep(50)" }
+        ]
+      },
+      {
+        id: "FS",
+        name: "FS",
+        category: "Runtime",
+        tagline: "Portable filesystem read, write, and directory operations",
+        description: "POSIX filesystem helpers for reading and writing text files, checking existence, listing directories, creating directories, and deleting files. Safely stubbed on freestanding WASM.",
+        typeDefinition: `module FS`,
+        typeLangSource: `module FS {
+  export function readFile(path: string): string
+  export function writeFile(path: string, content: string): void
+  export function exists(path: string): boolean
+  export function readDir(path: string): string[]
+  export function mkdir(path: string): boolean
+  export function remove(path: string): boolean
+}`,
+        jsSource: `const $FS = {
+  readFile: (p) => fs.readFileSync(p, "utf8"),
+  writeFile: (p, c) => fs.writeFileSync(p, c, "utf8"),
+  exists: (p) => fs.existsSync(p),
+  readDir: (p) => fs.readdirSync(p),
+  mkdir: (p) => { fs.mkdirSync(p, { recursive: true }); return true; },
+  remove: (p) => { fs.rmSync(p, { force: true }); return true; }
+};`,
+        functions: [
+          { name: "readFile", signature: "readFile(path: string): string", description: "Reads the entire UTF-8 contents of the file at path.", typeLangImpl: "function readFile(path: string): string", jsImpl: '(p) => fs.readFileSync(p, "utf8")', example: 'import FS\nlet text = FS.readFile("README.md")\nprintln(text)' },
+          { name: "writeFile", signature: "writeFile(path: string, content: string): void", description: "Writes content as UTF-8 text to the file at path, creating or truncating it.", typeLangImpl: "function writeFile(path: string, content: string): void", jsImpl: '(p, c) => fs.writeFileSync(p, c, "utf8")', example: 'import FS\nFS.writeFile("out.txt", "hello")' },
+          { name: "exists", signature: "exists(path: string): boolean", description: "Checks whether a file or directory exists at path.", typeLangImpl: "function exists(path: string): boolean", jsImpl: "(p) => fs.existsSync(p)", example: 'import FS\nprintln(to_string(FS.exists("out.txt")))' },
+          { name: "readDir", signature: "readDir(path: string): [string]", description: "Lists entry names in the directory at path.", typeLangImpl: "function readDir(path: string): string[]", jsImpl: "(p) => fs.readdirSync(p)", example: 'import FS\nprintln(to_string(FS.readDir(".")))' },
+          { name: "mkdir", signature: "mkdir(path: string): boolean", description: "Creates a directory at path and returns true on success.", typeLangImpl: "function mkdir(path: string): boolean", jsImpl: "(p) => { fs.mkdirSync(p, { recursive: true }); return true; }", example: 'import FS\nprintln(to_string(FS.mkdir("tmp")))' },
+          { name: "remove", signature: "remove(path: string): boolean", description: "Deletes the file at path and returns true if removed.", typeLangImpl: "function remove(path: string): boolean", jsImpl: "(p) => { fs.rmSync(p, { force: true }); return true; }", example: 'import FS\nprintln(to_string(FS.remove("out.txt")))' }
+        ]
       }
     ];
     ROOT_BUILTIN_DOC_COMMENTS = {
@@ -5857,7 +6589,283 @@ function decodeNormalizedBase64(clean) {
   }
   return decodeUtf8Bytes(out);
 }
-function registerPathAndBase64Types(registerStdModule) {
+function isUrlUnreserved(b) {
+  return b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b === 45 || b === 95 || b === 46 || b === 126;
+}
+function urlHexVal(ch) {
+  if (ch >= 48 && ch <= 57) return ch - 48;
+  if (ch >= 65 && ch <= 70) return ch - 65 + 10;
+  if (ch >= 97 && ch <= 102) return ch - 97 + 10;
+  return -1;
+}
+function urlEncode(input) {
+  const bytes = encodeUtf8Bytes(String(input ?? ""));
+  const HEX = "0123456789ABCDEF";
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (isUrlUnreserved(b)) {
+      out += String.fromCharCode(b);
+    } else {
+      out += "%" + HEX[b >> 4 & 15] + HEX[b & 15];
+    }
+  }
+  return out;
+}
+function urlDecodeImpl(input, plusAsSpace) {
+  const s = String(input ?? "");
+  const bytes = [];
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    if (plusAsSpace && ch === 43) {
+      bytes.push(32);
+    } else if (ch === 37 && i + 2 < s.length) {
+      const h1 = urlHexVal(s.charCodeAt(i + 1));
+      const h2 = urlHexVal(s.charCodeAt(i + 2));
+      if (h1 >= 0 && h2 >= 0) {
+        bytes.push(h1 << 4 | h2);
+        i += 2;
+        continue;
+      }
+      bytes.push(ch);
+    } else if (ch < 128) {
+      bytes.push(ch);
+    } else {
+      const sub = encodeUtf8Bytes(s[i]);
+      for (let j = 0; j < sub.length; j++) bytes.push(sub[j]);
+    }
+  }
+  return decodeUtf8Bytes(new Uint8Array(bytes));
+}
+function urlDecode(input) {
+  return urlDecodeImpl(input, false);
+}
+function urlParse(rawInput) {
+  const empty = {
+    protocol: "",
+    host: "",
+    hostname: "",
+    port: "",
+    pathname: "",
+    search: "",
+    hash: "",
+    origin: ""
+  };
+  let s = String(rawInput ?? "").trim();
+  const schemeSep = s.indexOf("://");
+  if (schemeSep <= 0) return empty;
+  const scheme = s.slice(0, schemeSep);
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme)) return empty;
+  const protocol = `${scheme.toLowerCase()}:`;
+  s = s.slice(schemeSep + 3);
+  let hash = "";
+  const hashIdx = s.indexOf("#");
+  if (hashIdx >= 0) {
+    hash = s.slice(hashIdx);
+    s = s.slice(0, hashIdx);
+  }
+  let search = "";
+  const queryIdx = s.indexOf("?");
+  if (queryIdx >= 0) {
+    search = s.slice(queryIdx);
+    s = s.slice(0, queryIdx);
+  }
+  let pathname = "/";
+  const slashIdx = s.indexOf("/");
+  let authority = s;
+  if (slashIdx >= 0) {
+    pathname = s.slice(slashIdx) || "/";
+    authority = s.slice(0, slashIdx);
+  }
+  const atIdx = authority.lastIndexOf("@");
+  if (atIdx >= 0) {
+    authority = authority.slice(atIdx + 1);
+  }
+  let hostname = "";
+  let port = "";
+  if (authority.startsWith("[")) {
+    const closeIdx = authority.indexOf("]");
+    if (closeIdx > 0) {
+      hostname = authority.slice(0, closeIdx + 1).toLowerCase();
+      if (closeIdx + 1 < authority.length && authority[closeIdx + 1] === ":") {
+        port = authority.slice(closeIdx + 2);
+      }
+    } else {
+      hostname = authority.toLowerCase();
+    }
+  } else {
+    const colonIdx = authority.lastIndexOf(":");
+    if (colonIdx >= 0) {
+      hostname = authority.slice(0, colonIdx).toLowerCase();
+      port = authority.slice(colonIdx + 1);
+    } else {
+      hostname = authority.toLowerCase();
+    }
+  }
+  if (protocol === "http:" && port === "80" || protocol === "https:" && port === "443" || protocol === "ws:" && port === "80" || protocol === "wss:" && port === "443") {
+    port = "";
+  }
+  const host = port ? `${hostname}:${port}` : hostname;
+  const origin = host ? `${protocol}//${host}` : "";
+  return { protocol, host, hostname, port, pathname, search, hash, origin };
+}
+function urlFormat(parts) {
+  const rawProto = String(parts?.protocol ?? "");
+  const proto = rawProto ? rawProto.endsWith(":") ? rawProto : `${rawProto}:` : "";
+  const rawHost = String(parts?.host ?? "");
+  const rawHostname = String(parts?.hostname ?? "");
+  const rawPort = String(parts?.port ?? "");
+  const authority = rawHost || (rawPort ? `${rawHostname}:${rawPort}` : rawHostname);
+  const rawPath = String(parts?.pathname ?? "");
+  const pathname = rawPath ? rawPath.startsWith("/") ? rawPath : `/${rawPath}` : "/";
+  const rawSearch = String(parts?.search ?? "");
+  const search = rawSearch ? rawSearch.startsWith("?") ? rawSearch : `?${rawSearch}` : "";
+  const rawHash = String(parts?.hash ?? "");
+  const hash = rawHash ? rawHash.startsWith("#") ? rawHash : `#${rawHash}` : "";
+  if (!proto && !authority) return `${pathname}${search}${hash}`;
+  return `${proto}//${authority}${pathname}${search}${hash}`;
+}
+function urlParseQueryPairs(input) {
+  let s = String(input ?? "");
+  const qIdx = s.indexOf("?");
+  if (qIdx >= 0) s = s.slice(qIdx + 1);
+  const hIdx = s.indexOf("#");
+  if (hIdx >= 0) s = s.slice(0, hIdx);
+  if (s.startsWith("?")) s = s.slice(1);
+  if (!s) return [];
+  const out = [];
+  for (const part of s.split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    if (eq >= 0) {
+      out.push([urlDecodeImpl(part.slice(0, eq), true), urlDecodeImpl(part.slice(eq + 1), true)]);
+    } else {
+      out.push([urlDecodeImpl(part, true), ""]);
+    }
+  }
+  return out;
+}
+function urlParseQuery(input) {
+  const m = /* @__PURE__ */ new Map();
+  for (const [k, v] of urlParseQueryPairs(input)) {
+    m.set(k, v);
+  }
+  return m;
+}
+function urlBuildQueryFromEntries(entries) {
+  const parts = [];
+  for (const [k, v] of entries) {
+    parts.push(`${urlEncode(String(k))}=${urlEncode(String(v ?? ""))}`);
+  }
+  return parts.join("&");
+}
+function urlGetParam(urlOrQuery, key) {
+  const target = String(key ?? "");
+  let found = "";
+  for (const [k, v] of urlParseQueryPairs(urlOrQuery)) {
+    if (k === target) found = v;
+  }
+  return found;
+}
+function urlHasParam(urlOrQuery, key) {
+  const target = String(key ?? "");
+  for (const [k] of urlParseQueryPairs(urlOrQuery)) {
+    if (k === target) return true;
+  }
+  return false;
+}
+function urlIsValid(raw) {
+  const p = urlParse(raw);
+  return p.protocol.length > 0 && p.hostname.length > 0;
+}
+function timeNow() {
+  return Date.now();
+}
+function timeNowSeconds() {
+  return Math.floor(Date.now() / 1e3);
+}
+function timeFromParts(year, month, day, hours, minutes, seconds) {
+  return Date.UTC(
+    Math.trunc(year),
+    Math.trunc(month) - 1,
+    Math.trunc(day),
+    Math.trunc(hours),
+    Math.trunc(minutes),
+    Math.trunc(seconds),
+    0
+  );
+}
+function timeYear(ms) {
+  return new Date(Number(ms)).getUTCFullYear();
+}
+function timeMonth(ms) {
+  return new Date(Number(ms)).getUTCMonth() + 1;
+}
+function timeDay(ms) {
+  return new Date(Number(ms)).getUTCDate();
+}
+function timeHours(ms) {
+  return new Date(Number(ms)).getUTCHours();
+}
+function timeMinutes(ms) {
+  return new Date(Number(ms)).getUTCMinutes();
+}
+function timeSeconds(ms) {
+  return new Date(Number(ms)).getUTCSeconds();
+}
+function timeWeekday(ms) {
+  return new Date(Number(ms)).getUTCDay();
+}
+function timeFormatIso(ms) {
+  const d = new Date(Number(ms));
+  if (Number.isNaN(d.getTime())) return "1970-01-01T00:00:00.000Z";
+  const y = d.getUTCFullYear();
+  const yStr = y < 0 ? `-${String(-y).padStart(4, "0")}` : String(y).padStart(4, "0");
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  const ho = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const se = String(d.getUTCSeconds()).padStart(2, "0");
+  const mms = String(d.getUTCMilliseconds()).padStart(3, "0");
+  return `${yStr}-${mo}-${da}T${ho}:${mi}:${se}.${mms}Z`;
+}
+function timeParseIso(iso) {
+  const raw = String(iso ?? "").trim();
+  const m = raw.match(
+    /^(-?\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?(?:[Zz]|([+-])(\d{2}):?(\d{2}))?)?$/
+  );
+  if (!m) return 0;
+  const yr = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  const da = parseInt(m[3], 10);
+  const ho = m[4] ? parseInt(m[4], 10) : 0;
+  const mi = m[5] ? parseInt(m[5], 10) : 0;
+  const se = m[6] ? parseInt(m[6], 10) : 0;
+  const frac = m[7] ? parseInt(m[7].padEnd(3, "0"), 10) : 0;
+  let utc = Date.UTC(yr, mo - 1, da, ho, mi, se, frac);
+  if (m[8]) {
+    const sign = m[8] === "+" ? 1 : -1;
+    const offMin = parseInt(m[9], 10) * 60 + parseInt(m[10], 10);
+    utc -= sign * offMin * 6e4;
+  }
+  return utc;
+}
+function timeAddSeconds(ms, sec) {
+  return Number(ms) + Number(sec) * 1e3;
+}
+function timeAddMinutes(ms, min) {
+  return Number(ms) + Number(min) * 6e4;
+}
+function timeAddHours(ms, hrs) {
+  return Number(ms) + Number(hrs) * 36e5;
+}
+function timeAddDays(ms, days) {
+  return Number(ms) + Number(days) * 864e5;
+}
+function timeDiffMs(a, b) {
+  return Number(a) - Number(b);
+}
+function registerExtraStdlibTypes(registerStdModule) {
   const pathEnv = mkEmptyTypeEnv2();
   pathEnv.vars.set("sep", PRIM_STRING);
   pathEnv.vars.set("join", fnType2([["a", PRIM_STRING], ["b", PRIM_STRING]], PRIM_STRING));
@@ -5880,8 +6888,54 @@ function registerPathAndBase64Types(registerStdModule) {
   b64Env.vars.set("isValid", fnType2([["input", PRIM_STRING]], PRIM_BOOLEAN));
   for (const name of b64Env.vars.keys()) b64Env.exports.add(name);
   registerStdModule("Base64", b64Env);
+  const urlEnv = mkEmptyTypeEnv2();
+  urlEnv.vars.set("parse", fnType2([["raw", PRIM_STRING]], URL_PARTS_TYPE));
+  urlEnv.vars.set("format", fnType2([["parts", URL_PARTS_TYPE]], PRIM_STRING));
+  urlEnv.vars.set("encode", fnType2([["input", PRIM_STRING]], PRIM_STRING));
+  urlEnv.vars.set("decode", fnType2([["encoded", PRIM_STRING]], PRIM_STRING));
+  urlEnv.vars.set("parseQuery", fnType2([["input", PRIM_STRING]], MAP_STR_STR));
+  urlEnv.vars.set("buildQuery", fnType2([["params", MAP_STR_STR]], PRIM_STRING));
+  urlEnv.vars.set("getParam", fnType2([["urlOrQuery", PRIM_STRING], ["key", PRIM_STRING]], PRIM_STRING));
+  urlEnv.vars.set("hasParam", fnType2([["urlOrQuery", PRIM_STRING], ["key", PRIM_STRING]], PRIM_BOOLEAN));
+  urlEnv.vars.set("isValid", fnType2([["raw", PRIM_STRING]], PRIM_BOOLEAN));
+  for (const name of urlEnv.vars.keys()) urlEnv.exports.add(name);
+  registerStdModule("URL", urlEnv);
+  const timeEnv = mkEmptyTypeEnv2();
+  timeEnv.vars.set("now", fnType2([], PRIM_NUMBER));
+  timeEnv.vars.set("nowSeconds", fnType2([], PRIM_NUMBER));
+  timeEnv.vars.set(
+    "fromParts",
+    fnType2(
+      [
+        ["year", PRIM_NUMBER],
+        ["month", PRIM_NUMBER],
+        ["day", PRIM_NUMBER],
+        ["hours", PRIM_NUMBER],
+        ["minutes", PRIM_NUMBER],
+        ["seconds", PRIM_NUMBER]
+      ],
+      PRIM_NUMBER
+    )
+  );
+  timeEnv.vars.set("year", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("month", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("day", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("hours", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("minutes", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("seconds", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("weekday", fnType2([["ms", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("formatIso", fnType2([["ms", PRIM_NUMBER]], PRIM_STRING));
+  timeEnv.vars.set("parseIso", fnType2([["iso", PRIM_STRING]], PRIM_NUMBER));
+  timeEnv.vars.set("addSeconds", fnType2([["ms", PRIM_NUMBER], ["sec", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("addMinutes", fnType2([["ms", PRIM_NUMBER], ["min", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("addHours", fnType2([["ms", PRIM_NUMBER], ["hrs", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("addDays", fnType2([["ms", PRIM_NUMBER], ["days", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("diffMs", fnType2([["a", PRIM_NUMBER], ["b", PRIM_NUMBER]], PRIM_NUMBER));
+  timeEnv.vars.set("sleep", fnType2([["ms", PRIM_NUMBER]], PRIM_VOID));
+  for (const name of timeEnv.vars.keys()) timeEnv.exports.add(name);
+  registerStdModule("Time", timeEnv);
 }
-function registerPathAndBase64Runtime(registerStdModule) {
+function registerExtraStdlibRuntime(registerStdModule, sleepFn) {
   const pathEnv = mkEmptyRuntimeEnv2();
   pathEnv.vars.set("sep", "/");
   pathEnv.vars.set("join", (a, b) => pathJoin(a, b));
@@ -5904,8 +6958,55 @@ function registerPathAndBase64Runtime(registerStdModule) {
   b64Env.vars.set("isValid", (input) => base64IsValid(input));
   for (const name of b64Env.vars.keys()) b64Env.exports.add(name);
   registerStdModule("Base64", b64Env);
+  const urlEnv = mkEmptyRuntimeEnv2();
+  urlEnv.vars.set("parse", (raw) => urlParse(raw));
+  urlEnv.vars.set("format", (parts) => urlFormat(parts));
+  urlEnv.vars.set("encode", (input) => urlEncode(input));
+  urlEnv.vars.set("decode", (encoded) => urlDecode(encoded));
+  urlEnv.vars.set("parseQuery", (input) => urlParseQuery(input));
+  urlEnv.vars.set("buildQuery", (params) => {
+    const entries = params instanceof Map ? Array.from(params.entries()) : params && typeof params === "object" ? Object.entries(params) : [];
+    return urlBuildQueryFromEntries(entries);
+  });
+  urlEnv.vars.set("getParam", (u, k) => urlGetParam(u, k));
+  urlEnv.vars.set("hasParam", (u, k) => urlHasParam(u, k));
+  urlEnv.vars.set("isValid", (raw) => urlIsValid(raw));
+  for (const name of urlEnv.vars.keys()) urlEnv.exports.add(name);
+  registerStdModule("URL", urlEnv);
+  const timeEnv = mkEmptyRuntimeEnv2();
+  timeEnv.vars.set("now", () => timeNow());
+  timeEnv.vars.set("nowSeconds", () => timeNowSeconds());
+  timeEnv.vars.set(
+    "fromParts",
+    (y, mo, d, h, mi, s) => timeFromParts(y, mo, d, h, mi, s)
+  );
+  timeEnv.vars.set("year", (ms) => timeYear(ms));
+  timeEnv.vars.set("month", (ms) => timeMonth(ms));
+  timeEnv.vars.set("day", (ms) => timeDay(ms));
+  timeEnv.vars.set("hours", (ms) => timeHours(ms));
+  timeEnv.vars.set("minutes", (ms) => timeMinutes(ms));
+  timeEnv.vars.set("seconds", (ms) => timeSeconds(ms));
+  timeEnv.vars.set("weekday", (ms) => timeWeekday(ms));
+  timeEnv.vars.set("formatIso", (ms) => timeFormatIso(ms));
+  timeEnv.vars.set("parseIso", (iso) => timeParseIso(iso));
+  timeEnv.vars.set("addSeconds", (ms, sec) => timeAddSeconds(ms, sec));
+  timeEnv.vars.set("addMinutes", (ms, min) => timeAddMinutes(ms, min));
+  timeEnv.vars.set("addHours", (ms, hrs) => timeAddHours(ms, hrs));
+  timeEnv.vars.set("addDays", (ms, days) => timeAddDays(ms, days));
+  timeEnv.vars.set("diffMs", (a, b) => timeDiffMs(a, b));
+  timeEnv.vars.set("sleep", (ms) => {
+    if (sleepFn) {
+      sleepFn(Number(ms));
+      return;
+    }
+    const end = Date.now() + Math.max(0, Number(ms) || 0);
+    while (Date.now() < end) {
+    }
+  });
+  for (const name of timeEnv.vars.keys()) timeEnv.exports.add(name);
+  registerStdModule("Time", timeEnv);
 }
-var fnType2, STR_ARRAY2, mkEmptyTypeEnv2, mkEmptyRuntimeEnv2, B64_ALPHABET, B64_LOOKUP;
+var fnType2, STR_ARRAY2, MAP_STR_STR, URL_PARTS_TYPE, mkEmptyTypeEnv2, mkEmptyRuntimeEnv2, B64_ALPHABET, B64_LOOKUP, registerPathAndBase64Types, registerPathAndBase64Runtime;
 var init_extra_stdlib = __esm({
   "src/lang/extra_stdlib.ts"() {
     init_types();
@@ -5915,6 +7016,20 @@ var init_extra_stdlib = __esm({
       returnType
     });
     STR_ARRAY2 = { kind: "tup", elements: [PRIM_STRING] };
+    MAP_STR_STR = { kind: "cons", name: "Map", args: [PRIM_STRING, PRIM_STRING] };
+    URL_PARTS_TYPE = {
+      kind: "rec",
+      fields: [
+        { name: "protocol", type: PRIM_STRING },
+        { name: "host", type: PRIM_STRING },
+        { name: "hostname", type: PRIM_STRING },
+        { name: "port", type: PRIM_STRING },
+        { name: "pathname", type: PRIM_STRING },
+        { name: "search", type: PRIM_STRING },
+        { name: "hash", type: PRIM_STRING },
+        { name: "origin", type: PRIM_STRING }
+      ]
+    };
     mkEmptyTypeEnv2 = () => ({
       vars: /* @__PURE__ */ new Map(),
       mutVars: /* @__PURE__ */ new Set(),
@@ -5933,6 +7048,8 @@ var init_extra_stdlib = __esm({
     for (let i = 0; i < B64_ALPHABET.length; i++) {
       B64_LOOKUP[B64_ALPHABET.charCodeAt(i)] = i;
     }
+    registerPathAndBase64Types = registerExtraStdlibTypes;
+    registerPathAndBase64Runtime = registerExtraStdlibRuntime;
   }
 });
 
@@ -5995,7 +7112,9 @@ var init_stdlibRegistry = __esm({
       "Thread",
       "Sync",
       "Path",
-      "Base64"
+      "Base64",
+      "URL",
+      "Time"
     ];
     ALL_STDLIB_MODULES = [
       ...PRELUDE_STDLIB_MODULES,
@@ -11881,30 +13000,7 @@ var init_checker = __esm({
             return this.checkMatch(expr.arms, expr.hasRest, scrutineeType, void 0, env, expr.loc);
           }
           case "e_switch": {
-            const discriminantType = this.synthExpr(expr.discriminant, env);
-            let resultType = void 0;
-            for (const c of expr.cases) {
-              const caseVals = c.values && c.values.length > 0 ? c.values : [c.value];
-              for (const val of caseVals) {
-                const caseValueType = this.synthExpr(val, env);
-                this.unify(discriminantType, caseValueType, val.loc || expr.loc);
-              }
-              const bodyType = this.synthExpr(c.body, env);
-              if (!resultType) {
-                resultType = bodyType;
-              } else {
-                this.unify(resultType, bodyType, c.body.loc || expr.loc);
-              }
-            }
-            if (expr.defaultCase) {
-              const defaultType = this.synthExpr(expr.defaultCase, env);
-              if (!resultType) {
-                resultType = defaultType;
-              } else {
-                this.unify(resultType, defaultType, expr.defaultCase.loc || expr.loc);
-              }
-            }
-            return resultType || PRIM_VOID;
+            return this.checkSwitchExpr(expr, void 0, env);
           }
           case "e_list_comp": {
             const iterType = this.synthExpr(expr.iterable, env);
@@ -12091,18 +13187,7 @@ var init_checker = __esm({
           return;
         }
         if (expr.kind === "e_switch") {
-          const discriminantType = this.synthExpr(expr.discriminant, env);
-          for (const c of expr.cases) {
-            const caseVals = c.values && c.values.length > 0 ? c.values : [c.value];
-            for (const val of caseVals) {
-              const caseValueType = this.synthExpr(val, env);
-              this.unify(discriminantType, caseValueType, val.loc || expr.loc);
-            }
-            this.checkExpr(c.body, expectedPruned, env);
-          }
-          if (expr.defaultCase) {
-            this.checkExpr(expr.defaultCase, expectedPruned, env);
-          }
+          this.checkSwitchExpr(expr, expectedPruned, env);
           return;
         }
         if (expr.kind === "e_var" && expectedPruned.kind === "poly") {
@@ -12364,6 +13449,71 @@ var init_checker = __esm({
             return false;
         }
       }
+      checkSwitchExpr(expr, expectedResultType, env) {
+        const discriminantType = this.synthExpr(expr.discriminant, env);
+        let resultType = expectedResultType;
+        const seenCaseLiterals = /* @__PURE__ */ new Set();
+        const coveredBoolCases = /* @__PURE__ */ new Set();
+        for (const c of expr.cases) {
+          const caseVals = c.values && c.values.length > 0 ? c.values : [c.value];
+          for (const val of caseVals) {
+            const caseValueType = this.synthExpr(val, env);
+            this.unify(discriminantType, caseValueType, val.loc || expr.loc);
+            if (val.kind === "e_literal" && (typeof val.value === "number" || typeof val.value === "string" || typeof val.value === "boolean")) {
+              const litKey = `${typeof val.value}:${String(val.value)}`;
+              if (seenCaseLiterals.has(litKey)) {
+                this.addWarning(
+                  `Duplicate switch case ${JSON.stringify(val.value)} will never match.`,
+                  val.loc || c.loc || expr.loc,
+                  "Control Flow"
+                );
+              } else {
+                seenCaseLiterals.add(litKey);
+              }
+              if (typeof val.value === "boolean") {
+                coveredBoolCases.add(val.value);
+              }
+            }
+          }
+          if (expectedResultType) {
+            this.checkExpr(c.body, expectedResultType, env);
+          } else {
+            const bodyType = this.synthExpr(c.body, env);
+            if (!resultType) {
+              resultType = bodyType;
+            } else {
+              this.unify(resultType, bodyType, c.body.loc || expr.loc);
+            }
+          }
+        }
+        if (expr.defaultCase) {
+          if (expectedResultType) {
+            this.checkExpr(expr.defaultCase, expectedResultType, env);
+          } else {
+            const defaultType = this.synthExpr(expr.defaultCase, env);
+            if (!resultType) {
+              resultType = defaultType;
+            } else {
+              this.unify(resultType, defaultType, expr.defaultCase.loc || expr.loc);
+            }
+          }
+        } else {
+          const discPruned = prune(discriminantType);
+          if (discPruned.kind === "prim" && discPruned.name === "boolean") {
+            const missingBools = [];
+            if (!coveredBoolCases.has(true)) missingBools.push("true");
+            if (!coveredBoolCases.has(false)) missingBools.push("false");
+            if (missingBools.length > 0) {
+              this.addWarning(
+                `Non-exhaustive switch on 'boolean': missing case ${missingBools.join(", ")} or 'default'.`,
+                expr.loc,
+                "Control Flow"
+              );
+            }
+          }
+        }
+        return resultType || PRIM_VOID;
+      }
       checkExhaustiveness(arms, hasRest, scrutineeType, env, loc) {
         const lookupGadtDecl = (t) => {
           const pruned = prune(t);
@@ -12395,6 +13545,24 @@ var init_checker = __esm({
           return ctor.params.map((p) => this.astToType(p.type, env, tMap));
         };
         const unwrapAs = (p) => p.kind === "p_as" ? unwrapAs(p.pattern) : p;
+        const isWildLike = (p) => {
+          const u = unwrapAs(p);
+          return u.kind === "p_wildcard" || u.kind === "p_var" || u.kind === "p_rest";
+        };
+        const expandRecordRow = (pat, fields) => {
+          const head = unwrapAs(pat);
+          if (head.kind === "p_record") {
+            const fMap = /* @__PURE__ */ new Map();
+            for (const f of head.fields) {
+              fMap.set(f.name, f.pattern ? f.pattern : { kind: "p_wildcard" });
+            }
+            return fields.map((tf) => fMap.get(tf.name) || { kind: "p_wildcard" });
+          }
+          if (this.isIrrefutablePattern(head)) {
+            return fields.map(() => ({ kind: "p_wildcard" }));
+          }
+          return null;
+        };
         const isPatternMatrixExhaustive = (rows, types, depth = 0) => {
           if (depth > 8) return false;
           if (rows.length === 0) return false;
@@ -12402,7 +13570,6 @@ var init_checker = __esm({
           if (rows.some((r) => r.every((p) => this.isIrrefutablePattern(p)))) return true;
           const t0 = prune(types[0]);
           const restTypes = types.slice(1);
-          const wildRows = rows.filter((r) => this.isIrrefutablePattern(r[0])).map((r) => r.slice(1));
           const decl = lookupGadtDecl(t0);
           if (decl) {
             return decl.constructors.every((c) => {
@@ -12437,10 +13604,169 @@ var init_checker = __esm({
               return isPatternMatrixExhaustive(bRows, restTypes, depth + 1);
             });
           }
+          if (t0.kind === "tup" && t0.elements.length >= 2) {
+            const n = t0.elements.length;
+            const tupRows = [];
+            for (const r of rows) {
+              const head = unwrapAs(r[0]);
+              if (head.kind === "p_tuple" && head.elements.length === n) {
+                tupRows.push([...head.elements, ...r.slice(1)]);
+              } else if (this.isIrrefutablePattern(head)) {
+                const wilds = t0.elements.map(() => ({ kind: "p_wildcard" }));
+                tupRows.push([...wilds, ...r.slice(1)]);
+              }
+            }
+            return isPatternMatrixExhaustive(tupRows, [...t0.elements, ...restTypes], depth + 1);
+          }
+          if (t0.kind === "rec") {
+            const recRows = [];
+            for (const r of rows) {
+              const expanded = expandRecordRow(r[0], t0.fields);
+              if (expanded) {
+                recRows.push([...expanded, ...r.slice(1)]);
+              }
+            }
+            return isPatternMatrixExhaustive(
+              recRows,
+              [...t0.fields.map((f) => f.type), ...restTypes],
+              depth + 1
+            );
+          }
+          const wildRows = rows.filter((r) => this.isIrrefutablePattern(r[0])).map((r) => r.slice(1));
           return isPatternMatrixExhaustive(wildRows, restTypes, depth + 1);
         };
-        const gadtDecl = lookupGadtDecl(scrutineeType);
+        const isPatternRowUseful = (priorRows, cand, types, depth = 0) => {
+          if (cand.length === 0) return priorRows.length === 0;
+          if (priorRows.length === 0) return true;
+          if (depth > 8) return true;
+          const t0 = prune(types[0]);
+          const restTypes = types.slice(1);
+          const c0 = unwrapAs(cand[0]);
+          const restCand = cand.slice(1);
+          const decl = lookupGadtDecl(t0);
+          if (c0.kind === "p_ctor") {
+            if (!decl) return true;
+            const cDecl = decl.constructors.find((c) => c.name === c0.name);
+            if (!cDecl || c0.args.length !== cDecl.params.length) return true;
+            const specPrior = [];
+            for (const r of priorRows) {
+              const h = unwrapAs(r[0]);
+              if (h.kind === "p_ctor" && h.name === c0.name && h.args.length === cDecl.params.length) {
+                specPrior.push([...h.args, ...r.slice(1)]);
+              } else if (isWildLike(h)) {
+                const wildArgs = cDecl.params.map(() => ({ kind: "p_wildcard" }));
+                specPrior.push([...wildArgs, ...r.slice(1)]);
+              }
+            }
+            const paramTypes = instantiateCtorParamTypes(decl, cDecl, t0);
+            return isPatternRowUseful(specPrior, [...c0.args, ...restCand], [...paramTypes, ...restTypes], depth + 1);
+          }
+          if (c0.kind === "p_literal") {
+            const specPrior = [];
+            for (const r of priorRows) {
+              const h = unwrapAs(r[0]);
+              if (h.kind === "p_literal" && h.value === c0.value || isWildLike(h)) {
+                specPrior.push(r.slice(1));
+              }
+            }
+            return isPatternRowUseful(specPrior, restCand, restTypes, depth + 1);
+          }
+          if (c0.kind === "p_tuple" && t0.kind === "tup" && t0.elements.length === c0.elements.length) {
+            const n = t0.elements.length;
+            const specPrior = [];
+            for (const r of priorRows) {
+              const h = unwrapAs(r[0]);
+              if (h.kind === "p_tuple" && h.elements.length === n) {
+                specPrior.push([...h.elements, ...r.slice(1)]);
+              } else if (this.isIrrefutablePattern(h)) {
+                const wilds = t0.elements.map(() => ({ kind: "p_wildcard" }));
+                specPrior.push([...wilds, ...r.slice(1)]);
+              }
+            }
+            return isPatternRowUseful(specPrior, [...c0.elements, ...restCand], [...t0.elements, ...restTypes], depth + 1);
+          }
+          if (c0.kind === "p_record" && t0.kind === "rec") {
+            const candFields = expandRecordRow(c0, t0.fields);
+            if (!candFields) return true;
+            const specPrior = [];
+            for (const r of priorRows) {
+              const expanded = expandRecordRow(r[0], t0.fields);
+              if (expanded) {
+                specPrior.push([...expanded, ...r.slice(1)]);
+              }
+            }
+            return isPatternRowUseful(
+              specPrior,
+              [...candFields, ...restCand],
+              [...t0.fields.map((f) => f.type), ...restTypes],
+              depth + 1
+            );
+          }
+          if (this.isIrrefutablePattern(c0)) {
+            if (decl) {
+              return decl.constructors.some((c) => {
+                const specPrior = [];
+                for (const r of priorRows) {
+                  const h = unwrapAs(r[0]);
+                  if (h.kind === "p_ctor" && h.name === c.name && h.args.length === c.params.length) {
+                    specPrior.push([...h.args, ...r.slice(1)]);
+                  } else if (isWildLike(h)) {
+                    const wildArgs = c.params.map(() => ({ kind: "p_wildcard" }));
+                    specPrior.push([...wildArgs, ...r.slice(1)]);
+                  }
+                }
+                const wildCand = c.params.map(() => ({ kind: "p_wildcard" }));
+                const paramTypes = instantiateCtorParamTypes(decl, c, t0);
+                return isPatternRowUseful(specPrior, [...wildCand, ...restCand], [...paramTypes, ...restTypes], depth + 1);
+              });
+            }
+            if (t0.kind === "prim" && t0.name === "boolean") {
+              return [true, false].some((b) => {
+                const specPrior = [];
+                for (const r of priorRows) {
+                  const h = unwrapAs(r[0]);
+                  if (h.kind === "p_literal" && h.value === b || isWildLike(h)) {
+                    specPrior.push(r.slice(1));
+                  }
+                }
+                return isPatternRowUseful(specPrior, restCand, restTypes, depth + 1);
+              });
+            }
+            if (t0.kind === "tup" && t0.elements.length >= 2) {
+              const n = t0.elements.length;
+              const specPrior = [];
+              for (const r of priorRows) {
+                const h = unwrapAs(r[0]);
+                if (h.kind === "p_tuple" && h.elements.length === n) {
+                  specPrior.push([...h.elements, ...r.slice(1)]);
+                } else if (this.isIrrefutablePattern(h)) {
+                  const wilds2 = t0.elements.map(() => ({ kind: "p_wildcard" }));
+                  specPrior.push([...wilds2, ...r.slice(1)]);
+                }
+              }
+              const wilds = t0.elements.map(() => ({ kind: "p_wildcard" }));
+              return isPatternRowUseful(specPrior, [...wilds, ...restCand], [...t0.elements, ...restTypes], depth + 1);
+            }
+            if (t0.kind === "rec") {
+              const specPrior = [];
+              for (const r of priorRows) {
+                const expanded = expandRecordRow(r[0], t0.fields);
+                if (expanded) {
+                  specPrior.push([...expanded, ...r.slice(1)]);
+                }
+              }
+              const wilds = t0.fields.map(() => ({ kind: "p_wildcard" }));
+              return isPatternRowUseful(specPrior, [...wilds, ...restCand], [...t0.fields.map((f) => f.type), ...restTypes], depth + 1);
+            }
+            const wildPrior = priorRows.filter((r) => this.isIrrefutablePattern(r[0])).map((r) => r.slice(1));
+            return isPatternRowUseful(wildPrior, restCand, restTypes, depth + 1);
+          }
+          return true;
+        };
+        const prunedScrutinee = prune(scrutineeType);
+        const gadtDecl = lookupGadtDecl(prunedScrutinee);
         let coveredAll = false;
+        const priorUnguardedRows = [];
         const coveredCtors = /* @__PURE__ */ new Set();
         const ctorArgRows = /* @__PURE__ */ new Map();
         const coveredBools = /* @__PURE__ */ new Set();
@@ -12461,6 +13787,15 @@ var init_checker = __esm({
           const isUnguarded = !arm.guard;
           const basePat = unwrapAs(arm.pattern);
           if (isUnguarded && this.isIrrefutablePattern(arm.pattern)) {
+            if (!isPatternRowUseful(priorUnguardedRows, [arm.pattern], [prunedScrutinee])) {
+              this.addWarning(
+                `Unreachable match arm: pattern is already covered by an earlier arm.`,
+                arm.loc || loc,
+                "Pattern Match"
+              );
+              continue;
+            }
+            priorUnguardedRows.push([arm.pattern]);
             coveredAll = true;
             continue;
           }
@@ -12473,7 +13808,16 @@ var init_checker = __esm({
               );
               continue;
             }
+            if (!isPatternRowUseful(priorUnguardedRows, [arm.pattern], [prunedScrutinee])) {
+              this.addWarning(
+                `Unreachable match arm: pattern is already covered by an earlier arm.`,
+                arm.loc || loc,
+                "Pattern Match"
+              );
+              continue;
+            }
             if (isUnguarded) {
+              priorUnguardedRows.push([arm.pattern]);
               const isWholeCtorArm = basePat.args.every((a) => this.isIrrefutablePattern(a));
               const list = ctorArgRows.get(basePat.name) || [];
               list.push(basePat.args);
@@ -12482,7 +13826,7 @@ var init_checker = __esm({
               if (!ctorNowExhaustive && gadtDecl) {
                 const cDecl = gadtDecl.constructors.find((c) => c.name === basePat.name);
                 if (cDecl && basePat.args.length === cDecl.params.length) {
-                  const paramTypes = instantiateCtorParamTypes(gadtDecl, cDecl, scrutineeType);
+                  const paramTypes = instantiateCtorParamTypes(gadtDecl, cDecl, prunedScrutinee);
                   ctorNowExhaustive = isPatternMatrixExhaustive(list, paramTypes);
                 }
               }
@@ -12506,8 +13850,9 @@ var init_checker = __esm({
                 continue;
               }
               if (isUnguarded) {
+                priorUnguardedRows.push([arm.pattern]);
                 coveredBools.add(basePat.value);
-                if (scrutineeType.kind === "prim" && scrutineeType.name === "boolean" && coveredBools.has(true) && coveredBools.has(false)) {
+                if (prunedScrutinee.kind === "prim" && prunedScrutinee.name === "boolean" && coveredBools.has(true) && coveredBools.has(false)) {
                   coveredAll = true;
                 }
               }
@@ -12522,12 +13867,29 @@ var init_checker = __esm({
                 continue;
               }
               if (isUnguarded) {
+                priorUnguardedRows.push([arm.pattern]);
                 coveredLiterals.add(litKey);
               }
+            }
+            continue;
+          }
+          if (!isPatternRowUseful(priorUnguardedRows, [arm.pattern], [prunedScrutinee])) {
+            this.addWarning(
+              `Unreachable match arm: pattern is already covered by an earlier arm.`,
+              arm.loc || loc,
+              "Pattern Match"
+            );
+            continue;
+          }
+          if (isUnguarded) {
+            priorUnguardedRows.push([arm.pattern]);
+            if ((prunedScrutinee.kind === "tup" || prunedScrutinee.kind === "rec") && isPatternMatrixExhaustive(priorUnguardedRows, [prunedScrutinee])) {
+              coveredAll = true;
             }
           }
         }
         if (hasRest || coveredAll) return;
+        if (isPatternMatrixExhaustive(priorUnguardedRows, [prunedScrutinee])) return;
         if (gadtDecl) {
           const missing = gadtDecl.constructors.filter((c) => !coveredCtors.has(c.name));
           if (missing.length > 0) {
@@ -12562,7 +13924,7 @@ var init_checker = __esm({
           }
           return;
         }
-        if (scrutineeType.kind === "prim" && scrutineeType.name === "boolean") {
+        if (prunedScrutinee.kind === "prim" && prunedScrutinee.name === "boolean") {
           const missingBools = [];
           if (!coveredBools.has(true)) missingBools.push("true");
           if (!coveredBools.has(false)) missingBools.push("false");
@@ -12583,10 +13945,28 @@ var init_checker = __esm({
           }
           return;
         }
-        if (scrutineeType.kind === "prim" && (scrutineeType.name === "number" || scrutineeType.name === "string") || scrutineeType.kind === "tup") {
+        if (prunedScrutinee.kind === "tup" && prunedScrutinee.elements.length >= 2 || prunedScrutinee.kind === "rec") {
           const lastArmLine = arms.length > 0 ? arms[arms.length - 1].body.loc?.endLine || arms[arms.length - 1].body.loc?.line || arms[arms.length - 1].loc?.line || (loc?.line || 1) : loc?.line || 1;
           this.addError(
-            `Non-exhaustive pattern match on type '${typeToString(scrutineeType)}'. Add a wildcard '_' or '...' fallback arm.`,
+            `Non-exhaustive pattern match on type '${typeToString(prunedScrutinee)}'. Some combinations are uncovered; add the missing cases or a wildcard '_' / '...' fallback arm.`,
+            loc,
+            "Pattern Match",
+            [
+              {
+                title: `\u{1F4A1} Add wildcard match arm (_ => ...)`,
+                actionKind: "add_match_arm",
+                targetLine: lastArmLine,
+                replacementText: `    _ => ?fallback
+`
+              }
+            ]
+          );
+          return;
+        }
+        if (prunedScrutinee.kind === "prim" && (prunedScrutinee.name === "number" || prunedScrutinee.name === "string") || prunedScrutinee.kind === "tup") {
+          const lastArmLine = arms.length > 0 ? arms[arms.length - 1].body.loc?.endLine || arms[arms.length - 1].body.loc?.line || arms[arms.length - 1].loc?.line || (loc?.line || 1) : loc?.line || 1;
+          this.addError(
+            `Non-exhaustive pattern match on type '${typeToString(prunedScrutinee)}'. Add a wildcard '_' or '...' fallback arm.`,
             loc,
             "Pattern Match",
             [
@@ -22176,6 +23556,48 @@ var init_core_codegen_llvm = __esm({
           "declare void @_tl_index_set(ptr, ptr, ptr)",
           "declare ptr @_tl_adt_field(ptr, i32)",
           "declare ptr @_tl_add_any(ptr, ptr)",
+          "declare ptr @Path_join(ptr, ptr)",
+          "declare ptr @Path_joinAll(ptr)",
+          "declare ptr @Path_normalize(ptr)",
+          "declare ptr @Path_dirname(ptr)",
+          "declare ptr @Path_basename(ptr)",
+          "declare ptr @Path_extname(ptr)",
+          "declare ptr @Path_stem(ptr)",
+          "declare ptr @Path_withExt(ptr, ptr)",
+          "declare i1 @Path_isAbsolute(ptr)",
+          "declare ptr @Path_split(ptr)",
+          "declare ptr @Base64_encode(ptr)",
+          "declare ptr @Base64_decode(ptr)",
+          "declare ptr @Base64_encodeUrl(ptr)",
+          "declare ptr @Base64_decodeUrl(ptr)",
+          "declare i1 @Base64_isValid(ptr)",
+          "declare ptr @URL_parse(ptr)",
+          "declare ptr @URL_format(ptr)",
+          "declare ptr @URL_encode(ptr)",
+          "declare ptr @URL_decode(ptr)",
+          "declare ptr @URL_parseQuery(ptr)",
+          "declare ptr @URL_buildQuery(ptr)",
+          "declare ptr @URL_getParam(ptr, ptr)",
+          "declare i1 @URL_hasParam(ptr, ptr)",
+          "declare i1 @URL_isValid(ptr)",
+          "declare double @Time_now()",
+          "declare double @Time_nowSeconds()",
+          "declare double @Time_fromParts(double, double, double, double, double, double)",
+          "declare double @Time_year(double)",
+          "declare double @Time_month(double)",
+          "declare double @Time_day(double)",
+          "declare double @Time_hours(double)",
+          "declare double @Time_minutes(double)",
+          "declare double @Time_seconds(double)",
+          "declare double @Time_weekday(double)",
+          "declare ptr @Time_formatIso(double)",
+          "declare double @Time_parseIso(ptr)",
+          "declare double @Time_addSeconds(double, double)",
+          "declare double @Time_addMinutes(double, double)",
+          "declare double @Time_addHours(double, double)",
+          "declare double @Time_addDays(double, double)",
+          "declare double @Time_diffMs(double, double)",
+          "declare void @Time_sleep(double)",
           ...this.targetProfile === "wasm-js" ? [] : ["declare void @tl_set_args(i32, ptr)"],
           "",
           '@.fmt_num = private unnamed_addr constant [4 x i8] c"%g\\0A\\00"',
@@ -22395,7 +23817,49 @@ var init_core_codegen_llvm = __esm({
           "_tl_print_num",
           "_tl_println_num",
           "_tl_print_bool",
-          "_tl_println_bool"
+          "_tl_println_bool",
+          "Path_join",
+          "Path_joinAll",
+          "Path_normalize",
+          "Path_dirname",
+          "Path_basename",
+          "Path_extname",
+          "Path_stem",
+          "Path_withExt",
+          "Path_isAbsolute",
+          "Path_split",
+          "Base64_encode",
+          "Base64_decode",
+          "Base64_encodeUrl",
+          "Base64_decodeUrl",
+          "Base64_isValid",
+          "URL_parse",
+          "URL_format",
+          "URL_encode",
+          "URL_decode",
+          "URL_parseQuery",
+          "URL_buildQuery",
+          "URL_getParam",
+          "URL_hasParam",
+          "URL_isValid",
+          "Time_now",
+          "Time_nowSeconds",
+          "Time_fromParts",
+          "Time_year",
+          "Time_month",
+          "Time_day",
+          "Time_hours",
+          "Time_minutes",
+          "Time_seconds",
+          "Time_weekday",
+          "Time_formatIso",
+          "Time_parseIso",
+          "Time_addSeconds",
+          "Time_addMinutes",
+          "Time_addHours",
+          "Time_addDays",
+          "Time_diffMs",
+          "Time_sleep"
         ]);
         const emittedExternSyms = /* @__PURE__ */ new Set();
         const externLines = [];
@@ -22684,6 +24148,7 @@ var init_core_codegen_llvm = __esm({
           case "e_var": {
             if (varTypes?.has(expr.name)) return varTypes.get(expr.name);
             if (expr.name === "Math_PI") return { type: "double", kind: "number" };
+            if (expr.name === "Path_sep") return { type: "ptr", kind: "string" };
             if (this.adtCtors.has(expr.name)) return { type: "ptr", kind: "adt" };
             const sig = this.funcSigs.get(expr.name);
             if (sig) return { type: "ptr", kind: "closure" };
@@ -22770,9 +24235,33 @@ var init_core_codegen_llvm = __esm({
                 "HTTP_urlDecode",
                 "IO_readLine",
                 "IO_prompt",
-                "IO_readAll"
+                "IO_readAll",
+                "Path_join",
+                "Path_joinAll",
+                "Path_normalize",
+                "Path_dirname",
+                "Path_basename",
+                "Path_extname",
+                "Path_stem",
+                "Path_withExt",
+                "Base64_encode",
+                "Base64_decode",
+                "Base64_encodeUrl",
+                "Base64_decodeUrl",
+                "URL_format",
+                "URL_encode",
+                "URL_decode",
+                "URL_buildQuery",
+                "URL_getParam",
+                "Time_formatIso"
               ].includes(callee.name)) {
                 return { type: "ptr", kind: "string" };
+              }
+              if (callee.name === "URL_parse") {
+                return { type: "ptr", kind: "record" };
+              }
+              if (callee.name === "URL_parseQuery") {
+                return { type: "ptr", kind: "any" };
               }
               if ([
                 "String_contains",
@@ -22793,7 +24282,11 @@ var init_core_codegen_llvm = __esm({
                 "HTTP_writeResponse",
                 "Channel_send",
                 "Channel_isClosed",
-                "Sync_compareAndSwap"
+                "Sync_compareAndSwap",
+                "Path_isAbsolute",
+                "Base64_isValid",
+                "URL_hasParam",
+                "URL_isValid"
               ].includes(callee.name)) {
                 return { type: "i1", kind: "bool" };
               }
@@ -22818,7 +24311,8 @@ var init_core_codegen_llvm = __esm({
                 "Set_values",
                 "OS_args",
                 "args",
-                "FS_readDir"
+                "FS_readDir",
+                "Path_split"
               ].includes(callee.name)) {
                 return { type: "ptr", kind: "array" };
               }
@@ -22894,6 +24388,23 @@ var init_core_codegen_llvm = __esm({
                 "Sync_load",
                 "Sync_store",
                 "Sync_add",
+                "Time_now",
+                "Time_nowSeconds",
+                "Time_fromParts",
+                "Time_year",
+                "Time_month",
+                "Time_day",
+                "Time_hours",
+                "Time_minutes",
+                "Time_seconds",
+                "Time_weekday",
+                "Time_parseIso",
+                "Time_addSeconds",
+                "Time_addMinutes",
+                "Time_addHours",
+                "Time_addDays",
+                "Time_diffMs",
+                "Time_sleep",
                 "parse_int",
                 "parse_float",
                 "time_now"
@@ -23337,6 +24848,9 @@ var init_core_codegen_llvm = __esm({
             }
             if (expr.name === "Math_PI") {
               return { reg: String(Math.PI), type: "double", kind: "number" };
+            }
+            if (expr.name === "Path_sep") {
+              return this.emitStringPtr("/", lines);
             }
             if (this.globalBindings.has(expr.name)) {
               const gb = this.globalBindings.get(expr.name);
@@ -24637,7 +26151,42 @@ var init_core_codegen_llvm = __esm({
           Left: { sym: "Either_Left", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
           Either_Left: { sym: "Either_Left", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
           Right: { sym: "Either_Right", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
-          Either_Right: { sym: "Either_Right", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" }
+          Either_Right: { sym: "Either_Right", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
+          Path_normalize: { sym: "Path_normalize", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Path_dirname: { sym: "Path_dirname", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Path_basename: { sym: "Path_basename", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Path_extname: { sym: "Path_extname", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Path_stem: { sym: "Path_stem", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Path_isAbsolute: { sym: "Path_isAbsolute", params: ["ptr"], paramKinds: ["string"], ret: "i1", retKind: "bool" },
+          Path_split: { sym: "Path_split", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "array" },
+          Path_joinAll: { sym: "Path_joinAll", params: ["ptr"], paramKinds: ["array"], ret: "ptr", retKind: "string" },
+          Path_join: { sym: "Path_join", params: ["ptr", "ptr"], paramKinds: ["string", "string"], ret: "ptr", retKind: "string" },
+          Path_withExt: { sym: "Path_withExt", params: ["ptr", "ptr"], paramKinds: ["string", "string"], ret: "ptr", retKind: "string" },
+          Base64_encode: { sym: "Base64_encode", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Base64_decode: { sym: "Base64_decode", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Base64_encodeUrl: { sym: "Base64_encodeUrl", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Base64_decodeUrl: { sym: "Base64_decodeUrl", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          Base64_isValid: { sym: "Base64_isValid", params: ["ptr"], paramKinds: ["string"], ret: "i1", retKind: "bool" },
+          URL_parse: { sym: "URL_parse", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "record" },
+          URL_format: { sym: "URL_format", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "string" },
+          URL_encode: { sym: "URL_encode", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          URL_decode: { sym: "URL_decode", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "string" },
+          URL_parseQuery: { sym: "URL_parseQuery", params: ["ptr"], paramKinds: ["string"], ret: "ptr", retKind: "any" },
+          URL_buildQuery: { sym: "URL_buildQuery", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "string" },
+          URL_getParam: { sym: "URL_getParam", params: ["ptr", "ptr"], paramKinds: ["string", "string"], ret: "ptr", retKind: "string" },
+          URL_hasParam: { sym: "URL_hasParam", params: ["ptr", "ptr"], paramKinds: ["string", "string"], ret: "i1", retKind: "bool" },
+          URL_isValid: { sym: "URL_isValid", params: ["ptr"], paramKinds: ["string"], ret: "i1", retKind: "bool" },
+          Time_now: { sym: "Time_now", params: [], paramKinds: [], ret: "double", retKind: "number" },
+          Time_nowSeconds: { sym: "Time_nowSeconds", params: [], paramKinds: [], ret: "double", retKind: "number" },
+          Time_year: { sym: "Time_year", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_month: { sym: "Time_month", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_day: { sym: "Time_day", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_hours: { sym: "Time_hours", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_minutes: { sym: "Time_minutes", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_seconds: { sym: "Time_seconds", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_weekday: { sym: "Time_weekday", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Time_formatIso: { sym: "Time_formatIso", params: ["double"], paramKinds: ["number"], ret: "ptr", retKind: "string" },
+          Time_parseIso: { sym: "Time_parseIso", params: ["ptr"], paramKinds: ["string"], ret: "double", retKind: "number" }
         };
         const spec = specs[name];
         if (!spec) return null;
@@ -25569,6 +27118,143 @@ var init_core_codegen_llvm = __esm({
             lines.push(`  call void @${name}()`);
             return { reg: "0.0", type: "double", kind: "number" };
           }
+          if ((name === "Path_join" || name === "Path_withExt") && args.length >= 2) {
+            const a = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const b = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${a.reg}, ptr ${b.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "Path_joinAll" && args.length >= 1) {
+            const p = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Path_joinAll(ptr ${p.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if ((name === "Path_normalize" || name === "Path_dirname" || name === "Path_basename" || name === "Path_extname" || name === "Path_stem") && args.length >= 1) {
+            const p = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${p.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "Path_isAbsolute" && args.length >= 1) {
+            const p = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @Path_isAbsolute(ptr ${p.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
+          if (name === "Path_split" && args.length >= 1) {
+            const p = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Path_split(ptr ${p.reg})`);
+            return { reg, type: "ptr", kind: "array" };
+          }
+          if ((name === "Base64_encode" || name === "Base64_decode" || name === "Base64_encodeUrl" || name === "Base64_decodeUrl") && args.length >= 1) {
+            const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${s.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "Base64_isValid" && args.length >= 1) {
+            const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @Base64_isValid(ptr ${s.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
+          if (name === "URL_parse" && args.length >= 1) {
+            const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @URL_parse(ptr ${s.reg})`);
+            return { reg, type: "ptr", kind: "record" };
+          }
+          if (name === "URL_format" && args.length >= 1) {
+            const p = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @URL_format(ptr ${p.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if ((name === "URL_encode" || name === "URL_decode") && args.length >= 1) {
+            const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @${name}(ptr ${s.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "URL_parseQuery" && args.length >= 1) {
+            const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @URL_parseQuery(ptr ${s.reg})`);
+            return { reg, type: "ptr", kind: "any" };
+          }
+          if (name === "URL_buildQuery" && args.length >= 1) {
+            const m = this.boxValue(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @URL_buildQuery(ptr ${m.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "URL_getParam" && args.length >= 2) {
+            const u = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const k = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @URL_getParam(ptr ${u.reg}, ptr ${k.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "URL_hasParam" && args.length >= 2) {
+            const u = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const k = this.ensureString(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @URL_hasParam(ptr ${u.reg}, ptr ${k.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
+          if (name === "URL_isValid" && args.length >= 1) {
+            const s = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call i1 @URL_isValid(ptr ${s.reg})`);
+            return { reg, type: "i1", kind: "bool" };
+          }
+          if (name === "Time_now" || name === "Time_nowSeconds") {
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @${name}()`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Time_fromParts" && args.length >= 6) {
+            const p = [];
+            for (let i = 0; i < 6; i++) {
+              p.push(`double ${this.ensureDouble(this.compileExpr(args[i], env, lines), lines).reg}`);
+            }
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @Time_fromParts(${p.join(", ")})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if ((name === "Time_year" || name === "Time_month" || name === "Time_day" || name === "Time_hours" || name === "Time_minutes" || name === "Time_seconds" || name === "Time_weekday") && args.length >= 1) {
+            const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @${name}(double ${ms.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Time_formatIso" && args.length >= 1) {
+            const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call ptr @Time_formatIso(double ${ms.reg})`);
+            return { reg, type: "ptr", kind: "string" };
+          }
+          if (name === "Time_parseIso" && args.length >= 1) {
+            const iso = this.ensureString(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @Time_parseIso(ptr ${iso.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if ((name === "Time_addSeconds" || name === "Time_addMinutes" || name === "Time_addHours" || name === "Time_addDays" || name === "Time_diffMs") && args.length >= 2) {
+            const a = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const b = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @${name}(double ${a.reg}, double ${b.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if (name === "Time_sleep" && args.length >= 1) {
+            const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            lines.push(`  call void @Time_sleep(double ${ms.reg})`);
+            return { reg: "0.0", type: "double", kind: "number" };
+          }
           if (this.externSigs.has(name)) {
             const sig = this.externSigs.get(name);
             const actualArgs = args.filter((a) => !(a.kind === "e_lit" && a.value === null && sig.paramTypes.length === 0));
@@ -26142,6 +27828,7 @@ var init_llvm_interpreter = __esm({
   "src/lang/llvm_interpreter.ts"() {
     init_net_bridge();
     init_runtime_adapter();
+    init_extra_stdlib();
     LLVMExitSignal = class {
       constructor(code, message) {
         this.code = code;
@@ -29312,6 +30999,135 @@ var init_llvm_interpreter = __esm({
           case "Date_now":
           case "time_now":
             return { handled: true, value: Date.now() };
+          // Path Module
+          case "Path_join":
+            return { handled: true, value: pathJoin(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+          case "Path_joinAll": {
+            const elems = this.extractArrayElements(args[0]).map((v) => this.unwrapString(v));
+            return { handled: true, value: pathJoinAll(elems) };
+          }
+          case "Path_normalize":
+            return { handled: true, value: pathNormalize(this.unwrapString(args[0])) };
+          case "Path_dirname":
+            return { handled: true, value: pathDirname(this.unwrapString(args[0])) };
+          case "Path_basename":
+            return { handled: true, value: pathBasename(this.unwrapString(args[0])) };
+          case "Path_extname":
+            return { handled: true, value: pathExtname(this.unwrapString(args[0])) };
+          case "Path_stem":
+            return { handled: true, value: pathStem(this.unwrapString(args[0])) };
+          case "Path_withExt":
+            return { handled: true, value: pathWithExt(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+          case "Path_isAbsolute":
+            return { handled: true, value: pathIsAbsolute(this.unwrapString(args[0])) };
+          case "Path_split":
+            return { handled: true, value: this.makeArrayObject(pathSplit(this.unwrapString(args[0]))) };
+          // Base64 Module
+          case "Base64_encode":
+            return { handled: true, value: base64Encode(this.unwrapString(args[0])) };
+          case "Base64_decode":
+            return { handled: true, value: base64Decode(this.unwrapString(args[0])) };
+          case "Base64_encodeUrl":
+            return { handled: true, value: base64EncodeUrl(this.unwrapString(args[0])) };
+          case "Base64_decodeUrl":
+            return { handled: true, value: base64DecodeUrl(this.unwrapString(args[0])) };
+          case "Base64_isValid":
+            return { handled: true, value: base64IsValid(this.unwrapString(args[0])) };
+          // URL Module
+          case "URL_parse": {
+            const p = urlParse(this.unwrapString(args[0]));
+            return { handled: true, value: this.buildLLVMRecord(p) };
+          }
+          case "URL_format": {
+            const rawRec = args[0] && typeof args[0] === "object" && args[0]._isRecord && args[0]._rec ? args[0]._rec : args[0] || {};
+            const parts = {};
+            for (const k of ["protocol", "host", "hostname", "port", "pathname", "search", "hash", "origin"]) {
+              const fv = rawRec[k];
+              parts[k] = fv !== null && fv !== void 0 ? this.unwrapString(fv) : "";
+            }
+            return { handled: true, value: urlFormat(parts) };
+          }
+          case "URL_encode":
+            return { handled: true, value: urlEncode(this.unwrapString(args[0])) };
+          case "URL_decode":
+            return { handled: true, value: urlDecode(this.unwrapString(args[0])) };
+          case "URL_parseQuery": {
+            const ptr = this.nextHeapPtr++;
+            const m = /* @__PURE__ */ new Map();
+            for (const [k, v] of urlParseQueryPairs(this.unwrapString(args[0]))) {
+              m.set(k, v);
+            }
+            const obj = { _ptr: ptr, _isMap: true, _map: m };
+            this.heap.set(ptr, obj);
+            return { handled: true, value: obj };
+          }
+          case "URL_buildQuery": {
+            const src = args[0];
+            const entries = [];
+            if (src && typeof src === "object" && src._isMap && src._map instanceof Map) {
+              for (const [k, v] of src._map.entries()) {
+                entries.push([String(k), v !== null && v !== void 0 ? this.unwrapString(v) : ""]);
+              }
+            } else if (src && typeof src === "object" && src._isRecord && src._rec) {
+              for (const [k, v] of Object.entries(src._rec)) {
+                entries.push([String(k), v !== null && v !== void 0 ? this.unwrapString(v) : ""]);
+              }
+            }
+            return { handled: true, value: urlBuildQueryFromEntries(entries) };
+          }
+          case "URL_getParam":
+            return { handled: true, value: urlGetParam(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+          case "URL_hasParam":
+            return { handled: true, value: urlHasParam(this.unwrapString(args[0]), this.unwrapString(args[1])) };
+          case "URL_isValid":
+            return { handled: true, value: urlIsValid(this.unwrapString(args[0])) };
+          // Time Module
+          case "Time_now":
+            return { handled: true, value: timeNow() };
+          case "Time_nowSeconds":
+            return { handled: true, value: timeNowSeconds() };
+          case "Time_fromParts":
+            return {
+              handled: true,
+              value: timeFromParts(
+                this.unboxNumber(args[0]),
+                this.unboxNumber(args[1]),
+                this.unboxNumber(args[2]),
+                this.unboxNumber(args[3]),
+                this.unboxNumber(args[4]),
+                this.unboxNumber(args[5])
+              )
+            };
+          case "Time_year":
+            return { handled: true, value: timeYear(this.unboxNumber(args[0])) };
+          case "Time_month":
+            return { handled: true, value: timeMonth(this.unboxNumber(args[0])) };
+          case "Time_day":
+            return { handled: true, value: timeDay(this.unboxNumber(args[0])) };
+          case "Time_hours":
+            return { handled: true, value: timeHours(this.unboxNumber(args[0])) };
+          case "Time_minutes":
+            return { handled: true, value: timeMinutes(this.unboxNumber(args[0])) };
+          case "Time_seconds":
+            return { handled: true, value: timeSeconds(this.unboxNumber(args[0])) };
+          case "Time_weekday":
+            return { handled: true, value: timeWeekday(this.unboxNumber(args[0])) };
+          case "Time_formatIso":
+            return { handled: true, value: timeFormatIso(this.unboxNumber(args[0])) };
+          case "Time_parseIso":
+            return { handled: true, value: timeParseIso(this.unwrapString(args[0])) };
+          case "Time_addSeconds":
+            return { handled: true, value: timeAddSeconds(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Time_addMinutes":
+            return { handled: true, value: timeAddMinutes(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Time_addHours":
+            return { handled: true, value: timeAddHours(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Time_addDays":
+            return { handled: true, value: timeAddDays(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Time_diffMs":
+            return { handled: true, value: timeDiffMs(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Time_sleep":
+            return this.executeBuiltin("OS_sleep", args);
           default:
             return { handled: false, value: 0 };
         }
@@ -31553,7 +33369,50 @@ var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
   "Option_fold",
   "Option_toResult",
   "Result_fold",
-  "Result_toOption"
+  "Result_toOption",
+  "Either_fold",
+  "Path_join",
+  "Path_joinAll",
+  "Path_normalize",
+  "Path_dirname",
+  "Path_basename",
+  "Path_extname",
+  "Path_stem",
+  "Path_withExt",
+  "Path_isAbsolute",
+  "Path_split",
+  "Base64_encode",
+  "Base64_decode",
+  "Base64_encodeUrl",
+  "Base64_decodeUrl",
+  "Base64_isValid",
+  "URL_parse",
+  "URL_format",
+  "URL_encode",
+  "URL_decode",
+  "URL_parseQuery",
+  "URL_buildQuery",
+  "URL_getParam",
+  "URL_hasParam",
+  "URL_isValid",
+  "Time_now",
+  "Time_nowSeconds",
+  "Time_fromParts",
+  "Time_year",
+  "Time_month",
+  "Time_day",
+  "Time_hours",
+  "Time_minutes",
+  "Time_seconds",
+  "Time_weekday",
+  "Time_formatIso",
+  "Time_parseIso",
+  "Time_addSeconds",
+  "Time_addMinutes",
+  "Time_addHours",
+  "Time_addDays",
+  "Time_diffMs",
+  "Time_sleep"
 ]);
 var CoreCCodeGen = class {
   constructor() {
@@ -31749,6 +33608,9 @@ ${lines.join("\n")}
       case "e_var": {
         if (expr.name === "Math_PI") {
           return this.emitTempExpr("_tl_box_double(3.14159265358979323846)", lines, indent);
+        }
+        if (expr.name === "Path_sep") {
+          return this.emitTempExpr('(void*)"/"', lines, indent);
         }
         if (env.has(expr.name)) {
           const b = env.get(expr.name);
@@ -32031,7 +33893,43 @@ ${body}
       Result_Ok: { params: ["void*"], call: (a) => `Result_Ok(${a[0]})`, ret: "void*" },
       Result_Err: { params: ["void*"], call: (a) => `Result_Err(${a[0]})`, ret: "void*" },
       Either_Left: { params: ["void*"], call: (a) => `Either_Left(${a[0]})`, ret: "void*" },
-      Either_Right: { params: ["void*"], call: (a) => `Either_Right(${a[0]})`, ret: "void*" }
+      Either_Right: { params: ["void*"], call: (a) => `Either_Right(${a[0]})`, ret: "void*" },
+      Either_fold: { params: ["void*", "void*", "void*"], call: (a) => `Either_fold(${a[0]}, ${a[1]}, ${a[2]})`, ret: "void*" },
+      Path_normalize: { params: ["const char*"], call: (a) => `Path_normalize(${a[0]})`, ret: "const char*" },
+      Path_dirname: { params: ["const char*"], call: (a) => `Path_dirname(${a[0]})`, ret: "const char*" },
+      Path_basename: { params: ["const char*"], call: (a) => `Path_basename(${a[0]})`, ret: "const char*" },
+      Path_extname: { params: ["const char*"], call: (a) => `Path_extname(${a[0]})`, ret: "const char*" },
+      Path_stem: { params: ["const char*"], call: (a) => `Path_stem(${a[0]})`, ret: "const char*" },
+      Path_isAbsolute: { params: ["const char*"], call: (a) => `Path_isAbsolute(${a[0]})`, ret: "bool" },
+      Path_split: { params: ["const char*"], call: (a) => `Path_split(${a[0]})`, ret: "void*" },
+      Path_joinAll: { params: ["void*"], call: (a) => `Path_joinAll(${a[0]})`, ret: "const char*" },
+      Path_join: { params: ["const char*", "const char*"], call: (a) => `Path_join(${a[0]}, ${a[1]})`, ret: "const char*" },
+      Path_withExt: { params: ["const char*", "const char*"], call: (a) => `Path_withExt(${a[0]}, ${a[1]})`, ret: "const char*" },
+      Base64_encode: { params: ["const char*"], call: (a) => `Base64_encode(${a[0]})`, ret: "const char*" },
+      Base64_decode: { params: ["const char*"], call: (a) => `Base64_decode(${a[0]})`, ret: "const char*" },
+      Base64_encodeUrl: { params: ["const char*"], call: (a) => `Base64_encodeUrl(${a[0]})`, ret: "const char*" },
+      Base64_decodeUrl: { params: ["const char*"], call: (a) => `Base64_decodeUrl(${a[0]})`, ret: "const char*" },
+      Base64_isValid: { params: ["const char*"], call: (a) => `Base64_isValid(${a[0]})`, ret: "bool" },
+      URL_parse: { params: ["const char*"], call: (a) => `URL_parse(${a[0]})`, ret: "void*" },
+      URL_format: { params: ["void*"], call: (a) => `URL_format(${a[0]})`, ret: "const char*" },
+      URL_encode: { params: ["const char*"], call: (a) => `URL_encode(${a[0]})`, ret: "const char*" },
+      URL_decode: { params: ["const char*"], call: (a) => `URL_decode(${a[0]})`, ret: "const char*" },
+      URL_parseQuery: { params: ["const char*"], call: (a) => `URL_parseQuery(${a[0]})`, ret: "void*" },
+      URL_buildQuery: { params: ["void*"], call: (a) => `URL_buildQuery(${a[0]})`, ret: "const char*" },
+      URL_getParam: { params: ["const char*", "const char*"], call: (a) => `URL_getParam(${a[0]}, ${a[1]})`, ret: "const char*" },
+      URL_hasParam: { params: ["const char*", "const char*"], call: (a) => `URL_hasParam(${a[0]}, ${a[1]})`, ret: "bool" },
+      URL_isValid: { params: ["const char*"], call: (a) => `URL_isValid(${a[0]})`, ret: "bool" },
+      Time_now: { params: [], call: () => "Time_now()", ret: "double" },
+      Time_nowSeconds: { params: [], call: () => "Time_nowSeconds()", ret: "double" },
+      Time_year: { params: ["double"], call: (a) => `Time_year(${a[0]})`, ret: "double" },
+      Time_month: { params: ["double"], call: (a) => `Time_month(${a[0]})`, ret: "double" },
+      Time_day: { params: ["double"], call: (a) => `Time_day(${a[0]})`, ret: "double" },
+      Time_hours: { params: ["double"], call: (a) => `Time_hours(${a[0]})`, ret: "double" },
+      Time_minutes: { params: ["double"], call: (a) => `Time_minutes(${a[0]})`, ret: "double" },
+      Time_seconds: { params: ["double"], call: (a) => `Time_seconds(${a[0]})`, ret: "double" },
+      Time_weekday: { params: ["double"], call: (a) => `Time_weekday(${a[0]})`, ret: "double" },
+      Time_formatIso: { params: ["double"], call: (a) => `Time_formatIso(${a[0]})`, ret: "const char*" },
+      Time_parseIso: { params: ["const char*"], call: (a) => `Time_parseIso(${a[0]})`, ret: "double" }
     };
     const spec = specs[name];
     if (!spec) return null;
@@ -32136,7 +34034,7 @@ ${body}
     }
   }
   isZeroArgBuiltin(name) {
-    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded";
+    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded" || name === "Time_now" || name === "Time_nowSeconds";
   }
   isBuiltinName(name) {
     return [
@@ -32276,6 +34174,7 @@ ${body}
       "Either_mapLeft",
       "Either_flatMap",
       "Either_swap",
+      "Either_fold",
       "Reader_pure",
       "Reader_of",
       "Reader_ask",
@@ -32477,7 +34376,50 @@ ${body}
       "Sync_load",
       "Sync_store",
       "Sync_add",
-      "Sync_compareAndSwap"
+      "Sync_compareAndSwap",
+      // Path / Base64 / URL / Time
+      "Path_join",
+      "Path_joinAll",
+      "Path_normalize",
+      "Path_dirname",
+      "Path_basename",
+      "Path_extname",
+      "Path_stem",
+      "Path_withExt",
+      "Path_isAbsolute",
+      "Path_split",
+      "Base64_encode",
+      "Base64_decode",
+      "Base64_encodeUrl",
+      "Base64_decodeUrl",
+      "Base64_isValid",
+      "URL_parse",
+      "URL_format",
+      "URL_encode",
+      "URL_decode",
+      "URL_parseQuery",
+      "URL_buildQuery",
+      "URL_getParam",
+      "URL_hasParam",
+      "URL_isValid",
+      "Time_now",
+      "Time_nowSeconds",
+      "Time_fromParts",
+      "Time_year",
+      "Time_month",
+      "Time_day",
+      "Time_hours",
+      "Time_minutes",
+      "Time_seconds",
+      "Time_weekday",
+      "Time_formatIso",
+      "Time_parseIso",
+      "Time_addSeconds",
+      "Time_addMinutes",
+      "Time_addHours",
+      "Time_addDays",
+      "Time_diffMs",
+      "Time_sleep"
     ].includes(name);
   }
   emitBuiltinCall(name, args, env, lines, indent) {
@@ -32736,6 +34678,8 @@ ${body}
         return this.emitTempExpr(`Either_flatMap(${g(0)}, ${g(1)})`, lines, indent);
       case "Either_swap":
         return this.emitTempExpr(`Either_swap(${g(0)})`, lines, indent);
+      case "Either_fold":
+        return this.emitTempExpr(`Either_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
       // Reader
       case "Reader_pure":
       case "Reader_of":
@@ -33131,6 +35075,95 @@ ${body}
         return this.emitTempExpr(`_tl_box_double(Sync_add(${g(0)}, ${d(1)}))`, lines, indent);
       case "Sync_compareAndSwap":
         return this.emitTempExpr(`_tl_box_bool(Sync_compareAndSwap(${g(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+      // Path stdlib helpers
+      case "Path_join":
+        return this.emitTempExpr(`(void*)Path_join(${s(0)}, ${s(1)})`, lines, indent);
+      case "Path_joinAll":
+        return this.emitTempExpr(`(void*)Path_joinAll(${g(0)})`, lines, indent);
+      case "Path_normalize":
+        return this.emitTempExpr(`(void*)Path_normalize(${s(0)})`, lines, indent);
+      case "Path_dirname":
+        return this.emitTempExpr(`(void*)Path_dirname(${s(0)})`, lines, indent);
+      case "Path_basename":
+        return this.emitTempExpr(`(void*)Path_basename(${s(0)})`, lines, indent);
+      case "Path_extname":
+        return this.emitTempExpr(`(void*)Path_extname(${s(0)})`, lines, indent);
+      case "Path_stem":
+        return this.emitTempExpr(`(void*)Path_stem(${s(0)})`, lines, indent);
+      case "Path_withExt":
+        return this.emitTempExpr(`(void*)Path_withExt(${s(0)}, ${s(1)})`, lines, indent);
+      case "Path_isAbsolute":
+        return this.emitTempExpr(`_tl_box_bool(Path_isAbsolute(${s(0)}))`, lines, indent);
+      case "Path_split":
+        return this.emitTempExpr(`Path_split(${s(0)})`, lines, indent);
+      // Base64 stdlib helpers
+      case "Base64_encode":
+        return this.emitTempExpr(`(void*)Base64_encode(${s(0)})`, lines, indent);
+      case "Base64_decode":
+        return this.emitTempExpr(`(void*)Base64_decode(${s(0)})`, lines, indent);
+      case "Base64_encodeUrl":
+        return this.emitTempExpr(`(void*)Base64_encodeUrl(${s(0)})`, lines, indent);
+      case "Base64_decodeUrl":
+        return this.emitTempExpr(`(void*)Base64_decodeUrl(${s(0)})`, lines, indent);
+      case "Base64_isValid":
+        return this.emitTempExpr(`_tl_box_bool(Base64_isValid(${s(0)}))`, lines, indent);
+      // URL stdlib helpers
+      case "URL_parse":
+        return this.emitTempExpr(`URL_parse(${s(0)})`, lines, indent);
+      case "URL_format":
+        return this.emitTempExpr(`(void*)URL_format(${g(0)})`, lines, indent);
+      case "URL_encode":
+        return this.emitTempExpr(`(void*)URL_encode(${s(0)})`, lines, indent);
+      case "URL_decode":
+        return this.emitTempExpr(`(void*)URL_decode(${s(0)})`, lines, indent);
+      case "URL_parseQuery":
+        return this.emitTempExpr(`URL_parseQuery(${s(0)})`, lines, indent);
+      case "URL_buildQuery":
+        return this.emitTempExpr(`(void*)URL_buildQuery(${g(0)})`, lines, indent);
+      case "URL_getParam":
+        return this.emitTempExpr(`(void*)URL_getParam(${s(0)}, ${s(1)})`, lines, indent);
+      case "URL_hasParam":
+        return this.emitTempExpr(`_tl_box_bool(URL_hasParam(${s(0)}, ${s(1)}))`, lines, indent);
+      case "URL_isValid":
+        return this.emitTempExpr(`_tl_box_bool(URL_isValid(${s(0)}))`, lines, indent);
+      // Time stdlib helpers
+      case "Time_now":
+        return this.emitTempExpr("_tl_box_double(Time_now())", lines, indent);
+      case "Time_nowSeconds":
+        return this.emitTempExpr("_tl_box_double(Time_nowSeconds())", lines, indent);
+      case "Time_fromParts":
+        return this.emitTempExpr(`_tl_box_double(Time_fromParts(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+      case "Time_year":
+        return this.emitTempExpr(`_tl_box_double(Time_year(${d(0)}))`, lines, indent);
+      case "Time_month":
+        return this.emitTempExpr(`_tl_box_double(Time_month(${d(0)}))`, lines, indent);
+      case "Time_day":
+        return this.emitTempExpr(`_tl_box_double(Time_day(${d(0)}))`, lines, indent);
+      case "Time_hours":
+        return this.emitTempExpr(`_tl_box_double(Time_hours(${d(0)}))`, lines, indent);
+      case "Time_minutes":
+        return this.emitTempExpr(`_tl_box_double(Time_minutes(${d(0)}))`, lines, indent);
+      case "Time_seconds":
+        return this.emitTempExpr(`_tl_box_double(Time_seconds(${d(0)}))`, lines, indent);
+      case "Time_weekday":
+        return this.emitTempExpr(`_tl_box_double(Time_weekday(${d(0)}))`, lines, indent);
+      case "Time_formatIso":
+        return this.emitTempExpr(`(void*)Time_formatIso(${d(0)})`, lines, indent);
+      case "Time_parseIso":
+        return this.emitTempExpr(`_tl_box_double(Time_parseIso(${s(0)}))`, lines, indent);
+      case "Time_addSeconds":
+        return this.emitTempExpr(`_tl_box_double(Time_addSeconds(${d(0)}, ${d(1)}))`, lines, indent);
+      case "Time_addMinutes":
+        return this.emitTempExpr(`_tl_box_double(Time_addMinutes(${d(0)}, ${d(1)}))`, lines, indent);
+      case "Time_addHours":
+        return this.emitTempExpr(`_tl_box_double(Time_addHours(${d(0)}, ${d(1)}))`, lines, indent);
+      case "Time_addDays":
+        return this.emitTempExpr(`_tl_box_double(Time_addDays(${d(0)}, ${d(1)}))`, lines, indent);
+      case "Time_diffMs":
+        return this.emitTempExpr(`_tl_box_double(Time_diffMs(${d(0)}, ${d(1)}))`, lines, indent);
+      case "Time_sleep":
+        lines.push(`${indent}Time_sleep(${d(0)});`);
+        return "NULL";
       default:
         return "NULL";
     }
@@ -35134,6 +37167,157 @@ function getBase64JSRuntimeLines() {
     ""
   ];
 }
+function getURLJSRuntimeLines() {
+  return [
+    "const $URL = (() => {",
+    '  const _enc = (s) => new TextEncoder().encode(String(s ?? ""));',
+    '  const _dec = (b) => new TextDecoder("utf-8").decode(b);',
+    '  const _HEX = "0123456789ABCDEF";',
+    "  const _unres = (b) => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b === 45 || b === 95 || b === 46 || b === 126;",
+    "  const _hexVal = (c) => (c >= 48 && c <= 57) ? c - 48 : (c >= 65 && c <= 70) ? c - 55 : (c >= 97 && c <= 102) ? c - 87 : -1;",
+    "  const encode = (input) => {",
+    "    const bytes = _enc(input);",
+    '    let out = "";',
+    "    for (let i = 0; i < bytes.length; i++) {",
+    "      const b = bytes[i];",
+    '      out += _unres(b) ? String.fromCharCode(b) : ("%" + _HEX[(b >> 4) & 15] + _HEX[b & 15]);',
+    "    }",
+    "    return out;",
+    "  };",
+    "  const _decodeImpl = (input, plusAsSpace) => {",
+    '    const s = String(input ?? "");',
+    "    const bytes = [];",
+    "    for (let i = 0; i < s.length; i++) {",
+    "      const ch = s.charCodeAt(i);",
+    "      if (plusAsSpace && ch === 43) { bytes.push(32); }",
+    "      else if (ch === 37 && i + 2 < s.length) {",
+    "        const h1 = _hexVal(s.charCodeAt(i + 1)), h2 = _hexVal(s.charCodeAt(i + 2));",
+    "        if (h1 >= 0 && h2 >= 0) { bytes.push((h1 << 4) | h2); i += 2; continue; }",
+    "        bytes.push(ch);",
+    "      } else if (ch < 128) { bytes.push(ch); }",
+    "      else { const sub = _enc(s[i]); for (let j = 0; j < sub.length; j++) bytes.push(sub[j]); }",
+    "    }",
+    "    return _dec(new Uint8Array(bytes));",
+    "  };",
+    "  const decode = (input) => _decodeImpl(input, false);",
+    "  const parse = (rawInput) => {",
+    '    const empty = { protocol: "", host: "", hostname: "", port: "", pathname: "", search: "", hash: "", origin: "" };',
+    '    let s = String(rawInput ?? "").trim();',
+    '    const schemeSep = s.indexOf("://");',
+    "    if (schemeSep <= 0) return empty;",
+    "    const scheme = s.slice(0, schemeSep);",
+    "    if (!/^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme)) return empty;",
+    '    const protocol = scheme.toLowerCase() + ":";',
+    "    s = s.slice(schemeSep + 3);",
+    '    let hash = ""; const hi = s.indexOf("#"); if (hi >= 0) { hash = s.slice(hi); s = s.slice(0, hi); }',
+    '    let search = ""; const qi = s.indexOf("?"); if (qi >= 0) { search = s.slice(qi); s = s.slice(0, qi); }',
+    '    let pathname = "/"; const si = s.indexOf("/"); let auth = s;',
+    '    if (si >= 0) { pathname = s.slice(si) || "/"; auth = s.slice(0, si); }',
+    '    const ai = auth.lastIndexOf("@"); if (ai >= 0) auth = auth.slice(ai + 1);',
+    '    let hostname = "", port = "";',
+    '    if (auth.startsWith("[")) {',
+    '      const ci = auth.indexOf("]");',
+    '      if (ci > 0) { hostname = auth.slice(0, ci + 1).toLowerCase(); if (ci + 1 < auth.length && auth[ci + 1] === ":") port = auth.slice(ci + 2); }',
+    "      else hostname = auth.toLowerCase();",
+    "    } else {",
+    '      const ci = auth.lastIndexOf(":");',
+    "      if (ci >= 0) { hostname = auth.slice(0, ci).toLowerCase(); port = auth.slice(ci + 1); }",
+    "      else hostname = auth.toLowerCase();",
+    "    }",
+    '    if ((protocol === "http:" && port === "80") || (protocol === "https:" && port === "443") || (protocol === "ws:" && port === "80") || (protocol === "wss:" && port === "443")) port = "";',
+    '    const host = port ? hostname + ":" + port : hostname;',
+    '    const origin = host ? protocol + "//" + host : "";',
+    "    return { protocol, host, hostname, port, pathname, search, hash, origin };",
+    "  };",
+    "  const format = (parts) => {",
+    '    const rp = String(parts?.protocol ?? "");',
+    '    const proto = rp ? (rp.endsWith(":") ? rp : rp + ":") : "";',
+    '    const rh = String(parts?.host ?? ""), rhn = String(parts?.hostname ?? ""), rpt = String(parts?.port ?? "");',
+    '    const auth = rh || (rpt ? rhn + ":" + rpt : rhn);',
+    '    const rpa = String(parts?.pathname ?? "");',
+    '    const pathname = rpa ? (rpa.startsWith("/") ? rpa : "/" + rpa) : "/";',
+    '    const rs = String(parts?.search ?? "");',
+    '    const search = rs ? (rs.startsWith("?") ? rs : "?" + rs) : "";',
+    '    const rha = String(parts?.hash ?? "");',
+    '    const hash = rha ? (rha.startsWith("#") ? rha : "#" + rha) : "";',
+    "    if (!proto && !auth) return pathname + search + hash;",
+    '    return proto + "//" + auth + pathname + search + hash;',
+    "  };",
+    "  const _pairs = (input) => {",
+    '    let s = String(input ?? "");',
+    '    const qi = s.indexOf("?"); if (qi >= 0) s = s.slice(qi + 1);',
+    '    const hi = s.indexOf("#"); if (hi >= 0) s = s.slice(0, hi);',
+    '    if (s.startsWith("?")) s = s.slice(1);',
+    "    if (!s) return [];",
+    "    const out = [];",
+    '    for (const part of s.split("&")) {',
+    "      if (!part) continue;",
+    '      const eq = part.indexOf("=");',
+    "      if (eq >= 0) out.push([_decodeImpl(part.slice(0, eq), true), _decodeImpl(part.slice(eq + 1), true)]);",
+    '      else out.push([_decodeImpl(part, true), ""]);',
+    "    }",
+    "    return out;",
+    "  };",
+    "  const parseQuery = (input) => { const m = new Map(); for (const [k, v] of _pairs(input)) m.set(k, v); return m; };",
+    "  const buildQuery = (params) => {",
+    '    const entries = params instanceof Map ? Array.from(params.entries()) : (params && typeof params === "object" ? Object.entries(params) : []);',
+    "    const parts = [];",
+    '    for (const [k, v] of entries) parts.push(encode(String(k)) + "=" + encode(String(v ?? "")));',
+    '    return parts.join("&");',
+    "  };",
+    '  const getParam = (u, key) => { const t = String(key ?? ""); let f = ""; for (const [k, v] of _pairs(u)) { if (k === t) f = v; } return f; };',
+    '  const hasParam = (u, key) => { const t = String(key ?? ""); for (const [k] of _pairs(u)) { if (k === t) return true; } return false; };',
+    "  const isValid = (raw) => { const p = parse(raw); return p.protocol.length > 0 && p.hostname.length > 0; };",
+    "  return { parse, format, encode, decode, parseQuery, buildQuery, getParam, hasParam, isValid };",
+    "})();",
+    "const URL$parse = $URL.parse, URL$format = $URL.format, URL$encode = $URL.encode, URL$decode = $URL.decode;",
+    "const URL$parseQuery = $URL.parseQuery, URL$buildQuery = $URL.buildQuery, URL$getParam = $URL.getParam, URL$hasParam = $URL.hasParam, URL$isValid = $URL.isValid;",
+    ""
+  ];
+}
+function getTimeJSRuntimeLines() {
+  return [
+    "const $Time = (() => {",
+    '  const _pad2 = (n) => String(n).padStart(2, "0");',
+    "  const now = () => Date.now();",
+    "  const nowSeconds = () => Math.floor(Date.now() / 1000);",
+    "  const fromParts = (y, mo, d, h, mi, s) => Date.UTC(Math.trunc(y), Math.trunc(mo) - 1, Math.trunc(d), Math.trunc(h), Math.trunc(mi), Math.trunc(s), 0);",
+    "  const year = (ms) => new Date(Number(ms)).getUTCFullYear();",
+    "  const month = (ms) => new Date(Number(ms)).getUTCMonth() + 1;",
+    "  const day = (ms) => new Date(Number(ms)).getUTCDate();",
+    "  const hours = (ms) => new Date(Number(ms)).getUTCHours();",
+    "  const minutes = (ms) => new Date(Number(ms)).getUTCMinutes();",
+    "  const seconds = (ms) => new Date(Number(ms)).getUTCSeconds();",
+    "  const weekday = (ms) => new Date(Number(ms)).getUTCDay();",
+    "  const formatIso = (ms) => {",
+    "    const d = new Date(Number(ms));",
+    '    if (Number.isNaN(d.getTime())) return "1970-01-01T00:00:00.000Z";',
+    "    const y = d.getUTCFullYear();",
+    '    const ys = y < 0 ? "-" + String(-y).padStart(4, "0") : String(y).padStart(4, "0");',
+    '    return ys + "-" + _pad2(d.getUTCMonth() + 1) + "-" + _pad2(d.getUTCDate()) + "T" + _pad2(d.getUTCHours()) + ":" + _pad2(d.getUTCMinutes()) + ":" + _pad2(d.getUTCSeconds()) + "." + String(d.getUTCMilliseconds()).padStart(3, "0") + "Z";',
+    "  };",
+    "  const parseIso = (iso) => {",
+    '    const raw = String(iso ?? "").trim();',
+    "    const m = raw.match(/^(-?\\d{4})-(\\d{2})-(\\d{2})(?:[Tt ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,3})\\d*)?)?(?:[Zz]|([+-])(\\d{2}):?(\\d{2}))?)?$/);",
+    "    if (!m) return 0;",
+    '    let utc = Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), m[4] ? parseInt(m[4], 10) : 0, m[5] ? parseInt(m[5], 10) : 0, m[6] ? parseInt(m[6], 10) : 0, m[7] ? parseInt(m[7].padEnd(3, "0"), 10) : 0);',
+    '    if (m[8]) { const sign = m[8] === "+" ? 1 : -1; utc -= sign * (parseInt(m[9], 10) * 60 + parseInt(m[10], 10)) * 60000; }',
+    "    return utc;",
+    "  };",
+    "  const addSeconds = (ms, s) => Number(ms) + Number(s) * 1000;",
+    "  const addMinutes = (ms, m) => Number(ms) + Number(m) * 60000;",
+    "  const addHours = (ms, h) => Number(ms) + Number(h) * 3600000;",
+    "  const addDays = (ms, d) => Number(ms) + Number(d) * 86400000;",
+    "  const diffMs = (a, b) => Number(a) - Number(b);",
+    "  const sleep = (ms) => { const end = Date.now() + Math.max(0, Number(ms) || 0); while (Date.now() < end) {} };",
+    "  return { now, nowSeconds, fromParts, year, month, day, hours, minutes, seconds, weekday, formatIso, parseIso, addSeconds, addMinutes, addHours, addDays, diffMs, sleep };",
+    "})();",
+    "const Time$now = $Time.now, Time$nowSeconds = $Time.nowSeconds, Time$fromParts = $Time.fromParts;",
+    "const Time$year = $Time.year, Time$month = $Time.month, Time$day = $Time.day, Time$hours = $Time.hours, Time$minutes = $Time.minutes, Time$seconds = $Time.seconds, Time$weekday = $Time.weekday;",
+    "const Time$formatIso = $Time.formatIso, Time$parseIso = $Time.parseIso, Time$addSeconds = $Time.addSeconds, Time$addMinutes = $Time.addMinutes, Time$addHours = $Time.addHours, Time$addDays = $Time.addDays, Time$diffMs = $Time.diffMs, Time$sleep = $Time.sleep;",
+    ""
+  ];
+}
 
 // src/lang/codegen_js.ts
 init_ast();
@@ -36659,7 +38843,9 @@ var JSCodeGenerator = class _JSCodeGenerator {
       ...getRaylibJSRuntimeLines(),
       ...getImGuiJSRuntimeLines(),
       ...getPathJSRuntimeLines(),
-      ...getBase64JSRuntimeLines()
+      ...getBase64JSRuntimeLines(),
+      ...getURLJSRuntimeLines(),
+      ...getTimeJSRuntimeLines()
     ];
     return lines.join("\n");
   }

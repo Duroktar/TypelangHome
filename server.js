@@ -548,6 +548,13 @@ function parseManifestText(text, format, fileLabel = format === "toml" ? "typela
   }
   const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "app";
   const version = typeof raw.version === "string" && raw.version.trim() ? raw.version.trim() : "0.1.0";
+  let typelang;
+  if (raw.typelang !== void 0) {
+    if (typeof raw.typelang !== "string" || !raw.typelang.trim()) {
+      throw new Error(`${fileLabel}: "typelang" must be a non-empty version string.`);
+    }
+    typelang = raw.typelang.trim();
+  }
   const entry = typeof raw.entry === "string" && raw.entry.trim() ? raw.entry.trim() : void 0;
   const vendor = typeof raw.vendor === "boolean" ? raw.vendor : void 0;
   let paths;
@@ -594,7 +601,7 @@ function parseManifestText(text, format, fileLabel = format === "toml" ? "typela
       }
     }
   }
-  return { name, version, entry, vendor, paths, dependencies };
+  return { name, version, typelang, entry, vendor, paths, dependencies };
 }
 function findManifestInHost(host, startDir) {
   let currentDir = host.resolvePath(startDir, ".");

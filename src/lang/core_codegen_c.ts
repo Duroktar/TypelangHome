@@ -64,7 +64,15 @@ const BUILTIN_C_SYMBOLS = new Set([
   'Channel_close', 'Channel_isClosed', 'Channel_len',
   'Sync_newMutex', 'Sync_withLock', 'Sync_get', 'Sync_set', 'Sync_update',
   'Sync_newAtomic', 'Sync_load', 'Sync_store', 'Sync_add', 'Sync_compareAndSwap',
-  'Option_fold', 'Option_toResult', 'Result_fold', 'Result_toOption',
+  'Option_fold', 'Option_toResult', 'Result_fold', 'Result_toOption', 'Either_fold',
+  'Path_join', 'Path_joinAll', 'Path_normalize', 'Path_dirname', 'Path_basename',
+  'Path_extname', 'Path_stem', 'Path_withExt', 'Path_isAbsolute', 'Path_split',
+  'Base64_encode', 'Base64_decode', 'Base64_encodeUrl', 'Base64_decodeUrl', 'Base64_isValid',
+  'URL_parse', 'URL_format', 'URL_encode', 'URL_decode', 'URL_parseQuery',
+  'URL_buildQuery', 'URL_getParam', 'URL_hasParam', 'URL_isValid',
+  'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
+  'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_formatIso', 'Time_parseIso',
+  'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
 ]);
 
 export class CoreCCodeGen {
@@ -286,6 +294,9 @@ export class CoreCCodeGen {
       case 'e_var': {
         if (expr.name === 'Math_PI') {
           return this.emitTempExpr('_tl_box_double(3.14159265358979323846)', lines, indent);
+        }
+        if (expr.name === 'Path_sep') {
+          return this.emitTempExpr('(void*)"/"', lines, indent);
         }
         if (env.has(expr.name)) {
           const b = env.get(expr.name)!;
@@ -587,6 +598,42 @@ export class CoreCCodeGen {
       Result_Err: { params: ['void*'], call: (a) => `Result_Err(${a[0]})`, ret: 'void*' },
       Either_Left: { params: ['void*'], call: (a) => `Either_Left(${a[0]})`, ret: 'void*' },
       Either_Right: { params: ['void*'], call: (a) => `Either_Right(${a[0]})`, ret: 'void*' },
+      Either_fold: { params: ['void*', 'void*', 'void*'], call: (a) => `Either_fold(${a[0]}, ${a[1]}, ${a[2]})`, ret: 'void*' },
+      Path_normalize: { params: ['const char*'], call: (a) => `Path_normalize(${a[0]})`, ret: 'const char*' },
+      Path_dirname: { params: ['const char*'], call: (a) => `Path_dirname(${a[0]})`, ret: 'const char*' },
+      Path_basename: { params: ['const char*'], call: (a) => `Path_basename(${a[0]})`, ret: 'const char*' },
+      Path_extname: { params: ['const char*'], call: (a) => `Path_extname(${a[0]})`, ret: 'const char*' },
+      Path_stem: { params: ['const char*'], call: (a) => `Path_stem(${a[0]})`, ret: 'const char*' },
+      Path_isAbsolute: { params: ['const char*'], call: (a) => `Path_isAbsolute(${a[0]})`, ret: 'bool' },
+      Path_split: { params: ['const char*'], call: (a) => `Path_split(${a[0]})`, ret: 'void*' },
+      Path_joinAll: { params: ['void*'], call: (a) => `Path_joinAll(${a[0]})`, ret: 'const char*' },
+      Path_join: { params: ['const char*', 'const char*'], call: (a) => `Path_join(${a[0]}, ${a[1]})`, ret: 'const char*' },
+      Path_withExt: { params: ['const char*', 'const char*'], call: (a) => `Path_withExt(${a[0]}, ${a[1]})`, ret: 'const char*' },
+      Base64_encode: { params: ['const char*'], call: (a) => `Base64_encode(${a[0]})`, ret: 'const char*' },
+      Base64_decode: { params: ['const char*'], call: (a) => `Base64_decode(${a[0]})`, ret: 'const char*' },
+      Base64_encodeUrl: { params: ['const char*'], call: (a) => `Base64_encodeUrl(${a[0]})`, ret: 'const char*' },
+      Base64_decodeUrl: { params: ['const char*'], call: (a) => `Base64_decodeUrl(${a[0]})`, ret: 'const char*' },
+      Base64_isValid: { params: ['const char*'], call: (a) => `Base64_isValid(${a[0]})`, ret: 'bool' },
+      URL_parse: { params: ['const char*'], call: (a) => `URL_parse(${a[0]})`, ret: 'void*' },
+      URL_format: { params: ['void*'], call: (a) => `URL_format(${a[0]})`, ret: 'const char*' },
+      URL_encode: { params: ['const char*'], call: (a) => `URL_encode(${a[0]})`, ret: 'const char*' },
+      URL_decode: { params: ['const char*'], call: (a) => `URL_decode(${a[0]})`, ret: 'const char*' },
+      URL_parseQuery: { params: ['const char*'], call: (a) => `URL_parseQuery(${a[0]})`, ret: 'void*' },
+      URL_buildQuery: { params: ['void*'], call: (a) => `URL_buildQuery(${a[0]})`, ret: 'const char*' },
+      URL_getParam: { params: ['const char*', 'const char*'], call: (a) => `URL_getParam(${a[0]}, ${a[1]})`, ret: 'const char*' },
+      URL_hasParam: { params: ['const char*', 'const char*'], call: (a) => `URL_hasParam(${a[0]}, ${a[1]})`, ret: 'bool' },
+      URL_isValid: { params: ['const char*'], call: (a) => `URL_isValid(${a[0]})`, ret: 'bool' },
+      Time_now: { params: [], call: () => 'Time_now()', ret: 'double' },
+      Time_nowSeconds: { params: [], call: () => 'Time_nowSeconds()', ret: 'double' },
+      Time_year: { params: ['double'], call: (a) => `Time_year(${a[0]})`, ret: 'double' },
+      Time_month: { params: ['double'], call: (a) => `Time_month(${a[0]})`, ret: 'double' },
+      Time_day: { params: ['double'], call: (a) => `Time_day(${a[0]})`, ret: 'double' },
+      Time_hours: { params: ['double'], call: (a) => `Time_hours(${a[0]})`, ret: 'double' },
+      Time_minutes: { params: ['double'], call: (a) => `Time_minutes(${a[0]})`, ret: 'double' },
+      Time_seconds: { params: ['double'], call: (a) => `Time_seconds(${a[0]})`, ret: 'double' },
+      Time_weekday: { params: ['double'], call: (a) => `Time_weekday(${a[0]})`, ret: 'double' },
+      Time_formatIso: { params: ['double'], call: (a) => `Time_formatIso(${a[0]})`, ret: 'const char*' },
+      Time_parseIso: { params: ['const char*'], call: (a) => `Time_parseIso(${a[0]})`, ret: 'double' },
     };
     const spec = specs[name];
     if (!spec) return null;
@@ -742,7 +789,9 @@ export class CoreCCodeGen {
       name === 'Thread_cpuCount' ||
       name === 'Thread_currentId' ||
       name === 'Thread_yieldNow' ||
-      name === 'Channel_unbounded'
+      name === 'Channel_unbounded' ||
+      name === 'Time_now' ||
+      name === 'Time_nowSeconds'
     );
   }
 
@@ -772,7 +821,7 @@ export class CoreCCodeGen {
       'Result_fold', 'Result_toOption',
       'Either_Left', 'Either_left', 'Either_Right', 'Either_right', 'Either_pure', 'Either_of',
       'Either_isLeft', 'Either_isRight', 'Either_getOrElse', 'Either_map', 'Either_mapLeft',
-      'Either_flatMap', 'Either_swap',
+      'Either_flatMap', 'Either_swap', 'Either_fold',
       'Reader_pure', 'Reader_of', 'Reader_ask', 'Reader_asks', 'Reader_run', 'Reader_map', 'Reader_flatMap',
       'Writer_pure', 'Writer_of', 'Writer_tell', 'Writer_run', 'Writer_value', 'Writer_log',
       'Writer_map', 'Writer_flatMap',
@@ -822,6 +871,15 @@ export class CoreCCodeGen {
       'Channel_close', 'Channel_isClosed', 'Channel_len',
       'Sync_newMutex', 'Sync_withLock', 'Sync_get', 'Sync_set', 'Sync_update',
       'Sync_newAtomic', 'Sync_load', 'Sync_store', 'Sync_add', 'Sync_compareAndSwap',
+      // Path / Base64 / URL / Time
+      'Path_join', 'Path_joinAll', 'Path_normalize', 'Path_dirname', 'Path_basename',
+      'Path_extname', 'Path_stem', 'Path_withExt', 'Path_isAbsolute', 'Path_split',
+      'Base64_encode', 'Base64_decode', 'Base64_encodeUrl', 'Base64_decodeUrl', 'Base64_isValid',
+      'URL_parse', 'URL_format', 'URL_encode', 'URL_decode', 'URL_parseQuery',
+      'URL_buildQuery', 'URL_getParam', 'URL_hasParam', 'URL_isValid',
+      'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
+      'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_formatIso', 'Time_parseIso',
+      'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
     ].includes(name);
   }
 
@@ -1095,6 +1153,8 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`Either_flatMap(${g(0)}, ${g(1)})`, lines, indent);
       case 'Either_swap':
         return this.emitTempExpr(`Either_swap(${g(0)})`, lines, indent);
+      case 'Either_fold':
+        return this.emitTempExpr(`Either_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
 
       // Reader
       case 'Reader_pure':
@@ -1502,6 +1562,99 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`_tl_box_double(Sync_add(${g(0)}, ${d(1)}))`, lines, indent);
       case 'Sync_compareAndSwap':
         return this.emitTempExpr(`_tl_box_bool(Sync_compareAndSwap(${g(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+
+      // Path stdlib helpers
+      case 'Path_join':
+        return this.emitTempExpr(`(void*)Path_join(${s(0)}, ${s(1)})`, lines, indent);
+      case 'Path_joinAll':
+        return this.emitTempExpr(`(void*)Path_joinAll(${g(0)})`, lines, indent);
+      case 'Path_normalize':
+        return this.emitTempExpr(`(void*)Path_normalize(${s(0)})`, lines, indent);
+      case 'Path_dirname':
+        return this.emitTempExpr(`(void*)Path_dirname(${s(0)})`, lines, indent);
+      case 'Path_basename':
+        return this.emitTempExpr(`(void*)Path_basename(${s(0)})`, lines, indent);
+      case 'Path_extname':
+        return this.emitTempExpr(`(void*)Path_extname(${s(0)})`, lines, indent);
+      case 'Path_stem':
+        return this.emitTempExpr(`(void*)Path_stem(${s(0)})`, lines, indent);
+      case 'Path_withExt':
+        return this.emitTempExpr(`(void*)Path_withExt(${s(0)}, ${s(1)})`, lines, indent);
+      case 'Path_isAbsolute':
+        return this.emitTempExpr(`_tl_box_bool(Path_isAbsolute(${s(0)}))`, lines, indent);
+      case 'Path_split':
+        return this.emitTempExpr(`Path_split(${s(0)})`, lines, indent);
+
+      // Base64 stdlib helpers
+      case 'Base64_encode':
+        return this.emitTempExpr(`(void*)Base64_encode(${s(0)})`, lines, indent);
+      case 'Base64_decode':
+        return this.emitTempExpr(`(void*)Base64_decode(${s(0)})`, lines, indent);
+      case 'Base64_encodeUrl':
+        return this.emitTempExpr(`(void*)Base64_encodeUrl(${s(0)})`, lines, indent);
+      case 'Base64_decodeUrl':
+        return this.emitTempExpr(`(void*)Base64_decodeUrl(${s(0)})`, lines, indent);
+      case 'Base64_isValid':
+        return this.emitTempExpr(`_tl_box_bool(Base64_isValid(${s(0)}))`, lines, indent);
+
+      // URL stdlib helpers
+      case 'URL_parse':
+        return this.emitTempExpr(`URL_parse(${s(0)})`, lines, indent);
+      case 'URL_format':
+        return this.emitTempExpr(`(void*)URL_format(${g(0)})`, lines, indent);
+      case 'URL_encode':
+        return this.emitTempExpr(`(void*)URL_encode(${s(0)})`, lines, indent);
+      case 'URL_decode':
+        return this.emitTempExpr(`(void*)URL_decode(${s(0)})`, lines, indent);
+      case 'URL_parseQuery':
+        return this.emitTempExpr(`URL_parseQuery(${s(0)})`, lines, indent);
+      case 'URL_buildQuery':
+        return this.emitTempExpr(`(void*)URL_buildQuery(${g(0)})`, lines, indent);
+      case 'URL_getParam':
+        return this.emitTempExpr(`(void*)URL_getParam(${s(0)}, ${s(1)})`, lines, indent);
+      case 'URL_hasParam':
+        return this.emitTempExpr(`_tl_box_bool(URL_hasParam(${s(0)}, ${s(1)}))`, lines, indent);
+      case 'URL_isValid':
+        return this.emitTempExpr(`_tl_box_bool(URL_isValid(${s(0)}))`, lines, indent);
+
+      // Time stdlib helpers
+      case 'Time_now':
+        return this.emitTempExpr('_tl_box_double(Time_now())', lines, indent);
+      case 'Time_nowSeconds':
+        return this.emitTempExpr('_tl_box_double(Time_nowSeconds())', lines, indent);
+      case 'Time_fromParts':
+        return this.emitTempExpr(`_tl_box_double(Time_fromParts(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+      case 'Time_year':
+        return this.emitTempExpr(`_tl_box_double(Time_year(${d(0)}))`, lines, indent);
+      case 'Time_month':
+        return this.emitTempExpr(`_tl_box_double(Time_month(${d(0)}))`, lines, indent);
+      case 'Time_day':
+        return this.emitTempExpr(`_tl_box_double(Time_day(${d(0)}))`, lines, indent);
+      case 'Time_hours':
+        return this.emitTempExpr(`_tl_box_double(Time_hours(${d(0)}))`, lines, indent);
+      case 'Time_minutes':
+        return this.emitTempExpr(`_tl_box_double(Time_minutes(${d(0)}))`, lines, indent);
+      case 'Time_seconds':
+        return this.emitTempExpr(`_tl_box_double(Time_seconds(${d(0)}))`, lines, indent);
+      case 'Time_weekday':
+        return this.emitTempExpr(`_tl_box_double(Time_weekday(${d(0)}))`, lines, indent);
+      case 'Time_formatIso':
+        return this.emitTempExpr(`(void*)Time_formatIso(${d(0)})`, lines, indent);
+      case 'Time_parseIso':
+        return this.emitTempExpr(`_tl_box_double(Time_parseIso(${s(0)}))`, lines, indent);
+      case 'Time_addSeconds':
+        return this.emitTempExpr(`_tl_box_double(Time_addSeconds(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Time_addMinutes':
+        return this.emitTempExpr(`_tl_box_double(Time_addMinutes(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Time_addHours':
+        return this.emitTempExpr(`_tl_box_double(Time_addHours(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Time_addDays':
+        return this.emitTempExpr(`_tl_box_double(Time_addDays(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Time_diffMs':
+        return this.emitTempExpr(`_tl_box_double(Time_diffMs(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Time_sleep':
+        lines.push(`${indent}Time_sleep(${d(0)});`);
+        return 'NULL';
 
       default:
         return 'NULL';

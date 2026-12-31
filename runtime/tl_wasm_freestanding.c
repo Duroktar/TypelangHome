@@ -4052,3 +4052,884 @@ void* HTTP_serveAsync(double port, void* handler) { return tl_runtime_get()->htt
 void HTTP_stopServer(void* server) { tl_runtime_get()->http_stop_server(server); }
 double HTTP_serverPort(void* server) { return tl_runtime_get()->http_server_port(server); }
 
+/* ============================================================================
+ * Freestanding Path, Base64, URL, and Time Standard Library Implementations
+ * ============================================================================ */
+
+static char* wasm_strdup_range(const char* s, size_t n) {
+  char* out = (char*)malloc(n + 1u);
+  if (n > 0u) tl_memcpy(out, s, n);
+  out[n] = '\0';
+  return out;
+}
+
+static const char* wasm_strchr_c(const char* s, char ch) {
+  if (!s) return NULL;
+  while (*s) {
+    if (*s == ch) return s;
+    s++;
+  }
+  return NULL;
+}
+
+static const char* wasm_strrchr_c(const char* s, char ch) {
+  if (!s) return NULL;
+  const char* last = NULL;
+  while (*s) {
+    if (*s == ch) last = s;
+    s++;
+  }
+  return last;
+}
+
+static char* wasm_path_slashify(const char* p) {
+  if (!p) return tl_strdup("");
+  size_t n = strlen(p);
+  char* out = (char*)malloc(n + 1u);
+  for (size_t i = 0u; i < n; i++) out[i] = (p[i] == '\\') ? '/' : p[i];
+  out[n] = '\0';
+  return out;
+}
+
+char* Path_normalize(const char* p) {
+  char* raw = wasm_path_slashify(p);
+  size_t rlen = strlen(raw);
+  if (rlen == 0u) return tl_strdup(".");
+  bool is_abs = raw[0] == '/';
+  bool trailing = rlen > 1u && raw[rlen - 1u] == '/';
+
+  TLArray* parts = array_alloc(8u);
+  size_t i = 0u;
+  while (i <= rlen) {
+    size_t st = i;
+    while (i < rlen && raw[i] != '/') i++;
+    size_t slen = i - st;
+    if (slen > 0u) {
+      if (slen == 1u && raw[st] == '.') {
+        /* skip */
+      } else if (slen == 2u && raw[st] == '.' && raw[st + 1u] == '.') {
+        if (parts->len > 0 && strcmp((const char*)parts->data[parts->len - 1], "..") != 0) {
+          parts->len--;
+        } else if (!is_abs) {
+          array_append_in_place(parts, tl_strdup(".."));
+        }
+      } else {
+        array_append_in_place(parts, wasm_strdup_range(raw + st, slen));
+      }
+    }
+    i++;
+  }
+
+  if (parts->len == 0) return tl_strdup(is_abs ? "/" : ".");
+
+  WasmSB sb = { NULL, 0u, 0u };
+  if (is_abs) wsb_ch(&sb, '/');
+  for (int32_t k = 0; k < parts->len; k++) {
+    if (k > 0) wsb_ch(&sb, '/');
+    wsb_str(&sb, (const char*)parts->data[k]);
+  }
+  if (trailing && sb.len > 0u && sb.buf[sb.len - 1u] != '/') wsb_ch(&sb, '/');
+  return sb.buf ? sb.buf : tl_strdup(".");
+}
+
+char* Path_joinAll(void* parts) {
+  if (!parts || obj_kind_of(parts) != TL_OBJ_ARRAY) return tl_strdup(".");
+  TLArray* a = (TLArray*)parts;
+  WasmSB sb = { NULL, 0u, 0u };
+  bool any = false;
+  for (int32_t i = 0; i < a->len; i++) {
+    void* elem = a->data ? a->data[i] : NULL;
+    const char* s = elem ? _tl_any_to_string(elem) : "";
+    if (s && s[0] != '\0') {
+      if (any) wsb_ch(&sb, '/');
+      wsb_str(&sb, s);
+      any = true;
+    }
+  }
+  return any && sb.buf ? Path_normalize(sb.buf) : tl_strdup(".");
+}
+
+char* Path_join(const char* a, const char* b) {
+  const char* sa = a ? a : "";
+  const char* sb_s = b ? b : "";
+  if (sa[0] == '\0' && sb_s[0] == '\0') return tl_strdup(".");
+  if (sa[0] == '\0') return Path_normalize(sb_s);
+  if (sb_s[0] == '\0') return Path_normalize(sa);
+  WasmSB buf = { NULL, 0u, 0u };
+  wsb_str(&buf, sa);
+  wsb_ch(&buf, '/');
+  wsb_str(&buf, sb_s);
+  return buf.buf ? Path_normalize(buf.buf) : tl_strdup(".");
+}
+
+bool Path_isAbsolute(const char* p) {
+  if (!p || p[0] == '\0') return false;
+  if (p[0] == '/') return true;
+  bool is_alpha = (p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z');
+  if (is_alpha && p[1] == ':' && (p[2] == '/' || p[2] == '\\')) return true;
+  return false;
+}
+
+char* Path_basename(const char* p) {
+  char* r = wasm_path_slashify(p);
+  size_t len = strlen(r);
+  if (len == 0u) return tl_strdup("");
+  while (len > 1u && r[len - 1u] == '/') len--;
+  r[len] = '\0';
+  if (len == 1u && r[0] == '/') return tl_strdup("/");
+  const char* last_slash = wasm_strrchr_c(r, '/');
+  return last_slash ? tl_strdup(last_slash + 1) : r;
+}
+
+char* Path_dirname(const char* p) {
+  char* r = wasm_path_slashify(p);
+  size_t len = strlen(r);
+  if (len == 0u) return tl_strdup(".");
+  while (len > 1u && r[len - 1u] == '/') len--;
+  r[len] = '\0';
+  if (len == 1u && r[0] == '/') return tl_strdup("/");
+  const char* last_slash = wasm_strrchr_c(r, '/');
+  if (!last_slash) return tl_strdup(".");
+  size_t idx = (size_t)(last_slash - r);
+  if (idx == 0u) return tl_strdup("/");
+  return wasm_strdup_range(r, idx);
+}
+
+char* Path_extname(const char* p) {
+  char* b = Path_basename(p);
+  if (b[0] == '\0' || strcmp(b, "/") == 0 || strcmp(b, ".") == 0 || strcmp(b, "..") == 0) {
+    return tl_strdup("");
+  }
+  const char* dot = wasm_strrchr_c(b, '.');
+  if (!dot || dot == b) return tl_strdup("");
+  return tl_strdup(dot);
+}
+
+char* Path_stem(const char* p) {
+  char* b = Path_basename(p);
+  if (b[0] == '\0' || strcmp(b, "/") == 0) return b;
+  char* ext = Path_extname(b);
+  size_t elen = strlen(ext);
+  size_t blen = strlen(b);
+  if (elen > 0u && elen < blen) return wasm_strdup_range(b, blen - elen);
+  return b;
+}
+
+char* Path_withExt(const char* p, const char* ext) {
+  char* r = wasm_path_slashify(p);
+  if (r[0] == '\0') return tl_strdup("");
+  char* d = Path_dirname(r);
+  char* s = Path_stem(r);
+  const char* re = ext ? ext : "";
+  WasmSB full = { NULL, 0u, 0u };
+  if (strcmp(d, "/") == 0) {
+    wsb_ch(&full, '/');
+  } else if (strcmp(d, ".") != 0) {
+    wsb_str(&full, d);
+    wsb_ch(&full, '/');
+  }
+  wsb_str(&full, s);
+  if (re[0] != '\0') {
+    if (re[0] != '.') wsb_ch(&full, '.');
+    wsb_str(&full, re);
+  }
+  return full.buf ? full.buf : tl_strdup("");
+}
+
+void* Path_split(const char* p) {
+  char* n = Path_normalize(p);
+  if (strcmp(n, ".") == 0 || strcmp(n, "/") == 0) return array_alloc(0u);
+  TLArray* out = array_alloc(0u);
+  size_t len = strlen(n);
+  size_t i = 0u;
+  while (i < len) {
+    while (i < len && n[i] == '/') i++;
+    size_t st = i;
+    while (i < len && n[i] != '/') i++;
+    if (i > st) array_append_in_place(out, wasm_strdup_range(n + st, i - st));
+  }
+  return out;
+}
+
+static int wasm_b64_val(unsigned char c) {
+  if (c >= 'A' && c <= 'Z') return (int)(c - 'A');
+  if (c >= 'a' && c <= 'z') return (int)(c - 'a' + 26);
+  if (c >= '0' && c <= '9') return (int)(c - '0' + 52);
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+static char* wasm_b64_encode_bytes(const unsigned char* bytes, size_t len, bool url_safe) {
+  static const char std_alpha[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  static const char url_alpha[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const char* alpha = url_safe ? url_alpha : std_alpha;
+  WasmSB sb = { NULL, 0u, 0u };
+  for (size_t i = 0u; i < len; i += 3u) {
+    bool h1 = (i + 1u) < len;
+    bool h2 = (i + 2u) < len;
+    uint32_t b0 = (uint32_t)bytes[i];
+    uint32_t b1 = h1 ? (uint32_t)bytes[i + 1u] : 0u;
+    uint32_t b2 = h2 ? (uint32_t)bytes[i + 2u] : 0u;
+    uint32_t t = (b0 << 16) | (b1 << 8) | b2;
+    wsb_ch(&sb, alpha[(t >> 18) & 63u]);
+    wsb_ch(&sb, alpha[(t >> 12) & 63u]);
+    if (h1) wsb_ch(&sb, alpha[(t >> 6) & 63u]);
+    else if (!url_safe) wsb_ch(&sb, '=');
+    if (h2) wsb_ch(&sb, alpha[t & 63u]);
+    else if (!url_safe) wsb_ch(&sb, '=');
+  }
+  return sb.buf ? sb.buf : tl_strdup("");
+}
+
+static char* wasm_b64_decode_impl(const char* input, bool url_safe, bool* out_ok) {
+  if (!input) { if (out_ok) *out_ok = true; return tl_strdup(""); }
+  WasmSB clean = { NULL, 0u, 0u };
+  for (size_t i = 0u; input[i] != '\0'; i++) {
+    unsigned char ch = (unsigned char)input[i];
+    if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') continue;
+    if (url_safe && ch == '-') ch = '+';
+    else if (url_safe && ch == '_') ch = '/';
+    wsb_ch(&clean, (char)ch);
+  }
+  if (clean.len == 0u) { if (out_ok) *out_ok = true; return tl_strdup(""); }
+  if (url_safe) {
+    size_t rem = clean.len % 4u;
+    if (rem == 1u) { if (out_ok) *out_ok = false; return NULL; }
+    if (rem == 2u) { wsb_ch(&clean, '='); wsb_ch(&clean, '='); }
+    else if (rem == 3u) { wsb_ch(&clean, '='); }
+  } else if (clean.len % 4u != 0u) {
+    if (out_ok) *out_ok = false;
+    return NULL;
+  }
+  size_t clen = clean.len;
+  size_t pad = 0u;
+  if (clen >= 2u && clean.buf[clen - 1u] == '=' && clean.buf[clen - 2u] == '=') pad = 2u;
+  else if (clen >= 1u && clean.buf[clen - 1u] == '=') pad = 1u;
+  for (size_t i = 0u; i < clen; i++) {
+    unsigned char ch = (unsigned char)clean.buf[i];
+    if (ch == '=') {
+      if (i < clen - pad) { if (out_ok) *out_ok = false; return NULL; }
+    } else if (wasm_b64_val(ch) < 0) {
+      if (out_ok) *out_ok = false;
+      return NULL;
+    }
+  }
+  size_t out_len = (clen / 4u) * 3u - pad;
+  char* out = (char*)malloc(out_len + 1u);
+  size_t oi = 0u;
+  for (size_t i = 0u; i < clen; i += 4u) {
+    int c0 = wasm_b64_val((unsigned char)clean.buf[i]);
+    int c1 = wasm_b64_val((unsigned char)clean.buf[i + 1u]);
+    int c2 = clean.buf[i + 2u] == '=' ? 0 : wasm_b64_val((unsigned char)clean.buf[i + 2u]);
+    int c3 = clean.buf[i + 3u] == '=' ? 0 : wasm_b64_val((unsigned char)clean.buf[i + 3u]);
+    uint32_t t = ((uint32_t)c0 << 18) | ((uint32_t)c1 << 12) | ((uint32_t)c2 << 6) | (uint32_t)c3;
+    if (oi < out_len) out[oi++] = (char)((t >> 16) & 0xffu);
+    if (oi < out_len) out[oi++] = (char)((t >> 8) & 0xffu);
+    if (oi < out_len) out[oi++] = (char)(t & 0xffu);
+  }
+  out[out_len] = '\0';
+  if (out_ok) *out_ok = true;
+  return out;
+}
+
+char* Base64_encode(const char* input) {
+  const unsigned char* bytes = (const unsigned char*)(input ? input : "");
+  return wasm_b64_encode_bytes(bytes, strlen((const char*)bytes), false);
+}
+
+char* Base64_decode(const char* encoded) {
+  bool ok = false;
+  char* out = wasm_b64_decode_impl(encoded, false, &ok);
+  if (!ok) _tl_panic("Base64.decode: invalid Base64 input", 1);
+  return out ? out : tl_strdup("");
+}
+
+char* Base64_encodeUrl(const char* input) {
+  const unsigned char* bytes = (const unsigned char*)(input ? input : "");
+  return wasm_b64_encode_bytes(bytes, strlen((const char*)bytes), true);
+}
+
+char* Base64_decodeUrl(const char* encoded) {
+  bool ok = false;
+  char* out = wasm_b64_decode_impl(encoded, true, &ok);
+  if (!ok) _tl_panic("Base64.decodeUrl: invalid Base64URL input", 1);
+  return out ? out : tl_strdup("");
+}
+
+bool Base64_isValid(const char* input) {
+  if (!input) return true;
+  bool has_std = false, has_url = false;
+  size_t non_ws = 0u;
+  for (size_t i = 0u; input[i] != '\0'; i++) {
+    char c = input[i];
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+    non_ws++;
+    if (c == '+' || c == '/') has_std = true;
+    if (c == '-' || c == '_') has_url = true;
+  }
+  if (non_ws == 0u) return true;
+  if (has_std && has_url) return false;
+  bool ok = false;
+  wasm_b64_decode_impl(input, !has_std, &ok);
+  return ok;
+}
+
+static bool wasm_is_unreserved_byte(unsigned char b) {
+  return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') ||
+         b == '-' || b == '_' || b == '.' || b == '~';
+}
+
+static int wasm_hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+char* URL_encode(const char* input) {
+  if (!input) return tl_strdup("");
+  static const char hex[] = "0123456789ABCDEF";
+  WasmSB sb = { NULL, 0u, 0u };
+  for (const unsigned char* p = (const unsigned char*)input; *p; p++) {
+    unsigned char c = *p;
+    if (wasm_is_unreserved_byte(c)) {
+      wsb_ch(&sb, (char)c);
+    } else {
+      wsb_ch(&sb, '%');
+      wsb_ch(&sb, hex[(c >> 4) & 0x0f]);
+      wsb_ch(&sb, hex[c & 0x0f]);
+    }
+  }
+  return sb.buf ? sb.buf : tl_strdup("");
+}
+
+static char* wasm_url_decode_span(const char* s, size_t len, bool plus_as_space) {
+  WasmSB sb = { NULL, 0u, 0u };
+  for (size_t i = 0u; i < len; i++) {
+    char c = s[i];
+    if (plus_as_space && c == '+') {
+      wsb_ch(&sb, ' ');
+    } else if (c == '%' && i + 2u < len) {
+      int h1 = wasm_hex_digit(s[i + 1u]);
+      int h2 = wasm_hex_digit(s[i + 2u]);
+      if (h1 >= 0 && h2 >= 0) {
+        wsb_ch(&sb, (char)((h1 << 4) | h2));
+        i += 2u;
+      } else {
+        wsb_ch(&sb, c);
+      }
+    } else {
+      wsb_ch(&sb, c);
+    }
+  }
+  return sb.buf ? sb.buf : tl_strdup("");
+}
+
+char* URL_decode(const char* encoded) {
+  if (!encoded) return tl_strdup("");
+  return wasm_url_decode_span(encoded, strlen(encoded), false);
+}
+
+static char* wasm_strdup_lower_range(const char* s, size_t n) {
+  char* out = (char*)malloc(n + 1u);
+  for (size_t i = 0u; i < n; i++) {
+    char c = s[i];
+    if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+    out[i] = c;
+  }
+  out[n] = '\0';
+  return out;
+}
+
+static bool wasm_is_valid_scheme(const char* s, size_t n) {
+  if (n == 0u) return false;
+  char c0 = s[0];
+  if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z'))) return false;
+  for (size_t i = 1u; i < n; i++) {
+    char c = s[i];
+    bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '+' || c == '.' || c == '-';
+    if (!ok) return false;
+  }
+  return true;
+}
+
+static void wasm_url_parse_raw(
+  const char* raw,
+  char** out_protocol,
+  char** out_host,
+  char** out_hostname,
+  char** out_port,
+  char** out_pathname,
+  char** out_search,
+  char** out_hash,
+  char** out_origin
+) {
+  *out_protocol = tl_strdup("");
+  *out_host = tl_strdup("");
+  *out_hostname = tl_strdup("");
+  *out_port = tl_strdup("");
+  *out_pathname = tl_strdup("");
+  *out_search = tl_strdup("");
+  *out_hash = tl_strdup("");
+  *out_origin = tl_strdup("");
+  if (!raw) return;
+
+  size_t st = 0u;
+  size_t en = strlen(raw);
+  while (st < en && is_ascii_space(raw[st])) st++;
+  while (en > st && is_ascii_space(raw[en - 1u])) en--;
+  const char* s = raw + st;
+  size_t slen = en - st;
+
+  const char* sep = NULL;
+  for (size_t i = 0u; i + 2u < slen; i++) {
+    if (s[i] == ':' && s[i + 1u] == '/' && s[i + 2u] == '/') { sep = s + i; break; }
+  }
+  if (!sep || sep == s) return;
+  size_t scheme_len = (size_t)(sep - s);
+  if (!wasm_is_valid_scheme(s, scheme_len)) return;
+
+  WasmSB psb = { NULL, 0u, 0u };
+  wsb_str(&psb, wasm_strdup_lower_range(s, scheme_len));
+  wsb_ch(&psb, ':');
+  char* protocol = psb.buf ? psb.buf : tl_strdup("");
+
+  s = sep + 3;
+  slen -= scheme_len + 3u;
+
+  size_t hash_pos = slen;
+  for (size_t i = 0u; i < slen; i++) { if (s[i] == '#') { hash_pos = i; break; } }
+  char* hash = hash_pos < slen ? wasm_strdup_range(s + hash_pos, slen - hash_pos) : tl_strdup("");
+  slen = hash_pos;
+
+  size_t query_pos = slen;
+  for (size_t i = 0u; i < slen; i++) { if (s[i] == '?') { query_pos = i; break; } }
+  char* search = query_pos < slen ? wasm_strdup_range(s + query_pos, slen - query_pos) : tl_strdup("");
+  slen = query_pos;
+
+  size_t slash_pos = slen;
+  for (size_t i = 0u; i < slen; i++) { if (s[i] == '/') { slash_pos = i; break; } }
+  char* pathname = slash_pos < slen ? wasm_strdup_range(s + slash_pos, slen - slash_pos) : tl_strdup("/");
+  if (pathname[0] == '\0') pathname = tl_strdup("/");
+
+  const char* auth = s;
+  size_t auth_len = slash_pos;
+  for (size_t i = auth_len; i > 0u; i--) {
+    if (auth[i - 1u] == '@') { auth += i; auth_len -= i; break; }
+  }
+
+  char* hostname = NULL;
+  char* port = tl_strdup("");
+  if (auth_len > 0u && auth[0] == '[') {
+    size_t close_idx = auth_len;
+    for (size_t i = 1u; i < auth_len; i++) { if (auth[i] == ']') { close_idx = i; break; } }
+    if (close_idx < auth_len) {
+      hostname = wasm_strdup_lower_range(auth, close_idx + 1u);
+      if (close_idx + 1u < auth_len && auth[close_idx + 1u] == ':') {
+        port = wasm_strdup_range(auth + close_idx + 2u, auth_len - (close_idx + 2u));
+      }
+    } else {
+      hostname = wasm_strdup_lower_range(auth, auth_len);
+    }
+  } else {
+    size_t colon_idx = auth_len;
+    for (size_t i = auth_len; i > 0u; i--) { if (auth[i - 1u] == ':') { colon_idx = i - 1u; break; } }
+    if (colon_idx < auth_len) {
+      hostname = wasm_strdup_lower_range(auth, colon_idx);
+      port = wasm_strdup_range(auth + colon_idx + 1u, auth_len - colon_idx - 1u);
+    } else {
+      hostname = wasm_strdup_lower_range(auth, auth_len);
+    }
+  }
+
+  if ((strcmp(protocol, "http:") == 0 && strcmp(port, "80") == 0) ||
+      (strcmp(protocol, "https:") == 0 && strcmp(port, "443") == 0) ||
+      (strcmp(protocol, "ws:") == 0 && strcmp(port, "80") == 0) ||
+      (strcmp(protocol, "wss:") == 0 && strcmp(port, "443") == 0)) {
+    port = tl_strdup("");
+  }
+
+  char* host = tl_strdup(hostname);
+  if (port[0] != '\0') {
+    WasmSB hsb = { NULL, 0u, 0u };
+    wsb_str(&hsb, hostname);
+    wsb_ch(&hsb, ':');
+    wsb_str(&hsb, port);
+    host = hsb.buf ? hsb.buf : hostname;
+  }
+
+  char* origin = tl_strdup("");
+  if (host[0] != '\0') {
+    WasmSB osb = { NULL, 0u, 0u };
+    wsb_str(&osb, protocol);
+    wsb_str(&osb, "//");
+    wsb_str(&osb, host);
+    origin = osb.buf ? osb.buf : tl_strdup("");
+  }
+
+  *out_protocol = protocol;
+  *out_host = host;
+  *out_hostname = hostname;
+  *out_port = port;
+  *out_pathname = pathname;
+  *out_search = search;
+  *out_hash = hash;
+  *out_origin = origin;
+}
+
+void* URL_parse(const char* raw) {
+  char *protocol, *host, *hostname, *port, *pathname, *search, *hash, *origin;
+  wasm_url_parse_raw(raw, &protocol, &host, &hostname, &port, &pathname, &search, &hash, &origin);
+  void* rec = _tl_record_new();
+  _tl_record_set(rec, "protocol", protocol);
+  _tl_record_set(rec, "host", host);
+  _tl_record_set(rec, "hostname", hostname);
+  _tl_record_set(rec, "port", port);
+  _tl_record_set(rec, "pathname", pathname);
+  _tl_record_set(rec, "search", search);
+  _tl_record_set(rec, "hash", hash);
+  _tl_record_set(rec, "origin", origin);
+  return rec;
+}
+
+static const char* wasm_rec_str_field(void* rec, const char* key) {
+  void* v = _tl_record_get(rec, key);
+  return v ? _tl_any_to_string(v) : "";
+}
+
+char* URL_format(void* parts) {
+  const char* rp = parts ? wasm_rec_str_field(parts, "protocol") : "";
+  const char* rh = parts ? wasm_rec_str_field(parts, "host") : "";
+  const char* rhn = parts ? wasm_rec_str_field(parts, "hostname") : "";
+  const char* rpt = parts ? wasm_rec_str_field(parts, "port") : "";
+  const char* rpa = parts ? wasm_rec_str_field(parts, "pathname") : "";
+  const char* rs = parts ? wasm_rec_str_field(parts, "search") : "";
+  const char* rha = parts ? wasm_rec_str_field(parts, "hash") : "";
+
+  WasmSB sb = { NULL, 0u, 0u };
+  bool has_proto = rp[0] != '\0';
+  bool has_auth = rh[0] != '\0' || rhn[0] != '\0' || rpt[0] != '\0';
+  if (has_proto || has_auth) {
+    if (has_proto) {
+      size_t plen = strlen(rp);
+      wsb_str(&sb, rp);
+      if (rp[plen - 1u] != ':') wsb_ch(&sb, ':');
+    }
+    wsb_str(&sb, "//");
+    if (rh[0] != '\0') wsb_str(&sb, rh);
+    else {
+      wsb_str(&sb, rhn);
+      if (rpt[0] != '\0') { wsb_ch(&sb, ':'); wsb_str(&sb, rpt); }
+    }
+  }
+  if (rpa[0] == '\0') wsb_ch(&sb, '/');
+  else {
+    if (rpa[0] != '/') wsb_ch(&sb, '/');
+    wsb_str(&sb, rpa);
+  }
+  if (rs[0] != '\0') { if (rs[0] != '?') wsb_ch(&sb, '?'); wsb_str(&sb, rs); }
+  if (rha[0] != '\0') { if (rha[0] != '#') wsb_ch(&sb, '#'); wsb_str(&sb, rha); }
+  return sb.buf ? sb.buf : tl_strdup("/");
+}
+
+static void wasm_query_slice(const char* input, const char** out_start, size_t* out_len) {
+  if (!input) { *out_start = ""; *out_len = 0u; return; }
+  const char* q = wasm_strchr_c(input, '?');
+  const char* s = q ? (q + 1) : input;
+  const char* h = wasm_strchr_c(s, '#');
+  size_t len = h ? (size_t)(h - s) : strlen(s);
+  if (len > 0u && s[0] == '?') { s++; len--; }
+  *out_start = s;
+  *out_len = len;
+}
+
+void* URL_parseQuery(const char* input) {
+  void* m = Map_new();
+  const char* s = NULL;
+  size_t len = 0u;
+  wasm_query_slice(input, &s, &len);
+  size_t i = 0u;
+  while (i < len) {
+    size_t st = i;
+    while (i < len && s[i] != '&') i++;
+    size_t plen = i - st;
+    if (plen > 0u) {
+      size_t eq = plen;
+      for (size_t j = 0u; j < plen; j++) { if (s[st + j] == '=') { eq = j; break; } }
+      if (eq < plen) {
+        char* k = wasm_url_decode_span(s + st, eq, true);
+        char* v = wasm_url_decode_span(s + st + eq + 1u, plen - eq - 1u, true);
+        Map_set(m, k, v);
+      } else {
+        Map_set(m, wasm_url_decode_span(s + st, plen, true), tl_strdup(""));
+      }
+    }
+    i++;
+  }
+  return m;
+}
+
+char* URL_buildQuery(void* params) {
+  if (!params) return tl_strdup("");
+  WasmSB sb = { NULL, 0u, 0u };
+  bool first = true;
+  if (obj_kind_of(params) == TL_OBJ_MAP) {
+    TLMap* m = (TLMap*)params;
+    for (size_t i = 0u; i < m->entry_len; i++) {
+      if (!m->entries[i].alive) continue;
+      if (!first) wsb_ch(&sb, '&');
+      first = false;
+      wsb_str(&sb, URL_encode(m->entries[i].key));
+      wsb_ch(&sb, '=');
+      wsb_str(&sb, URL_encode(m->entries[i].val ? _tl_any_to_string(m->entries[i].val) : ""));
+    }
+  } else if (obj_kind_of(params) == TL_OBJ_RECORD) {
+    TLRecord* r = (TLRecord*)params;
+    for (size_t i = 0u; i < r->len; i++) {
+      if (!first) wsb_ch(&sb, '&');
+      first = false;
+      wsb_str(&sb, URL_encode(r->entries[i].key ? r->entries[i].key : ""));
+      wsb_ch(&sb, '=');
+      wsb_str(&sb, URL_encode(r->entries[i].val ? _tl_any_to_string(r->entries[i].val) : ""));
+    }
+  }
+  return sb.buf ? sb.buf : tl_strdup("");
+}
+
+char* URL_getParam(const char* url_or_query, const char* key) {
+  const char* target = key ? key : "";
+  const char* s = NULL;
+  size_t len = 0u;
+  wasm_query_slice(url_or_query, &s, &len);
+  char* found = tl_strdup("");
+  size_t i = 0u;
+  while (i < len) {
+    size_t st = i;
+    while (i < len && s[i] != '&') i++;
+    size_t plen = i - st;
+    if (plen > 0u) {
+      size_t eq = plen;
+      for (size_t j = 0u; j < plen; j++) { if (s[st + j] == '=') { eq = j; break; } }
+      char* k = wasm_url_decode_span(s + st, eq < plen ? eq : plen, true);
+      if (strcmp(k, target) == 0) {
+        found = eq < plen ? wasm_url_decode_span(s + st + eq + 1u, plen - eq - 1u, true) : tl_strdup("");
+      }
+    }
+    i++;
+  }
+  return found;
+}
+
+bool URL_hasParam(const char* url_or_query, const char* key) {
+  const char* target = key ? key : "";
+  const char* s = NULL;
+  size_t len = 0u;
+  wasm_query_slice(url_or_query, &s, &len);
+  size_t i = 0u;
+  while (i < len) {
+    size_t st = i;
+    while (i < len && s[i] != '&') i++;
+    size_t plen = i - st;
+    if (plen > 0u) {
+      size_t eq = plen;
+      for (size_t j = 0u; j < plen; j++) { if (s[st + j] == '=') { eq = j; break; } }
+      char* k = wasm_url_decode_span(s + st, eq < plen ? eq : plen, true);
+      if (strcmp(k, target) == 0) return true;
+    }
+    i++;
+  }
+  return false;
+}
+
+bool URL_isValid(const char* raw) {
+  char *protocol, *host, *hostname, *port, *pathname, *search, *hash, *origin;
+  wasm_url_parse_raw(raw, &protocol, &host, &hostname, &port, &pathname, &search, &hash, &origin);
+  return protocol[0] != '\0' && hostname[0] != '\0';
+}
+
+static int64_t wasm_floor_div_i64(int64_t a, int64_t b) {
+  int64_t q = a / b;
+  int64_t r = a % b;
+  if (r != 0 && ((r < 0) != (b < 0))) q--;
+  return q;
+}
+
+static int64_t wasm_floor_mod_i64(int64_t a, int64_t b) {
+  return a - wasm_floor_div_i64(a, b) * b;
+}
+
+static int64_t wasm_days_from_civil(int64_t y, int64_t m, int64_t d) {
+  int64_t m0 = m - 1;
+  y += wasm_floor_div_i64(m0, 12);
+  int64_t nm = wasm_floor_mod_i64(m0, 12) + 1;
+  int64_t cy = y - (nm <= 2 ? 1 : 0);
+  int64_t era = (cy >= 0 ? cy : cy - 399) / 400;
+  int64_t yoe = cy - era * 400;
+  int64_t doy = (153 * (nm + (nm > 2 ? -3 : 9)) + 2) / 5;
+  int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + doe - 719468 + (d - 1);
+}
+
+static void wasm_civil_from_days(int64_t z, int64_t* yr, int* mo, int* da) {
+  z += 719468;
+  int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  int64_t doe = z - era * 146097;
+  int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  int64_t y = yoe + era * 400;
+  int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  int64_t mp = (5 * doy + 2) / 153;
+  int64_t d = doy - (153 * mp + 2) / 5 + 1;
+  int64_t m = mp + (mp < 10 ? 3 : -9);
+  y += (m <= 2 ? 1 : 0);
+  *yr = y;
+  *mo = (int)m;
+  *da = (int)d;
+}
+
+static void wasm_unpack_utc_ms(double raw_ms, int64_t* yr, int* mo, int* da, int* ho, int* mi, int* se, int* ms_part, int* wday) {
+  int64_t total_ms = (raw_ms == raw_ms) ? (int64_t)raw_ms : 0;
+  int64_t days = wasm_floor_div_i64(total_ms, 86400000);
+  int64_t rem_ms = wasm_floor_mod_i64(total_ms, 86400000);
+  wasm_civil_from_days(days, yr, mo, da);
+  int64_t tot_sec = rem_ms / 1000;
+  *ms_part = (int)(rem_ms % 1000);
+  *ho = (int)(tot_sec / 3600);
+  *mi = (int)((tot_sec % 3600) / 60);
+  *se = (int)(tot_sec % 60);
+  *wday = (int)wasm_floor_mod_i64(days + 4, 7);
+}
+
+static void wasm_push_pad_u64(WasmSB* sb, int64_t v, int width) {
+  char tmp[32];
+  if (v < 0) v = -v;
+  int idx = 0;
+  do {
+    tmp[idx++] = (char)('0' + (v % 10));
+    v /= 10;
+  } while (v > 0 && idx < 31);
+  while (idx < width) tmp[idx++] = '0';
+  while (idx > 0) wsb_ch(sb, tmp[--idx]);
+}
+
+double Time_now(void) { return _tl_host_time_now(); }
+double Time_nowSeconds(void) { return (double)((int64_t)(_tl_host_time_now() / 1000.0)); }
+
+double Time_fromParts(double year, double month, double day, double hours, double minutes, double seconds) {
+  int64_t days = wasm_days_from_civil((int64_t)year, (int64_t)month, (int64_t)day);
+  int64_t total_ms = ((days * 24 + (int64_t)hours) * 60 + (int64_t)minutes) * 60000 + (int64_t)seconds * 1000;
+  return (double)total_ms;
+}
+
+double Time_year(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)y; }
+double Time_month(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)mo; }
+double Time_day(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)da; }
+double Time_hours(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)ho; }
+double Time_minutes(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)mi; }
+double Time_seconds(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)se; }
+double Time_weekday(double ms) { int64_t y; int mo, da, ho, mi, se, f, wd; wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd); return (double)wd; }
+
+char* Time_formatIso(double ms) {
+  if (ms != ms) return tl_strdup("1970-01-01T00:00:00.000Z");
+  int64_t y; int mo, da, ho, mi, se, f, wd;
+  wasm_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd);
+  WasmSB sb = { NULL, 0u, 0u };
+  if (y < 0) { wsb_ch(&sb, '-'); wasm_push_pad_u64(&sb, -y, 4); }
+  else { wasm_push_pad_u64(&sb, y, 4); }
+  wsb_ch(&sb, '-'); wasm_push_pad_u64(&sb, mo, 2);
+  wsb_ch(&sb, '-'); wasm_push_pad_u64(&sb, da, 2);
+  wsb_ch(&sb, 'T'); wasm_push_pad_u64(&sb, ho, 2);
+  wsb_ch(&sb, ':'); wasm_push_pad_u64(&sb, mi, 2);
+  wsb_ch(&sb, ':'); wasm_push_pad_u64(&sb, se, 2);
+  wsb_ch(&sb, '.'); wasm_push_pad_u64(&sb, f, 3);
+  wsb_ch(&sb, 'Z');
+  return sb.buf ? sb.buf : tl_strdup("1970-01-01T00:00:00.000Z");
+}
+
+static bool wasm_parse_digits_n(const char* p, size_t n, int64_t* out) {
+  int64_t v = 0;
+  for (size_t i = 0u; i < n; i++) {
+    if (p[i] < '0' || p[i] > '9') return false;
+    v = v * 10 + (p[i] - '0');
+  }
+  *out = v;
+  return true;
+}
+
+double Time_parseIso(const char* iso) {
+  if (!iso) return 0.0;
+  size_t st = 0u, en = strlen(iso);
+  while (st < en && is_ascii_space(iso[st])) st++;
+  while (en > st && is_ascii_space(iso[en - 1u])) en--;
+  const char* s = iso + st;
+  size_t len = en - st;
+  size_t pos = 0u;
+  int ysign = 1;
+  if (pos < len && s[pos] == '-') { ysign = -1; pos++; }
+  int64_t yr = 0, mo = 0, da = 0, ho = 0, mi = 0, se = 0, frac = 0;
+  if (pos + 10u > len) return 0.0;
+  if (!wasm_parse_digits_n(s + pos, 4u, &yr)) return 0.0;
+  pos += 4u;
+  if (s[pos++] != '-') return 0.0;
+  if (!wasm_parse_digits_n(s + pos, 2u, &mo)) return 0.0;
+  pos += 2u;
+  if (s[pos++] != '-') return 0.0;
+  if (!wasm_parse_digits_n(s + pos, 2u, &da)) return 0.0;
+  pos += 2u;
+  int64_t tz_off_min = 0;
+  if (pos < len) {
+    if (s[pos] != 'T' && s[pos] != 't' && s[pos] != ' ') return 0.0;
+    pos++;
+    if (pos + 5u > len) return 0.0;
+    if (!wasm_parse_digits_n(s + pos, 2u, &ho)) return 0.0;
+    pos += 2u;
+    if (s[pos++] != ':') return 0.0;
+    if (!wasm_parse_digits_n(s + pos, 2u, &mi)) return 0.0;
+    pos += 2u;
+    if (pos < len && s[pos] == ':') {
+      pos++;
+      if (pos + 2u > len || !wasm_parse_digits_n(s + pos, 2u, &se)) return 0.0;
+      pos += 2u;
+      if (pos < len && s[pos] == '.') {
+        pos++;
+        size_t fstart = pos;
+        int64_t mult = 100;
+        while (pos < len && s[pos] >= '0' && s[pos] <= '9') {
+          if (mult > 0) { frac += (s[pos] - '0') * mult; mult /= 10; }
+          pos++;
+        }
+        if (pos == fstart) return 0.0;
+      }
+    }
+    if (pos < len) {
+      if (s[pos] == 'Z' || s[pos] == 'z') pos++;
+      else if (s[pos] == '+' || s[pos] == '-') {
+        int sign = (s[pos] == '+') ? 1 : -1;
+        pos++;
+        int64_t oh = 0, om = 0;
+        if (pos + 2u > len || !wasm_parse_digits_n(s + pos, 2u, &oh)) return 0.0;
+        pos += 2u;
+        if (pos < len && s[pos] == ':') pos++;
+        if (pos + 2u > len || !wasm_parse_digits_n(s + pos, 2u, &om)) return 0.0;
+        pos += 2u;
+        tz_off_min = sign * (oh * 60 + om);
+      } else return 0.0;
+    }
+  }
+  if (pos != len) return 0.0;
+  yr *= ysign;
+  int64_t days = wasm_days_from_civil(yr, mo, da);
+  int64_t utc_ms = ((days * 24 + ho) * 60 + mi) * 60000 + se * 1000 + frac;
+  utc_ms -= tz_off_min * 60000;
+  return (double)utc_ms;
+}
+
+double Time_addSeconds(double ms, double sec) { return ms + sec * 1000.0; }
+double Time_addMinutes(double ms, double min) { return ms + min * 60000.0; }
+double Time_addHours(double ms, double hrs) { return ms + hrs * 3600000.0; }
+double Time_addDays(double ms, double days) { return ms + days * 86400000.0; }
+double Time_diffMs(double a, double b) { return a - b; }
+void Time_sleep(double ms) { _tl_host_sleep(ms); }
+
+
