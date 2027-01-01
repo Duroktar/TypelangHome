@@ -15,6 +15,10 @@ import {
   stringifyJsoncManifest,
 } from '../../lang/manifest';
 import { TYPELANG_VERSION } from '../../lang/version';
+import {
+  generateProjectAgentsMarkdown,
+  generateTypeLangReferenceMarkdown,
+} from '../../lang/agent_reference';
 import { icons } from '../terminal';
 
 function askPrompt(rl: readline.Interface, question: string): Promise<string> {
@@ -83,6 +87,11 @@ export const initCommand: Command = {
       name: 'force',
       type: 'boolean',
       description: 'Overwrite an existing manifest if one already exists'
+    },
+    {
+      name: 'no-agent-docs',
+      type: 'boolean',
+      description: 'Skip generating AGENTS.md and docs/TYPELANG_REFERENCE.md'
     }
   ],
   async execute(ctx: CommandContext): Promise<number> {
@@ -202,6 +211,32 @@ export const initCommand: Command = {
         'utf8'
       );
       createdFiles.push(path.relative(cwd, entryAbs));
+    }
+
+    const skipAgentDocs = Boolean(ctx.flags['no-agent-docs']);
+    if (!skipAgentDocs) {
+      const agentsPath = path.join(cwd, 'AGENTS.md');
+      if (!fs.existsSync(agentsPath) || Boolean(ctx.flags.force)) {
+        const agentsContent = generateProjectAgentsMarkdown({
+          projectName: pkgName,
+          entry,
+          manifestFilename,
+          configureAlias,
+          aliasTarget: pathsMap['@/*'],
+          version: TYPELANG_VERSION,
+        });
+        fs.writeFileSync(agentsPath, agentsContent, 'utf8');
+        createdFiles.push('AGENTS.md');
+      }
+
+      const docsDir = path.join(cwd, 'docs');
+      fs.mkdirSync(docsDir, { recursive: true });
+      const refPath = path.join(docsDir, 'TYPELANG_REFERENCE.md');
+      if (!fs.existsSync(refPath) || Boolean(ctx.flags.force)) {
+        const refContent = generateTypeLangReferenceMarkdown({ version: TYPELANG_VERSION });
+        fs.writeFileSync(refPath, refContent, 'utf8');
+        createdFiles.push(path.join('docs', 'TYPELANG_REFERENCE.md'));
+      }
     }
 
     console.log(chalk.green(`\n${icons.success} Initialized TypeLang project `) + chalk.bold(pkgName));

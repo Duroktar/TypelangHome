@@ -20,6 +20,10 @@ import { ProjectWorkspace } from './workspace';
 import { compileAndBundleWorkspace } from './bundler';
 import { VirtualSystemHost } from './vfs';
 import { TYPELANG_VERSION } from './version';
+import {
+  generateProjectAgentsMarkdown,
+  generateTypeLangReferenceMarkdown,
+} from './agent_reference';
 import { EXAMPLES } from './examples';
 import { verifyProgramParity, verifyCheckedAstParity, verifyExampleParity, ParityReport } from './parity';
 import { STDLIB_MODULES, getRootBuiltinDoc, getStdLibModuleDoc } from './stdlibDocs';
@@ -772,6 +776,30 @@ function executeInit(tokens: string[], ctx: BrowserCliContext): BrowserCliResult
       `import { greet } from "@/greet";\n\nprintln(greet("${pkgName}"));\n`
     );
     createdFiles.push(entry);
+  }
+
+  const skipAgentDocs = getFlagBool(flags, 'no-agent-docs');
+  if (!skipAgentDocs) {
+    const agentsPath = host.resolvePath(cwd, 'AGENTS.md');
+    if (!host.fileExists(agentsPath) || force) {
+      host.writeFile(
+        agentsPath,
+        generateProjectAgentsMarkdown({
+          projectName: pkgName,
+          entry,
+          manifestFilename,
+          configureAlias: true,
+          aliasTarget,
+          version: TYPELANG_VERSION,
+        })
+      );
+      createdFiles.push('AGENTS.md');
+    }
+    const refPath = host.resolvePath(cwd, 'docs/TYPELANG_REFERENCE.md');
+    if (!host.fileExists(refPath) || force) {
+      host.writeFile(refPath, generateTypeLangReferenceMarkdown({ version: TYPELANG_VERSION }));
+      createdFiles.push('docs/TYPELANG_REFERENCE.md');
+    }
   }
 
   const lines: TerminalLine[] = [

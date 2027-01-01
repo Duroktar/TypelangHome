@@ -714,7 +714,7 @@ export class CoreLowerer {
         }
 
         const resolvedName = this.resolveIdentifier(expr.name, scope, resEnv);
-        if (resolvedName === expr.name && !scope.has(expr.name) && this.adtConstructors.has(expr.name)) {
+        if (!scope.has(expr.name) && !this.topLevelFnNames.has(resolvedName) && this.adtConstructors.has(expr.name)) {
           const ctor = this.adtConstructors.get(expr.name)!;
           if (ctor.arity === 0) {
             return { kind: 'e_con', name: expr.name, args: [] };

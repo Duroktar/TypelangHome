@@ -213,7 +213,62 @@ println(to_string(v));
     }
   }
 
-  const total = cases.length + (includeExternCase ? 1 : 0) + (includeMultiModCase ? 1 : 0);
+  const nullaryGadtCaseName = 'core-nullary-gadt-in-module';
+  const includeNullaryGadtCase = !filterLower || nullaryGadtCaseName.toLowerCase().includes(filterLower);
+  if (includeNullaryGadtCase) {
+    try {
+      const host = new VirtualSystemHost();
+      host.writeFile(
+        '/gadt_proj/src/types.tl',
+        `export type Preset =
+  | RollingHills
+  | Island
+  | Flat;
+
+export function presetFromIdx(idx: number): Preset {
+  return switch (idx) {
+    case 1: Island
+    case 2: Flat
+    default: RollingHills
+  };
+}
+
+export function presetLabel(p: Preset): string {
+  return match (p) {
+    RollingHills => "Rolling Hills"
+    Island => "Island"
+    Flat => "Flat"
+  };
+}
+`
+      );
+      host.writeFile(
+        '/gadt_proj/src/main.tl',
+        `import { presetFromIdx, presetLabel } from "./types"
+println(presetLabel(presetFromIdx(0)));
+`
+      );
+      const workspace = new ProjectWorkspace(host);
+      const bundled = compileAndBundleWorkspace(workspace, '/gadt_proj/src/main.tl');
+      if (!bundled.linkedProgram || bundled.diagnostics.some(d => d.severity === 'error')) {
+        throw new Error(`Unexpected GADT bundle diagnostics: ${JSON.stringify(bundled.diagnostics)}`);
+      }
+      const coreProgram = new CoreLowerer().lower(bundled.linkedProgram);
+      const coreText = coreToString(coreProgram);
+      if (coreText.includes('_types_Island') || coreText.includes('_types_Flat') || coreText.includes('_types_RollingHills')) {
+        throw new Error(`Nullary GADT constructor was wrongly mangled in Core IR:\n${coreText}`);
+      }
+      passed++;
+      if (verbose) {
+        console.log(`✓ ${nullaryGadtCaseName} passed`);
+      }
+    } catch (err: any) {
+      failed++;
+      errors.push(`${nullaryGadtCaseName}: ${err?.message || String(err)}`);
+    }
+  }
+
+  const total = cases.length + (includeExternCase ? 1 : 0) + (includeMultiModCase ? 1 : 0) + (includeNullaryGadtCase ? 1 : 0);
 
   return {
     total,
