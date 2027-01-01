@@ -7,6 +7,7 @@ import os from 'os';
 import path from 'path';
 import http from 'http';
 import crypto from 'crypto';
+import { PassThrough } from 'stream';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { runCli, cliRegistry } from '../src/cli/index';
 import { Command, CommandContext } from '../src/cli/types';
@@ -2507,6 +2508,299 @@ println(describeRes(Ok(None)));
       },
     },
     {
+      name: 'cli: upgrade confirmation prompt & interactive version selector (-i, older releases, raw TTY)',
+      fn: async () => {
+        const sandbox = path.join(tmpDir, 'upgrade-interactive');
+        const tlHome = path.join(sandbox, 'home');
+        const binDir = path.join(sandbox, 'bin');
+        const fixtureDir = path.join(sandbox, 'fixtures');
+        fs.mkdirSync(fixtureDir, { recursive: true });
+
+        const makeMockTarGz = (ver: string): { bytes: Buffer; sha256: string } => {
+          const stage = path.join(fixtureDir, `stage-${ver}`);
+          const folder = `typelang-${ver}-linux`;
+          const root = path.join(stage, folder);
+          fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
+          fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+          fs.writeFileSync(path.join(root, 'lib', 'typelang.cjs'), `console.log('${ver}');\n`, 'utf8');
+          const launcher = `#!/usr/bin/env sh\nnode "$(dirname "$0")/../lib/typelang.cjs" "$@"\n`;
+          fs.writeFileSync(path.join(root, 'bin', 'typelang'), launcher, { mode: 0o755 });
+          fs.writeFileSync(path.join(root, 'bin', 'tlc'), launcher, { mode: 0o755 });
+          const outTar = path.join(fixtureDir, `${folder}.tar.gz`);
+          execFileSync('tar', ['-czf', outTar, '-C', stage, folder]);
+          const bytes = fs.readFileSync(outTar);
+          const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+          return { bytes, sha256 };
+        };
+
+        const pkg070 = makeMockTarGz('0.7.0');
+        const pkg080 = makeMockTarGz('0.8.0');
+        const pkg090 = makeMockTarGz('0.9.0');
+
+        let baseUrl = '';
+        const server = http.createServer((req, res) => {
+          const urlPath = (req.url || '').split('?')[0];
+          if (urlPath === '/api/repos/Duroktar/TypelangHome/releases') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify([
+              {
+                tag_name: 'v0.9.0',
+                published_at: '2026-12-20T00:00:00Z',
+                body: 'Latest 0.9.0 with interactive CLI improvements',
+                assets: [{ name: 'typelang-0.9.0-linux.tar.gz', browser_download_url: `${baseUrl}/dl/0.9.0`, size: pkg090.bytes.length, digest: `sha256:${pkg090.sha256}` }],
+              },
+              {
+                tag_name: 'v0.8.0',
+                published_at: '2026-12-10T00:00:00Z',
+                body: 'Release 0.8.0 notes',
+                assets: [{ name: 'typelang-0.8.0-linux.tar.gz', browser_download_url: `${baseUrl}/dl/0.8.0`, size: pkg080.bytes.length, digest: `sha256:${pkg080.sha256}` }],
+              },
+              {
+                tag_name: 'v0.7.0',
+                published_at: '2026-11-01T00:00:00Z',
+                body: 'Legacy 0.7.0 release',
+                assets: [{ name: 'typelang-0.7.0-linux.tar.gz', browser_download_url: `${baseUrl}/dl/0.7.0`, size: pkg070.bytes.length, digest: `sha256:${pkg070.sha256}` }],
+              },
+            ]));
+            return;
+          }
+          if (urlPath === '/dl/0.9.0') { res.writeHead(200); res.end(pkg090.bytes); return; }
+          if (urlPath === '/dl/0.8.0') { res.writeHead(200); res.end(pkg080.bytes); return; }
+          if (urlPath === '/dl/0.7.0') { res.writeHead(200); res.end(pkg070.bytes); return; }
+          res.writeHead(404);
+          res.end('not found');
+        });
+
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        const addr = server.address() as any;
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+
+        const savedEnv = {
+          TYPELANG_HOME: process.env.TYPELANG_HOME,
+          TYPELANG_BIN_DIR: process.env.TYPELANG_BIN_DIR,
+          TYPELANG_RELEASE_API_BASE: process.env.TYPELANG_RELEASE_API_BASE,
+          TYPELANG_RAW_BASE: process.env.TYPELANG_RAW_BASE,
+        };
+        process.env.TYPELANG_HOME = tlHome;
+        process.env.TYPELANG_BIN_DIR = binDir;
+        process.env.TYPELANG_RELEASE_API_BASE = `${baseUrl}/api`;
+        process.env.TYPELANG_RAW_BASE = `${baseUrl}/raw`;
+
+        const collectOut = () => {
+          const out = new PassThrough();
+          let text = '';
+          out.on('data', chunk => { text += chunk.toString('utf8'); });
+          return { out, getText: () => text };
+        };
+
+        try {
+          // Seed a local-only older 0.6.0 install so catalog shows both remote AND local versions
+          const local060Dir = path.join(tlHome, 'versions', '0.6.0');
+          fs.mkdirSync(path.join(local060Dir, 'bin'), { recursive: true });
+          fs.mkdirSync(path.join(local060Dir, 'lib'), { recursive: true });
+          fs.writeFileSync(path.join(local060Dir, 'lib', 'typelang.cjs'), `console.log('0.6.0');\n`, 'utf8');
+          fs.writeFileSync(path.join(local060Dir, 'bin', 'typelang'), '#!/usr/bin/env sh\nexit 0\n', { mode: 0o755 });
+          fs.writeFileSync(
+            path.join(local060Dir, 'install-manifest.json'),
+            JSON.stringify({ version: '0.6.0', installedAt: '2026-10-01T00:00:00Z', source: 'local', artifacts: ['cli'], digests: {} }),
+            'utf8'
+          );
+
+          // 1. Declining confirmation prompt leaves versions/ untouched
+          const inDecline = new PassThrough();
+          const outDecline = collectOut();
+          inDecline.end('n\n');
+          const declineCode = await runCli(['upgrade', '0.9.0'], {
+            cwd: sandbox,
+            stdin: inDecline,
+            stdout: outDecline.out,
+          });
+          if (declineCode !== 0) throw new Error(`Expected cancelled upgrade to exit 0, got ${declineCode}`);
+          if (!/Proceed with (?:installation|downgrade) to TypeLang v0\.9\.0\?/.test(outDecline.getText())) {
+            throw new Error(`Expected confirmation prompt, got:\n${outDecline.getText()}`);
+          }
+          if (fs.existsSync(path.join(tlHome, 'versions', '0.9.0'))) {
+            throw new Error('Cancelled upgrade must NOT install 0.9.0');
+          }
+
+          // 2. Accepting confirmation prompt installs 0.9.0
+          const inAccept = new PassThrough();
+          const outAccept = collectOut();
+          inAccept.end('y\n');
+          const acceptCode = await runCli(['upgrade', '0.9.0'], {
+            cwd: sandbox,
+            stdin: inAccept,
+            stdout: outAccept.out,
+          });
+          if (acceptCode !== 0 || !fs.existsSync(path.join(tlHome, 'versions', '0.9.0'))) {
+            throw new Error(`Confirmed upgrade failed:\n${outAccept.getText()}`);
+          }
+
+          // 3. `-i` numbered fallback lists ALL versions (including older 0.7.0 & local-only 0.6.0) and lets user pick older 0.7.0
+          const inPick070 = new PassThrough();
+          const outPick070 = collectOut();
+          // Items ordered newest-first: [1] 0.9.0, [2] 0.8.0, [3] 0.7.0, [4] 0.6.0 -> pick 3, confirm downgrade 'y'
+          inPick070.end('3\ny\n');
+          const pick070Code = await runCli(['upgrade', '-i'], {
+            cwd: sandbox,
+            stdin: inPick070,
+            stdout: outPick070.out,
+          });
+          const pick070Text = outPick070.getText();
+          if (pick070Code !== 0 || !fs.existsSync(path.join(tlHome, 'versions', '0.7.0'))) {
+            throw new Error(`Interactive pick of older 0.7.0 failed (code=${pick070Code}):\n${pick070Text}`);
+          }
+          if (!pick070Text.includes('v0.9.0') || !pick070Text.includes('v0.7.0') || !pick070Text.includes('v0.6.0')) {
+            throw new Error(`Expected all remote + local versions listed in picker:\n${pick070Text}`);
+          }
+
+          // 4. Raw TTY arrow-key navigation in `-i`: move down once from 0.9.0 -> 0.8.0, press Enter, confirm 'y'
+          const rawIn = new PassThrough() as PassThrough & { isTTY?: boolean; isRaw?: boolean; setRawMode?: (m: boolean) => void };
+          rawIn.isTTY = true;
+          rawIn.isRaw = false;
+          rawIn.setRawMode = (mode: boolean) => { rawIn.isRaw = mode; };
+          const rawOutStream = new PassThrough() as PassThrough & { isTTY?: boolean };
+          rawOutStream.isTTY = true;
+          let rawOutText = '';
+          rawOutStream.on('data', c => { rawOutText += c.toString('utf8'); });
+
+          const rawPromise = runCli(['upgrade', '-i'], {
+            cwd: sandbox,
+            stdin: rawIn,
+            stdout: rawOutStream,
+          });
+          // Wait briefly for picker to enter raw mode, send Down arrow, Enter, then confirmation 'y\n'
+          await new Promise(r => setTimeout(r, 40));
+          rawIn.write('\x1b[B');
+          await new Promise(r => setTimeout(r, 20));
+          rawIn.write('\r');
+          await new Promise(r => setTimeout(r, 30));
+          rawIn.end('y\n');
+
+          const rawCode = await rawPromise;
+          if (rawCode !== 0 || !fs.existsSync(path.join(tlHome, 'versions', '0.8.0'))) {
+            throw new Error(`Raw TTY interactive pick of 0.8.0 failed (code=${rawCode}):\n${rawOutText}`);
+          }
+        } finally {
+          for (const [k, v] of Object.entries(savedEnv)) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+          }
+          await new Promise<void>(resolve => server.close(() => resolve()));
+        }
+      },
+    },
+    {
+      name: 'cli: project version update, compatibility checks & --explain diagnostics',
+      fn: async () => {
+        const proj = path.join(tmpDir, 'upgrade-project-compat');
+        fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+        fs.writeFileSync(
+          path.join(proj, 'typelang.toml'),
+          `name = "compat-demo"\nversion = "0.1.0"\ntypelang = "0.8.0"\nentry = "src/main.tl"\n`,
+          'utf8'
+        );
+        // Intentional conflicting .typelang-version + type error + missing lockfile dep
+        fs.writeFileSync(path.join(proj, '.typelang-version'), '0.2.0\n', 'utf8');
+        fs.writeFileSync(
+          path.join(proj, 'src', 'main.tl'),
+          `let x: number = "not a number"\nprintln(x)\n`,
+          'utf8'
+        );
+
+        // 1. Direct `--explain TLU001` reference works cleanly
+        const explainOut = new PassThrough();
+        let explainText = '';
+        explainOut.on('data', c => { explainText += c.toString('utf8'); });
+        const explainCode = await runCli(['upgrade', '--explain', 'TLU001'], {
+          cwd: proj,
+          stdout: explainOut,
+        });
+        if (explainCode !== 0 || !explainText.includes('TLU001') || !explainText.includes('--sync-pins')) {
+          throw new Error(`Expected TLU001 reference explanation, got (code=${explainCode}):\n${explainText}`);
+        }
+
+        // 2. `--project --check --explain` or `--check --explain` JSON reports pin conflict + compile diagnostic
+        const mockServer = http.createServer((req, res) => {
+          const urlPath = (req.url || '').split('?')[0];
+          if (urlPath === '/api/repos/Duroktar/TypelangHome/releases') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify([
+              {
+                tag_name: `v${TYPELANG_VERSION}`,
+                published_at: '2026-12-25T00:00:00Z',
+                body: '- Added interactive upgrade diagnostics\n- Improved Raylib/ImGui support',
+                assets: [
+                  { name: `typelang-${TYPELANG_VERSION}-linux.tar.gz`, browser_download_url: 'http://127.0.0.1/noop.tar.gz', size: 1024 },
+                ],
+              },
+            ]));
+            return;
+          }
+          res.writeHead(404);
+          res.end('none');
+        });
+        await new Promise<void>(resolve => mockServer.listen(0, '127.0.0.1', resolve));
+        const port = (mockServer.address() as any).port;
+        const prevApi = process.env.TYPELANG_RELEASE_API_BASE;
+        process.env.TYPELANG_RELEASE_API_BASE = `http://127.0.0.1:${port}/api`;
+
+        try {
+          const checkOut = new PassThrough();
+          let checkJsonRaw = '';
+          checkOut.on('data', c => { checkJsonRaw += c.toString('utf8'); });
+          const checkCode = await runCli(['upgrade', '--check', '--json'], {
+            cwd: proj,
+            stdout: checkOut,
+          });
+          if (checkCode !== 0) throw new Error(`upgrade --check --json failed (${checkCode})`);
+          const parsedCheck = JSON.parse(checkJsonRaw);
+          const codes = (parsedCheck.project?.issues || []).map((i: any) => i.code);
+          if (!codes.includes('TLU001') || !codes.includes('TLU011')) {
+            throw new Error(`Expected TLU001 and TLU011 in project issues, got: ${JSON.stringify(codes)}`);
+          }
+
+          // Human-readable `--explain` output contains Why / Details / Steps
+          const checkHumanOut = new PassThrough();
+          let checkHumanText = '';
+          checkHumanOut.on('data', c => { checkHumanText += c.toString('utf8'); });
+          await runCli(['upgrade', '--check', '--explain'], {
+            cwd: proj,
+            stdout: checkHumanOut,
+          });
+          if (!checkHumanText.includes('Why:') || !checkHumanText.includes('TLU011')) {
+            throw new Error(`Expected detailed --explain sections, got:\n${checkHumanText}`);
+          }
+
+          // 3. Fix source file and run `upgrade <TYPELANG_VERSION> --project --sync-pins --yes --json`
+          fs.writeFileSync(path.join(proj, 'src', 'main.tl'), `let x: number = 42\nprintln(to_string(x))\n`, 'utf8');
+          const projUpOut = new PassThrough();
+          let projUpJsonRaw = '';
+          projUpOut.on('data', c => { projUpJsonRaw += c.toString('utf8'); });
+          const projUpCode = await runCli(
+            ['upgrade', TYPELANG_VERSION, '--project', '--sync-pins', '--yes', '--json'],
+            { cwd: proj, stdout: projUpOut }
+          );
+          if (projUpCode !== 0) {
+            throw new Error(`upgrade --project failed (${projUpCode}):\n${projUpJsonRaw}`);
+          }
+          const projUpJson = JSON.parse(projUpJsonRaw);
+          if (!projUpJson.pinUpdate?.resolvedConflict || projUpJson.pinUpdate.version !== TYPELANG_VERSION) {
+            throw new Error(`Expected conflict resolved & pinned to ${TYPELANG_VERSION}, got:\n${projUpJsonRaw}`);
+          }
+          const updatedToml = parseManifestText(fs.readFileSync(path.join(proj, 'typelang.toml'), 'utf8'), 'toml');
+          const updatedDot = fs.readFileSync(path.join(proj, '.typelang-version'), 'utf8').trim();
+          if (updatedToml.typelang !== TYPELANG_VERSION || updatedDot !== TYPELANG_VERSION) {
+            throw new Error(`Expected both pins synced to ${TYPELANG_VERSION}, got toml=${updatedToml.typelang}, dot=${updatedDot}`);
+          }
+        } finally {
+          if (prevApi === undefined) delete process.env.TYPELANG_RELEASE_API_BASE;
+          else process.env.TYPELANG_RELEASE_API_BASE = prevApi;
+          await new Promise<void>(resolve => mockServer.close(() => resolve()));
+        }
+      },
+    },
+    {
       name: 'cli: project version pinning (dotfile, manifest, comments, mismatch stderr, strict mode)',
       fn: async () => {
         const proj = path.join(tmpDir, 'pin-project');
@@ -2664,6 +2958,139 @@ println(describeRes(Ok(None)));
             fs.writeFileSync(bashFile, res.stdout, 'utf-8');
             execFileSync('bash', ['-n', bashFile], { stdio: 'pipe' });
           }
+        }
+      },
+    },
+    {
+      name: 'CLI examples run 56/57/58 and typelang run --headless work with Raylib + ImGui',
+      fn: async () => {
+        const gfxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'typelang-cli-gfx-run-'));
+        try {
+          for (const exNum of ['56', '57', '58']) {
+            const exRes = await captureOutput(() => runCli(['examples', 'run', exNum, '--headless']));
+            if (exRes.code !== 0) {
+              throw new Error(`examples run ${exNum} --headless failed (${exRes.code}): ${exRes.stderr}\n${exRes.stdout}`);
+            }
+            if (!exRes.stdout.includes('[Raylib] initWindow(') && !exRes.stdout.includes('[ImGui] init(')) {
+              throw new Error(`examples run ${exNum} missing init output:\n${exRes.stdout}`);
+            }
+          }
+
+          // Write Example 58 snippet (matching user report) and run with both llvm & js engines
+          const mainFile = path.join(gfxDir, 'orbit_lab.tl');
+          fs.writeFileSync(
+            mainFile,
+            `import Raylib
+import ImGui
+import Math
+
+let W = 740
+let H = 440
+Raylib.initWindow(W, H, "Raylib + ImGui Orbit Lab")
+Raylib.setTargetFPS(60)
+let mut fpsHistory: number[] = []
+let mut angle = 0.0
+Raylib.runLoop(fn() {
+  angle = angle + Raylib.getFrameTime()
+  fpsHistory.push(Raylib.getFPS())
+  if (fpsHistory.length > 2) { fpsHistory.splice(0, 1) }
+  Raylib.beginDrawing()
+  Raylib.drawRectangleGradientV(0, 0, W, H, "#050914", "#0f172a")
+  Raylib.drawCircleGradient(200, 200, 48, Raylib.fade("#22d3ee", 0.45), Raylib.BLANK)
+  Raylib.drawCircle(200, 200, 10, Raylib.WHITE)
+  ImGui.newFrame()
+  if (ImGui.begin("Scene Inspector", 18, 18, 250, 380)) {
+    ImGui.plotLines("FPS History", fpsHistory, 0, 75, 44)
+    ImGui.textDisabled(concat("Hovering UI: ", to_string(ImGui.wantCaptureMouse())))
+  }
+  ImGui.end()
+  ImGui.render()
+  Raylib.endDrawing()
+})
+`,
+            'utf8'
+          );
+
+          for (const engine of ['llvm', 'js']) {
+            const runRes = await captureOutput(() => runCli(['run', mainFile, '--headless', '--engine', engine]));
+            if (runRes.code !== 0) {
+              throw new Error(`typelang run --engine ${engine} --headless failed (${runRes.code}): ${runRes.stderr}\n${runRes.stdout}`);
+            }
+            if (!runRes.stdout.includes('[Raylib] initWindow(740, 440, "Raylib + ImGui Orbit Lab")')) {
+              throw new Error(`typelang run --engine ${engine} missing expected init output:\n${runRes.stdout}`);
+            }
+          }
+        } finally {
+          fs.rmSync(gfxDir, { recursive: true, force: true });
+        }
+      },
+    },
+    {
+      name: 'CLI build compiles Raylib + ImGui Examples 56/57/58 to native executables and renders frames headlessly',
+      fn: async () => {
+        const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'typelang-cli-gfx-build-'));
+        try {
+          for (const exNum of ['56', '57', '58']) {
+            const catRes = await captureOutput(() => runCli(['examples', 'cat', exNum]));
+            if (catRes.code !== 0) {
+              throw new Error(`examples cat ${exNum} failed`);
+            }
+            const cleanSrc = catRes.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+            const srcFile = path.join(buildDir, `ex${exNum}.tl`);
+            fs.writeFileSync(srcFile, cleanSrc, 'utf8');
+
+            // 1. Verify LLVM IR includes typed declarations for every @Raylib_* / @ImGui_* call
+            const llFile = path.join(buildDir, `ex${exNum}.ll`);
+            const llRes = await captureOutput(() =>
+              runCli(['build', srcFile, '--target', 'llvm', '-o', llFile])
+            );
+            if (llRes.code !== 0 || !fs.existsSync(llFile)) {
+              throw new Error(`build --target llvm for ex${exNum} failed: ${llRes.stderr}`);
+            }
+            const ir = fs.readFileSync(llFile, 'utf8');
+            const callRe = /call\s+[^\s]+\s+@(Raylib_[A-Za-z0-9_]+|ImGui_[A-Za-z0-9_]+)\(/g;
+            let m: RegExpExecArray | null;
+            const syms = new Set<string>();
+            while ((m = callRe.exec(ir)) !== null) syms.add(m[1]);
+            for (const s of syms) {
+              if (!new RegExp(`declare\\s+[^\\n]*@${s}\\(`).test(ir)) {
+                throw new Error(`ex${exNum} LLVM IR missing declare for @${s}`);
+              }
+            }
+
+            // 2. Build native binary via C11 backend (works with gcc & clang) and render 3 frames headlessly
+            const outBin = path.join(buildDir, `ex${exNum}_bin`);
+            const natRes = await captureOutput(() =>
+              runCli(['build', srcFile, '--target', 'native', '--backend', 'c', '-o', outBin])
+            );
+            if (natRes.code !== 0 || !fs.existsSync(outBin)) {
+              throw new Error(`build --target native --backend c for ex${exNum} failed: ${natRes.stderr}\n${natRes.stdout}`);
+            }
+
+            const ppmFile = path.join(buildDir, `ex${exNum}_frame.ppm`);
+            const execOut = execFileSync(outBin, [], {
+              encoding: 'utf8',
+              timeout: 10000,
+              env: {
+                ...process.env,
+                TL_HEADLESS: '1',
+                TL_HEADLESS_FRAMES: '3',
+                TL_SAVE_FRAME: ppmFile,
+              },
+            });
+            if (!execOut.includes('[Raylib] initWindow(') && !execOut.includes('[ImGui] init(')) {
+              throw new Error(`Native binary ex${exNum} produced unexpected stdout: ${execOut}`);
+            }
+            if (!fs.existsSync(ppmFile)) {
+              throw new Error(`Native binary ex${exNum} did not write TL_SAVE_FRAME PPM image`);
+            }
+            const ppmHeader = fs.readFileSync(ppmFile).subarray(0, 3).toString('ascii');
+            if (ppmHeader !== 'P6\n') {
+              throw new Error(`Native binary ex${exNum} wrote invalid PPM header: ${JSON.stringify(ppmHeader)}`);
+            }
+          }
+        } finally {
+          fs.rmSync(buildDir, { recursive: true, force: true });
         }
       },
     },

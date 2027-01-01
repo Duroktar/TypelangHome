@@ -20,6 +20,7 @@ import {
   CoreType,
   CoreADTConstructorInfo,
 } from './core';
+import { RAYLIB_COLOR_CONSTANTS, RAYLIB_KEY_CONSTANTS } from './graphics_stdlib';
 
 export type LLVMTargetProfile = 'native' | 'wasm-wasi' | 'wasm-js';
 
@@ -576,6 +577,112 @@ export class CoreLLVMCodeGen {
       'declare double @Time_addDays(double, double)',
       'declare double @Time_diffMs(double, double)',
       'declare void @Time_sleep(double)',
+      // Raylib graphics/input/audio builtins
+      'declare ptr @Raylib_color(double, double, double, double)',
+      'declare ptr @Raylib_rgb(double, double, double)',
+      'declare ptr @Raylib_hexColor(ptr)',
+      'declare ptr @Raylib_fade(ptr, double)',
+      'declare void @Raylib_initWindow(double, double, ptr)',
+      'declare void @Raylib_closeWindow()',
+      'declare i1 @Raylib_isWindowReady()',
+      'declare i1 @Raylib_windowShouldClose()',
+      'declare void @Raylib_setTargetFPS(double)',
+      'declare double @Raylib_getScreenWidth()',
+      'declare double @Raylib_getScreenHeight()',
+      'declare double @Raylib_getFrameTime()',
+      'declare double @Raylib_getFPS()',
+      'declare double @Raylib_getTime()',
+      'declare ptr @Raylib_getCanvas()',
+      'declare ptr @Raylib_getContext()',
+      'declare void @Raylib_beginDrawing()',
+      'declare void @Raylib_endDrawing()',
+      'declare void @Raylib_clearBackground(ptr)',
+      'declare void @Raylib_runLoop(ptr)',
+      'declare void @Raylib_beginMode2D(double, double, double, double, double, double)',
+      'declare void @Raylib_endMode2D()',
+      'declare void @Raylib_drawPixel(double, double, ptr)',
+      'declare void @Raylib_drawLine(double, double, double, double, ptr)',
+      'declare void @Raylib_drawLineEx(double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawRectangle(double, double, double, double, ptr)',
+      'declare void @Raylib_drawRectangleLines(double, double, double, double, ptr)',
+      'declare void @Raylib_drawRectangleRounded(double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawRectangleRoundedLines(double, double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawRectangleGradientV(double, double, double, double, ptr, ptr)',
+      'declare void @Raylib_drawRectangleGradientH(double, double, double, double, ptr, ptr)',
+      'declare void @Raylib_drawCircle(double, double, double, ptr)',
+      'declare void @Raylib_drawCircleLines(double, double, double, ptr)',
+      'declare void @Raylib_drawCircleGradient(double, double, double, ptr, ptr)',
+      'declare void @Raylib_drawEllipse(double, double, double, double, ptr)',
+      'declare void @Raylib_drawRing(double, double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawTriangle(double, double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawTriangleLines(double, double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawPoly(double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawPolyLines(double, double, double, double, double, ptr)',
+      'declare void @Raylib_drawGrid(double, double, ptr)',
+      'declare void @Raylib_drawText(ptr, double, double, double, ptr)',
+      'declare void @Raylib_drawTextEx(ptr, double, double, double, ptr, ptr)',
+      'declare double @Raylib_measureText(ptr, double)',
+      'declare void @Raylib_drawFPS(double, double)',
+      'declare i1 @Raylib_isKeyDown(double)',
+      'declare i1 @Raylib_isKeyPressed(double)',
+      'declare i1 @Raylib_isKeyReleased(double)',
+      'declare double @Raylib_getKeyPressed()',
+      'declare ptr @Raylib_getCharPressed()',
+      'declare i1 @Raylib_isMouseButtonDown(double)',
+      'declare i1 @Raylib_isMouseButtonPressed(double)',
+      'declare i1 @Raylib_isMouseButtonReleased(double)',
+      'declare double @Raylib_getMouseX()',
+      'declare double @Raylib_getMouseY()',
+      'declare double @Raylib_getMouseDeltaX()',
+      'declare double @Raylib_getMouseDeltaY()',
+      'declare double @Raylib_getMouseWheelMove()',
+      'declare i1 @Raylib_checkCollisionRecs(double, double, double, double, double, double, double, double)',
+      'declare i1 @Raylib_checkCollisionCircles(double, double, double, double, double, double)',
+      'declare i1 @Raylib_checkCollisionCircleRec(double, double, double, double, double, double, double)',
+      'declare i1 @Raylib_checkCollisionPointRec(double, double, double, double, double, double)',
+      'declare i1 @Raylib_checkCollisionPointCircle(double, double, double, double, double)',
+      'declare void @Raylib_playSound(double, double, ptr, double)',
+      // ImGui immediate-mode UI builtins
+      'declare void @ImGui_init(double, double, ptr)',
+      'declare void @ImGui_newFrame()',
+      'declare i1 @ImGui_begin(ptr, double, double, double, double)',
+      'declare void @ImGui_end()',
+      'declare void @ImGui_render()',
+      'declare void @ImGui_runLoop(ptr)',
+      'declare void @ImGui_setTheme(ptr)',
+      'declare ptr @ImGui_getTheme()',
+      'declare i1 @ImGui_wantCaptureMouse()',
+      'declare i1 @ImGui_wantCaptureKeyboard()',
+      'declare i1 @ImGui_isItemHovered()',
+      'declare void @ImGui_sameLine(double)',
+      'declare void @ImGui_spacing(double)',
+      'declare void @ImGui_indent(double)',
+      'declare void @ImGui_unindent(double)',
+      'declare void @ImGui_columns(double)',
+      'declare void @ImGui_nextColumn()',
+      'declare void @ImGui_separator()',
+      'declare void @ImGui_text(ptr)',
+      'declare void @ImGui_textColored(ptr, ptr)',
+      'declare void @ImGui_textDisabled(ptr)',
+      'declare void @ImGui_textWrapped(ptr)',
+      'declare void @ImGui_bulletText(ptr)',
+      'declare void @ImGui_labelText(ptr, ptr)',
+      'declare void @ImGui_progressBar(double, ptr)',
+      'declare i1 @ImGui_button(ptr)',
+      'declare i1 @ImGui_smallButton(ptr)',
+      'declare i1 @ImGui_coloredButton(ptr, ptr)',
+      'declare i1 @ImGui_checkbox(ptr, i1)',
+      'declare i1 @ImGui_radioButton(ptr, i1)',
+      'declare double @ImGui_sliderFloat(ptr, double, double, double)',
+      'declare double @ImGui_sliderInt(ptr, double, double, double)',
+      'declare double @ImGui_dragFloat(ptr, double, double, double, double)',
+      'declare ptr @ImGui_inputText(ptr, ptr)',
+      'declare double @ImGui_combo(ptr, double, ptr)',
+      'declare ptr @ImGui_colorEdit(ptr, ptr)',
+      'declare i1 @ImGui_collapsingHeader(ptr, i1)',
+      'declare double @ImGui_tabBar(ptr, ptr, double)',
+      'declare void @ImGui_plotLines(ptr, ptr, double, double, double)',
+      'declare void @ImGui_plotHistogram(ptr, ptr, double, double, double)',
       ...(this.targetProfile === 'wasm-js' ? [] : ['declare void @tl_set_args(i32, ptr)']),
       '',
       '@.fmt_num = private unnamed_addr constant [4 x i8] c"%g\\0A\\00"',
@@ -662,6 +769,32 @@ export class CoreLLVMCodeGen {
       'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
       'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_formatIso', 'Time_parseIso',
       'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
+      'Raylib_color', 'Raylib_rgb', 'Raylib_hexColor', 'Raylib_fade',
+      'Raylib_initWindow', 'Raylib_closeWindow', 'Raylib_isWindowReady', 'Raylib_windowShouldClose',
+      'Raylib_setTargetFPS', 'Raylib_getScreenWidth', 'Raylib_getScreenHeight',
+      'Raylib_getFrameTime', 'Raylib_getFPS', 'Raylib_getTime', 'Raylib_getCanvas', 'Raylib_getContext',
+      'Raylib_beginDrawing', 'Raylib_endDrawing', 'Raylib_clearBackground', 'Raylib_runLoop',
+      'Raylib_beginMode2D', 'Raylib_endMode2D',
+      'Raylib_drawPixel', 'Raylib_drawLine', 'Raylib_drawLineEx',
+      'Raylib_drawRectangle', 'Raylib_drawRectangleLines', 'Raylib_drawRectangleRounded',
+      'Raylib_drawRectangleRoundedLines', 'Raylib_drawRectangleGradientV', 'Raylib_drawRectangleGradientH',
+      'Raylib_drawCircle', 'Raylib_drawCircleLines', 'Raylib_drawCircleGradient',
+      'Raylib_drawEllipse', 'Raylib_drawRing', 'Raylib_drawTriangle', 'Raylib_drawTriangleLines',
+      'Raylib_drawPoly', 'Raylib_drawPolyLines', 'Raylib_drawGrid',
+      'Raylib_drawText', 'Raylib_drawTextEx', 'Raylib_measureText', 'Raylib_drawFPS',
+      'Raylib_isKeyDown', 'Raylib_isKeyPressed', 'Raylib_isKeyReleased',
+      'Raylib_getKeyPressed', 'Raylib_getCharPressed',
+      'Raylib_isMouseButtonDown', 'Raylib_isMouseButtonPressed', 'Raylib_isMouseButtonReleased',
+      'Raylib_getMouseX', 'Raylib_getMouseY', 'Raylib_getMouseDeltaX', 'Raylib_getMouseDeltaY', 'Raylib_getMouseWheelMove',
+      'Raylib_checkCollisionRecs', 'Raylib_checkCollisionCircles', 'Raylib_checkCollisionCircleRec',
+      'Raylib_checkCollisionPointRec', 'Raylib_checkCollisionPointCircle', 'Raylib_playSound',
+      'ImGui_init', 'ImGui_newFrame', 'ImGui_begin', 'ImGui_end', 'ImGui_render', 'ImGui_runLoop',
+      'ImGui_setTheme', 'ImGui_getTheme', 'ImGui_wantCaptureMouse', 'ImGui_wantCaptureKeyboard', 'ImGui_isItemHovered',
+      'ImGui_sameLine', 'ImGui_spacing', 'ImGui_indent', 'ImGui_unindent', 'ImGui_columns', 'ImGui_nextColumn', 'ImGui_separator',
+      'ImGui_text', 'ImGui_textColored', 'ImGui_textDisabled', 'ImGui_textWrapped', 'ImGui_bulletText', 'ImGui_labelText', 'ImGui_progressBar',
+      'ImGui_button', 'ImGui_smallButton', 'ImGui_coloredButton', 'ImGui_checkbox', 'ImGui_radioButton',
+      'ImGui_sliderFloat', 'ImGui_sliderInt', 'ImGui_dragFloat', 'ImGui_inputText',
+      'ImGui_combo', 'ImGui_colorEdit', 'ImGui_collapsingHeader', 'ImGui_tabBar', 'ImGui_plotLines', 'ImGui_plotHistogram',
     ]);
     const emittedExternSyms = new Set<string>();
     const externLines: string[] = [];
@@ -993,6 +1126,8 @@ export class CoreLLVMCodeGen {
         if (varTypes?.has(expr.name)) return varTypes.get(expr.name)!;
         if (expr.name === 'Math_PI') return { type: 'double', kind: 'number' };
         if (expr.name === 'Path_sep') return { type: 'ptr', kind: 'string' };
+        if (expr.name in RAYLIB_COLOR_CONSTANTS) return { type: 'ptr', kind: 'string' };
+        if (expr.name in RAYLIB_KEY_CONSTANTS) return { type: 'double', kind: 'number' };
         if (this.adtCtors.has(expr.name)) return { type: 'ptr', kind: 'adt' };
         const sig = this.funcSigs.get(expr.name);
         if (sig) return { type: 'ptr', kind: 'closure' };
@@ -1065,6 +1200,8 @@ export class CoreLLVMCodeGen {
               'Base64_encode', 'Base64_decode', 'Base64_encodeUrl', 'Base64_decodeUrl',
               'URL_format', 'URL_encode', 'URL_decode', 'URL_buildQuery', 'URL_getParam',
               'Time_formatIso',
+              'Raylib_color', 'Raylib_rgb', 'Raylib_hexColor', 'Raylib_fade', 'Raylib_getCharPressed',
+              'ImGui_getTheme', 'ImGui_inputText', 'ImGui_colorEdit',
             ].includes(callee.name)
           ) {
             return { type: 'ptr', kind: 'string' };
@@ -1072,7 +1209,7 @@ export class CoreLLVMCodeGen {
           if (callee.name === 'URL_parse') {
             return { type: 'ptr', kind: 'record' };
           }
-          if (callee.name === 'URL_parseQuery') {
+          if (callee.name === 'URL_parseQuery' || callee.name === 'Raylib_getCanvas' || callee.name === 'Raylib_getContext') {
             return { type: 'ptr', kind: 'any' };
           }
           if (
@@ -1084,6 +1221,14 @@ export class CoreLLVMCodeGen {
               'Net_setTimeout', 'HTTP_writeResponse',
               'Channel_send', 'Channel_isClosed', 'Sync_compareAndSwap',
               'Path_isAbsolute', 'Base64_isValid', 'URL_hasParam', 'URL_isValid',
+              'Raylib_isWindowReady', 'Raylib_windowShouldClose',
+              'Raylib_isKeyDown', 'Raylib_isKeyPressed', 'Raylib_isKeyReleased',
+              'Raylib_isMouseButtonDown', 'Raylib_isMouseButtonPressed', 'Raylib_isMouseButtonReleased',
+              'Raylib_checkCollisionRecs', 'Raylib_checkCollisionCircles', 'Raylib_checkCollisionCircleRec',
+              'Raylib_checkCollisionPointRec', 'Raylib_checkCollisionPointCircle',
+              'ImGui_begin', 'ImGui_wantCaptureMouse', 'ImGui_wantCaptureKeyboard', 'ImGui_isItemHovered',
+              'ImGui_button', 'ImGui_smallButton', 'ImGui_coloredButton', 'ImGui_checkbox',
+              'ImGui_radioButton', 'ImGui_collapsingHeader',
             ].includes(callee.name)
           ) {
             return { type: 'i1', kind: 'bool' };
@@ -1119,6 +1264,26 @@ export class CoreLLVMCodeGen {
               'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
               'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_parseIso',
               'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
+              'Raylib_initWindow', 'Raylib_closeWindow', 'Raylib_setTargetFPS',
+              'Raylib_getScreenWidth', 'Raylib_getScreenHeight', 'Raylib_getFrameTime', 'Raylib_getFPS', 'Raylib_getTime',
+              'Raylib_beginDrawing', 'Raylib_endDrawing', 'Raylib_clearBackground', 'Raylib_runLoop',
+              'Raylib_beginMode2D', 'Raylib_endMode2D',
+              'Raylib_drawPixel', 'Raylib_drawLine', 'Raylib_drawLineEx',
+              'Raylib_drawRectangle', 'Raylib_drawRectangleLines', 'Raylib_drawRectangleRounded',
+              'Raylib_drawRectangleRoundedLines', 'Raylib_drawRectangleGradientV', 'Raylib_drawRectangleGradientH',
+              'Raylib_drawCircle', 'Raylib_drawCircleLines', 'Raylib_drawCircleGradient',
+              'Raylib_drawEllipse', 'Raylib_drawRing', 'Raylib_drawTriangle', 'Raylib_drawTriangleLines',
+              'Raylib_drawPoly', 'Raylib_drawPolyLines', 'Raylib_drawGrid',
+              'Raylib_drawText', 'Raylib_drawTextEx', 'Raylib_measureText', 'Raylib_drawFPS',
+              'Raylib_getKeyPressed', 'Raylib_getMouseX', 'Raylib_getMouseY',
+              'Raylib_getMouseDeltaX', 'Raylib_getMouseDeltaY', 'Raylib_getMouseWheelMove', 'Raylib_playSound',
+              'ImGui_init', 'ImGui_newFrame', 'ImGui_end', 'ImGui_render', 'ImGui_runLoop', 'ImGui_setTheme',
+              'ImGui_sameLine', 'ImGui_spacing', 'ImGui_indent', 'ImGui_unindent', 'ImGui_columns',
+              'ImGui_nextColumn', 'ImGui_separator',
+              'ImGui_text', 'ImGui_textColored', 'ImGui_textDisabled', 'ImGui_textWrapped',
+              'ImGui_bulletText', 'ImGui_labelText', 'ImGui_progressBar',
+              'ImGui_sliderFloat', 'ImGui_sliderInt', 'ImGui_dragFloat',
+              'ImGui_combo', 'ImGui_tabBar', 'ImGui_plotLines', 'ImGui_plotHistogram',
               'parse_int', 'parse_float', 'time_now',
             ].includes(callee.name)
           ) {
@@ -1629,6 +1794,12 @@ export class CoreLLVMCodeGen {
         }
         if (expr.name === 'Path_sep') {
           return this.emitStringPtr('/', lines);
+        }
+        if (expr.name in RAYLIB_COLOR_CONSTANTS) {
+          return this.emitStringPtr(RAYLIB_COLOR_CONSTANTS[expr.name], lines);
+        }
+        if (expr.name in RAYLIB_KEY_CONSTANTS) {
+          return { reg: this.formatDoubleLit(RAYLIB_KEY_CONSTANTS[expr.name]), type: 'double', kind: 'number' };
         }
         // Top-level & module-level global variables
         if (this.globalBindings.has(expr.name)) {
@@ -4399,6 +4570,265 @@ export class CoreLLVMCodeGen {
         const ms = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
         lines.push(`  call void @Time_sleep(double ${ms.reg})`);
         return { reg: '0.0', type: 'double', kind: 'number' };
+      }
+
+      // Raylib & ImGui stdlib helpers
+      if (name.startsWith('Raylib_') || name.startsWith('ImGui_')) {
+        const cleanArgs =
+          args.length === 1 && args[0].kind === 'e_lit' && args[0].value === null ? [] : args;
+        const argDbl = (idx: number, def = 0.0): string => {
+          const expr = cleanArgs[idx];
+          if (!expr) return this.formatDoubleLit(def);
+          return this.ensureDouble(this.compileExpr(expr, env, lines), lines).reg;
+        };
+        const argStr = (idx: number, def = ''): string => {
+          const expr = cleanArgs[idx];
+          if (!expr) return this.emitStringPtr(def, lines).reg;
+          return this.ensureString(this.compileExpr(expr, env, lines), lines).reg;
+        };
+        const argBool = (idx: number, def = false): string => {
+          const expr = cleanArgs[idx];
+          if (!expr) return def ? '1' : '0';
+          return this.ensureBool(this.compileExpr(expr, env, lines), lines).reg;
+        };
+        const argPtr = (idx: number): string => {
+          const expr = cleanArgs[idx];
+          if (!expr) return 'null';
+          return this.boxValue(this.compileExpr(expr, env, lines), lines).reg;
+        };
+        const callVoid = (sigArgs: string[]) => {
+          lines.push(`  call void @${name}(${sigArgs.join(', ')})`);
+          return { reg: '0.0', type: 'double' as const, kind: 'number' as const };
+        };
+        const callDouble = (sigArgs: string[]) => {
+          const reg = this.nextReg();
+          lines.push(`  ${reg} = call double @${name}(${sigArgs.join(', ')})`);
+          return { reg, type: 'double' as const, kind: 'number' as const };
+        };
+        const callBool = (sigArgs: string[]) => {
+          const reg = this.nextReg();
+          lines.push(`  ${reg} = call i1 @${name}(${sigArgs.join(', ')})`);
+          return { reg, type: 'i1' as const, kind: 'bool' as const };
+        };
+        const callStr = (sigArgs: string[]) => {
+          const reg = this.nextReg();
+          lines.push(`  ${reg} = call ptr @${name}(${sigArgs.join(', ')})`);
+          return { reg, type: 'ptr' as const, kind: 'string' as const };
+        };
+        const callAny = (sigArgs: string[]) => {
+          const reg = this.nextReg();
+          lines.push(`  ${reg} = call ptr @${name}(${sigArgs.join(', ')})`);
+          return { reg, type: 'ptr' as const, kind: 'any' as const };
+        };
+
+        switch (name) {
+          case 'Raylib_color':
+            return callStr([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3, 255)}`]);
+          case 'Raylib_rgb':
+            return callStr([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`]);
+          case 'Raylib_hexColor':
+            return callStr([`ptr ${argStr(0, '#ffffff')}`]);
+          case 'Raylib_fade':
+            return callStr([`ptr ${argStr(0, '#ffffff')}`, `double ${argDbl(1, 1.0)}`]);
+          case 'Raylib_initWindow':
+            return callVoid([`double ${argDbl(0, 800)}`, `double ${argDbl(1, 450)}`, `ptr ${argStr(2, 'TypeLang Raylib')}`]);
+          case 'Raylib_closeWindow':
+          case 'Raylib_beginDrawing':
+          case 'Raylib_endDrawing':
+          case 'Raylib_endMode2D':
+            return callVoid([]);
+          case 'Raylib_isWindowReady':
+          case 'Raylib_windowShouldClose':
+            return callBool([]);
+          case 'Raylib_setTargetFPS':
+            return callVoid([`double ${argDbl(0, 60)}`]);
+          case 'Raylib_getScreenWidth':
+          case 'Raylib_getScreenHeight':
+          case 'Raylib_getFrameTime':
+          case 'Raylib_getFPS':
+          case 'Raylib_getTime':
+          case 'Raylib_getKeyPressed':
+          case 'Raylib_getMouseX':
+          case 'Raylib_getMouseY':
+          case 'Raylib_getMouseDeltaX':
+          case 'Raylib_getMouseDeltaY':
+          case 'Raylib_getMouseWheelMove':
+            return callDouble([]);
+          case 'Raylib_getCharPressed':
+            return callStr([]);
+          case 'Raylib_getCanvas':
+          case 'Raylib_getContext':
+            return callAny([]);
+          case 'Raylib_clearBackground':
+            return callVoid([`ptr ${argStr(0, '#0f172a')}`]);
+          case 'Raylib_runLoop':
+          case 'ImGui_runLoop':
+            return callVoid([`ptr ${argPtr(0)}`]);
+          case 'Raylib_beginMode2D':
+            return callVoid([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3)}`, `double ${argDbl(4)}`, `double ${argDbl(5, 1)}`,
+            ]);
+          case 'Raylib_drawPixel':
+            return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `ptr ${argStr(2, '#ffffff')}`]);
+          case 'Raylib_drawLine':
+          case 'Raylib_drawRectangle':
+          case 'Raylib_drawRectangleLines':
+          case 'Raylib_drawEllipse':
+            return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3)}`, `ptr ${argStr(4, '#ffffff')}`]);
+          case 'Raylib_drawLineEx':
+          case 'Raylib_drawRectangleRounded':
+            return callVoid([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3)}`, `double ${argDbl(4)}`, `ptr ${argStr(5, '#ffffff')}`,
+            ]);
+          case 'Raylib_drawRectangleRoundedLines':
+          case 'Raylib_drawTriangle':
+          case 'Raylib_drawTriangleLines':
+          case 'Raylib_drawRing':
+            return callVoid([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3)}`, `double ${argDbl(4)}`, `double ${argDbl(5)}`,
+              `ptr ${argStr(6, '#ffffff')}`,
+            ]);
+          case 'Raylib_drawRectangleGradientV':
+          case 'Raylib_drawRectangleGradientH':
+            return callVoid([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3)}`,
+              `ptr ${argStr(4, '#ffffff')}`, `ptr ${argStr(5, '#000000')}`,
+            ]);
+          case 'Raylib_drawCircle':
+          case 'Raylib_drawCircleLines':
+            return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `ptr ${argStr(3, '#ffffff')}`]);
+          case 'Raylib_drawCircleGradient':
+            return callVoid([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `ptr ${argStr(3, '#ffffff')}`, `ptr ${argStr(4, 'rgba(0,0,0,0)')}`,
+            ]);
+          case 'Raylib_drawPoly':
+          case 'Raylib_drawPolyLines':
+            return callVoid([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3)}`, `double ${argDbl(4)}`, `ptr ${argStr(5, '#ffffff')}`,
+            ]);
+          case 'Raylib_drawGrid':
+            return callVoid([`double ${argDbl(0, 20)}`, `double ${argDbl(1, 32)}`, `ptr ${argStr(2, 'rgba(148,163,184,0.14)')}`]);
+          case 'Raylib_drawText':
+            return callVoid([
+              `ptr ${argStr(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3, 14)}`, `ptr ${argStr(4, '#ffffff')}`,
+            ]);
+          case 'Raylib_drawTextEx':
+            return callVoid([
+              `ptr ${argStr(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3, 14)}`, `ptr ${argStr(4, 'Inter')}`, `ptr ${argStr(5, '#ffffff')}`,
+            ]);
+          case 'Raylib_measureText':
+            return callDouble([`ptr ${argStr(0)}`, `double ${argDbl(1, 14)}`]);
+          case 'Raylib_drawFPS':
+            return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`]);
+          case 'Raylib_isKeyDown':
+          case 'Raylib_isKeyPressed':
+          case 'Raylib_isKeyReleased':
+          case 'Raylib_isMouseButtonDown':
+          case 'Raylib_isMouseButtonPressed':
+          case 'Raylib_isMouseButtonReleased':
+            return callBool([`double ${argDbl(0)}`]);
+          case 'Raylib_checkCollisionRecs':
+            return callBool([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3)}`,
+              `double ${argDbl(4)}`, `double ${argDbl(5)}`, `double ${argDbl(6)}`, `double ${argDbl(7)}`,
+            ]);
+          case 'Raylib_checkCollisionCircles':
+          case 'Raylib_checkCollisionPointRec':
+            return callBool([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3)}`, `double ${argDbl(4)}`, `double ${argDbl(5)}`,
+            ]);
+          case 'Raylib_checkCollisionCircleRec':
+            return callBool([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`,
+              `double ${argDbl(3)}`, `double ${argDbl(4)}`, `double ${argDbl(5)}`, `double ${argDbl(6)}`,
+            ]);
+          case 'Raylib_checkCollisionPointCircle':
+            return callBool([
+              `double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3)}`, `double ${argDbl(4)}`,
+            ]);
+          case 'Raylib_playSound':
+            return callVoid([
+              `double ${argDbl(0, 440)}`, `double ${argDbl(1, 0.08)}`,
+              `ptr ${argStr(2, 'sine')}`, `double ${argDbl(3, 0.08)}`,
+            ]);
+          case 'ImGui_init':
+            return callVoid([`double ${argDbl(0, 800)}`, `double ${argDbl(1, 500)}`, `ptr ${argStr(2, 'TypeLang ImGui')}`]);
+          case 'ImGui_newFrame':
+          case 'ImGui_end':
+          case 'ImGui_render':
+          case 'ImGui_nextColumn':
+          case 'ImGui_separator':
+            return callVoid([]);
+          case 'ImGui_begin':
+            return callBool([
+              `ptr ${argStr(0, 'Window')}`, `double ${argDbl(1, 20)}`, `double ${argDbl(2, 20)}`,
+              `double ${argDbl(3, 260)}`, `double ${argDbl(4, 260)}`,
+            ]);
+          case 'ImGui_setTheme':
+            return callVoid([`ptr ${argStr(0, 'indigo')}`]);
+          case 'ImGui_getTheme':
+            return callStr([]);
+          case 'ImGui_wantCaptureMouse':
+          case 'ImGui_wantCaptureKeyboard':
+          case 'ImGui_isItemHovered':
+            return callBool([]);
+          case 'ImGui_sameLine':
+            return callVoid([`double ${argDbl(0, 8)}`]);
+          case 'ImGui_spacing':
+            return callVoid([`double ${argDbl(0, 6)}`]);
+          case 'ImGui_indent':
+          case 'ImGui_unindent':
+            return callVoid([`double ${argDbl(0, 14)}`]);
+          case 'ImGui_columns':
+            return callVoid([`double ${argDbl(0, 1)}`]);
+          case 'ImGui_text':
+          case 'ImGui_textDisabled':
+          case 'ImGui_textWrapped':
+          case 'ImGui_bulletText':
+            return callVoid([`ptr ${argStr(0)}`]);
+          case 'ImGui_textColored':
+          case 'ImGui_labelText':
+            return callVoid([`ptr ${argStr(0)}`, `ptr ${argStr(1)}`]);
+          case 'ImGui_progressBar':
+            return callVoid([`double ${argDbl(0)}`, `ptr ${argStr(1)}`]);
+          case 'ImGui_button':
+          case 'ImGui_smallButton':
+            return callBool([`ptr ${argStr(0)}`]);
+          case 'ImGui_coloredButton':
+            return callBool([`ptr ${argStr(0)}`, `ptr ${argStr(1, '#6366f1')}`]);
+          case 'ImGui_checkbox':
+          case 'ImGui_radioButton':
+          case 'ImGui_collapsingHeader':
+            return callBool([`ptr ${argStr(0)}`, `i1 ${argBool(1, false)}`]);
+          case 'ImGui_sliderFloat':
+          case 'ImGui_sliderInt':
+            return callDouble([`ptr ${argStr(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3, 100)}`]);
+          case 'ImGui_dragFloat':
+            return callDouble([
+              `ptr ${argStr(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2, 0.1)}`,
+              `double ${argDbl(3, -1e9)}`, `double ${argDbl(4, 1e9)}`,
+            ]);
+          case 'ImGui_inputText':
+          case 'ImGui_colorEdit':
+            return callStr([`ptr ${argStr(0)}`, `ptr ${argStr(1)}`]);
+          case 'ImGui_combo':
+            return callDouble([`ptr ${argStr(0)}`, `double ${argDbl(1)}`, `ptr ${argPtr(2)}`]);
+          case 'ImGui_tabBar':
+            return callDouble([`ptr ${argStr(0)}`, `ptr ${argPtr(1)}`, `double ${argDbl(2)}`]);
+          case 'ImGui_plotLines':
+          case 'ImGui_plotHistogram':
+            return callVoid([
+              `ptr ${argStr(0)}`, `ptr ${argPtr(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3, 1)}`, `double ${argDbl(4, 48)}`,
+            ]);
+        }
       }
 
       // User-declared extern function / extern module call (typed C ABI)

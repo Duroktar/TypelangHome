@@ -64,9 +64,11 @@ export { cliRegistry };
 
 export async function runCli(
   argv: string[] = process.argv.slice(2),
-  options: { cwd?: string } = {}
+  options: { cwd?: string; stdin?: NodeJS.ReadableStream; stdout?: NodeJS.WritableStream } = {}
 ): Promise<number> {
   const cwd = options.cwd ?? process.cwd();
+  const stdin = options.stdin;
+  const stdout = options.stdout;
 
   // Check for immediate version or help flags
   if (argv.includes('--version') || argv.includes('-v')) {
@@ -188,7 +190,9 @@ export async function runCli(
     log: console.log,
     error: console.error,
     warn: console.warn,
-    exit: process.exit
+    exit: process.exit,
+    stdin,
+    stdout,
   };
 
   // Pre-flight project version pin check (stderr-only so stdout & --json stay clean)

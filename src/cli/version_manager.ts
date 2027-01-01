@@ -128,14 +128,14 @@ export function assertValidVersion(raw: string, label = 'version'): string {
   return norm;
 }
 
-interface ParsedSemver {
+export interface ParsedSemver {
   major: number;
   minor: number;
   patch: number;
   prerelease: string[];
 }
 
-function parseSemver(v: string): ParsedSemver | null {
+export function parseSemver(v: string): ParsedSemver | null {
   const norm = normalizeVersion(v);
   if (!norm) return null;
   const m = SEMVER_RE.exec(norm);
@@ -715,31 +715,50 @@ export interface FetchReleasesResult {
   fallbackReason?: string;
 }
 
-export async function fetchRemoteReleases(options: { includePrerelease?: boolean } = {}): Promise<FetchReleasesResult> {
+export async function fetchRemoteReleases(
+  options: { includePrerelease?: boolean; skipManifestEnrichment?: boolean } = {}
+): Promise<FetchReleasesResult> {
   const repo = getReleaseRepo();
-  const apiUrl = `${getApiBaseUrl()}/repos/${repo}/releases?per_page=30`;
+  const baseApiUrl = `${getApiBaseUrl()}/repos/${repo}/releases`;
   let fallbackReason: string | undefined;
 
   try {
-    const rawList = await httpGetJson<any[]>(apiUrl);
-    if (Array.isArray(rawList) && rawList.length > 0) {
-      const releases: RemoteReleaseInfo[] = [];
+    const releases: RemoteReleaseInfo[] = [];
+    const seenVersions = new Set<string>();
+    const perPage = 100;
+    const maxPages = 5;
+
+    for (let page = 1; page <= maxPages; page++) {
+      const apiUrl = `${baseApiUrl}?per_page=${perPage}&page=${page}`;
+      const rawList = await httpGetJson<any[]>(apiUrl);
+      if (!Array.isArray(rawList) || rawList.length === 0) {
+        break;
+      }
+
       for (const relObj of rawList) {
         if (!options.includePrerelease && relObj?.prerelease) continue;
         const parsed = buildReleaseFromGitHubReleaseObject(relObj);
-        if (!parsed) continue;
+        if (!parsed || seenVersions.has(parsed.version)) continue;
         if (Object.keys(parsed.platformAssets).length > 0 || Object.keys(parsed.assets).length > 0) {
-          releases.push(await enrichGitHubReleaseWithManifestDigests(relObj, parsed));
+          seenVersions.add(parsed.version);
+          if (options.skipManifestEnrichment) {
+            releases.push(parsed);
+          } else {
+            releases.push(await enrichGitHubReleaseWithManifestDigests(relObj, parsed));
+          }
         }
       }
-      if (releases.length > 0) {
-        releases.sort((a, b) => compareSemver(b.version, a.version));
-        return { releases, source: 'github-release' };
+
+      if (rawList.length < perPage) {
+        break;
       }
-      fallbackReason = 'No GitHub Releases with compiler assets found';
-    } else {
-      fallbackReason = 'No published GitHub Releases yet';
     }
+
+    if (releases.length > 0) {
+      releases.sort((a, b) => compareSemver(b.version, a.version));
+      return { releases, source: 'github-release' };
+    }
+    fallbackReason = 'No published GitHub Releases with compiler assets found';
   } catch (err: any) {
     fallbackReason = err?.message || String(err);
   }
@@ -1584,3 +1603,134 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+// ============================================================================
+// Unified Version Catalog (Remote Releases + Locally Cached / Installed)
+// ============================================================================
+
+export interface VersionCatalogEntry {
+  version: string;
+  tag: string;
+  source: 'github-release' | 'manifest' | 'local';
+  isLatest: boolean;
+  isActive: boolean;
+  isInstalled: boolean;
+  isPinned: boolean;
+  prerelease: boolean;
+  relationToActive: 'upgrade' | 'current' | 'downgrade';
+  publishedAt?: string;
+  installedAt?: string;
+  notes?: string;
+  availableArtifacts: ArtifactId[];
+  installedArtifacts: ArtifactId[];
+  cliSizeBytes?: number;
+  release?: RemoteReleaseInfo;
+}
+
+export interface VersionCatalogResult {
+  entries: VersionCatalogEntry[];
+  activeVersion: string;
+  pinnedVersion: string | null;
+  remoteSource?: 'github-release' | 'manifest';
+  fallbackReason?: string;
+  remoteError?: string;
+}
+
+export async function buildVersionCatalog(
+  cwd: string,
+  options: { includePrerelease?: boolean; offlineFallback?: boolean } = {}
+): Promise<VersionCatalogResult> {
+  const activeVersion = getManagedActiveVersion() || TYPELANG_VERSION;
+  const projectPin = resolveProjectPin(cwd);
+  const pinnedVersion = projectPin.active?.version ?? null;
+  const installedList = listInstalledVersions(pinnedVersion);
+  const installedMap = new Map<string, InstalledVersionEntry>(
+    installedList.map(v => [v.version, v])
+  );
+
+  let remoteReleases: RemoteReleaseInfo[] = [];
+  let remoteSource: 'github-release' | 'manifest' | undefined;
+  let fallbackReason: string | undefined;
+  let remoteError: string | undefined;
+
+  try {
+    const res = await fetchRemoteReleases({
+      includePrerelease: options.includePrerelease,
+      skipManifestEnrichment: true,
+    });
+    remoteReleases = res.releases;
+    remoteSource = res.source;
+    fallbackReason = res.fallbackReason;
+  } catch (err: any) {
+    if (!options.offlineFallback || installedList.length === 0) {
+      throw err;
+    }
+    remoteError = err?.message || String(err);
+  }
+
+  // Pick the newest non-prerelease remote release (or top release) as [latest]
+  const latestRemote =
+    remoteReleases.find(r => !r.prerelease) ||
+    remoteReleases[0] ||
+    null;
+
+  const entries: VersionCatalogEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const rel of remoteReleases) {
+    seen.add(rel.version);
+    const local = installedMap.get(rel.version);
+    const cmp = compareSemver(rel.version, activeVersion);
+    entries.push({
+      version: rel.version,
+      tag: rel.tag,
+      source: rel.source,
+      isLatest: latestRemote ? rel.version === latestRemote.version : false,
+      isActive: rel.version === activeVersion,
+      isInstalled: Boolean(local),
+      isPinned: pinnedVersion === rel.version,
+      prerelease: Boolean(rel.prerelease),
+      relationToActive: cmp > 0 ? 'upgrade' : cmp === 0 ? 'current' : 'downgrade',
+      publishedAt: rel.publishedAt,
+      installedAt: local?.installedAt,
+      notes: rel.notes,
+      availableArtifacts: Object.keys(rel.assets) as ArtifactId[],
+      installedArtifacts: local?.artifacts ?? [],
+      cliSizeBytes: rel.assets.cli?.sizeBytes,
+      release: rel,
+    });
+  }
+
+  // Append locally installed / migrated versions not present in the remote release list
+  for (const local of installedList) {
+    if (seen.has(local.version)) continue;
+    const cmp = compareSemver(local.version, activeVersion);
+    entries.push({
+      version: local.version,
+      tag: `v${local.version}`,
+      source: 'local',
+      isLatest: false,
+      isActive: local.version === activeVersion || local.active,
+      isInstalled: true,
+      isPinned: pinnedVersion === local.version,
+      prerelease: local.version.includes('-'),
+      relationToActive: cmp > 0 ? 'upgrade' : cmp === 0 ? 'current' : 'downgrade',
+      installedAt: local.installedAt,
+      availableArtifacts: local.artifacts,
+      installedArtifacts: local.artifacts,
+      cliSizeBytes: local.sizeBytes,
+    });
+  }
+
+  entries.sort((a, b) => compareSemver(b.version, a.version));
+
+  return {
+    entries,
+    activeVersion,
+    pinnedVersion,
+    remoteSource,
+    fallbackReason,
+    remoteError,
+  };
+}
+

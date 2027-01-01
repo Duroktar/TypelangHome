@@ -28,6 +28,8 @@ export interface CommandContext {
   error: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
   exit: (code?: number) => void;
+  stdin?: NodeJS.ReadableStream;
+  stdout?: NodeJS.WritableStream;
 }
 
 export interface Command {

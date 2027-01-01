@@ -2,8 +2,10 @@ import { Lexer } from './lexer';
 import { Parser } from './parser';
 import { CoreLowerer } from './core_lower';
 import { CoreLLVMCodeGen } from './core_codegen_llvm';
+import { CoreCCodeGen } from './core_codegen_c';
 import { LLVMInterpreter } from './llvm_interpreter';
 import { Evaluator } from './evaluator';
+import { EXAMPLES } from './examples';
 import { sharedNetBridge } from './net_bridge';
 
 export interface LLVMTestCase {
@@ -827,6 +829,99 @@ println("done");
         }
       } finally {
         sharedNetBridge.setSleepOverride(prevOverride);
+      }
+    }
+  },
+  {
+    name: '6.2 Raylib + ImGui codegen, color constants, splice, and interpreter execution (Examples 56-58)',
+    stage: 6,
+    code: `
+import Raylib
+import ImGui
+Raylib.initWindow(320, 240, "UnitTest")
+let mut hist: number[] = [1, 2, 3]
+hist.push(4)
+hist.splice(0, 1)
+let _f = Raylib.fade(Raylib.WHITE, 0.5)
+let _k = Raylib.KEY_SPACE
+Raylib.runLoop(fn() {
+  Raylib.beginDrawing()
+  Raylib.clearBackground(Raylib.DARKSLATE)
+  ImGui.newFrame()
+  if (ImGui.begin("Panel", 8, 8, 120, 90)) {
+    ImGui.text("ok")
+  }
+  ImGui.end()
+  ImGui.render()
+  Raylib.endDrawing()
+})
+println(hist.length)
+println(hist[0])
+println(_k)
+    `,
+    expectedOpcodes: [
+      'declare void @Raylib_initWindow(double, double, ptr)',
+      'declare ptr @Raylib_fade(ptr, double)',
+      'declare void @Raylib_runLoop(ptr)',
+      'declare i1 @ImGui_begin(ptr, double, double, double, double)',
+      'call i1 @ImGui_begin(',
+    ],
+    validate: (llvmIR: string) => {
+      const prevFrames = process.env.TL_HEADLESS_FRAMES;
+      process.env.TL_HEADLESS_FRAMES = '2';
+      try {
+        // Verify snippet executes cleanly & mutates num-array via push+splice across 2 frames
+        const res = new LLVMInterpreter().execute(llvmIR);
+        if (res.exitCode !== 0 || res.error) {
+          throw new Error(`LLVMInterpreter failed: ${res.error || res.exitCode}`);
+        }
+        const out = res.stdout.join('\n');
+        if (!out.includes('[Raylib] initWindow(320, 240, "UnitTest")') || !out.includes('3\n2\n32')) {
+          throw new Error(`Unexpected Raylib/splice output:\n${out}`);
+        }
+
+        // Verify Examples 56, 57, and 58 across LLVM IR, C11, and LLVMInterpreter
+        const targetIds = ['raylib_bounce_playground', 'imgui_control_studio', 'raylib_imgui_scene_editor'];
+        for (const exId of targetIds) {
+          const ex = EXAMPLES.find(e => e.id === exId);
+          if (!ex) throw new Error(`Missing canonical example: ${exId}`);
+          const ast = new Parser(new Lexer(ex.code).tokenize()).parseProgram();
+          const core = new CoreLowerer().lower(ast);
+          const ir = new CoreLLVMCodeGen().generate(core);
+
+          // Every @Raylib_* or @ImGui_* call in IR must have a matching declare
+          const callMatches = new Set<string>();
+          const re = /call\s+[^\s]+\s+@(Raylib_[A-Za-z0-9_]+|ImGui_[A-Za-z0-9_]+)\(/g;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(ir)) !== null) callMatches.add(m[1]);
+          if (callMatches.size === 0) {
+            throw new Error(`Example ${exId} emitted zero Raylib/ImGui LLVM calls`);
+          }
+          for (const sym of callMatches) {
+            if (!new RegExp(`declare\\s+[^\\n]*@${sym}\\(`).test(ir)) {
+              throw new Error(`Example ${exId} missing LLVM declare for @${sym}`);
+            }
+          }
+
+          // C11 codegen must emit without throwing
+          const cCode = new CoreCCodeGen().generate(core);
+          if (!cCode.includes('int main(') || (!cCode.includes('Raylib_') && !cCode.includes('ImGui_'))) {
+            throw new Error(`Example ${exId} C11 codegen missing expected Raylib/ImGui calls`);
+          }
+
+          // Headless LLVMInterpreter execution must succeed without error
+          const exRes = new LLVMInterpreter().execute(ir);
+          if (exRes.exitCode !== 0 || exRes.error) {
+            throw new Error(`Example ${exId} LLVMInterpreter failed: ${exRes.error || exRes.exitCode}`);
+          }
+          const exOut = exRes.stdout.join('\n');
+          if (!exOut.includes('[Raylib] initWindow(') && !exOut.includes('[ImGui] init(')) {
+            throw new Error(`Example ${exId} produced no graphics init output:\n${exOut}`);
+          }
+        }
+      } finally {
+        if (prevFrames === undefined) delete process.env.TL_HEADLESS_FRAMES;
+        else process.env.TL_HEADLESS_FRAMES = prevFrames;
       }
     }
   }

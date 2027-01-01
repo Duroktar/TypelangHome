@@ -934,11 +934,11 @@ var init_parser = __esm({
           }
         }
         const firstToken = this.peek();
-        let path19 = [];
+        let path22 = [];
         if (firstToken.type === "STRING") {
-          path19 = [this.advance().value];
+          path22 = [this.advance().value];
         } else {
-          path19 = [this.consumeIdentOrKeyword("Expected module name in import")];
+          path22 = [this.consumeIdentOrKeyword("Expected module name in import")];
         }
         while (this.match("SYMBOL", ".")) {
           if (this.check("SYMBOL", "{")) {
@@ -961,12 +961,12 @@ var init_parser = __esm({
             this.match("SYMBOL", ";");
             return {
               kind: "s_import",
-              modulePath: path19,
+              modulePath: path22,
               specifiers,
               loc: tok.loc
             };
           }
-          path19.push(this.consumeIdentOrKeyword("Expected submodule identifier"));
+          path22.push(this.consumeIdentOrKeyword("Expected submodule identifier"));
         }
         let alias;
         if (this.match("KEYWORD", "as")) {
@@ -975,7 +975,7 @@ var init_parser = __esm({
         this.match("SYMBOL", ";");
         return {
           kind: "s_import",
-          modulePath: path19,
+          modulePath: path22,
           alias,
           loc: tok.loc
         };
@@ -6188,67 +6188,8 @@ function registerRaylibAndImGuiRuntime(registerStdModule, stdout) {
     return al >= 0.999 ? `rgb(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)})` : `rgba(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)}, ${al.toFixed(3)})`;
   };
   const rl = mkEmptyRuntimeEnv();
-  const colorMap = {
-    RAYWHITE: "#f5f5f5",
-    WHITE: "#ffffff",
-    BLACK: "#000000",
-    BLANK: "rgba(0,0,0,0)",
-    RED: "#e62937",
-    MAROON: "#be2137",
-    ORANGE: "#ffa100",
-    GOLD: "#ffcc00",
-    YELLOW: "#fdf900",
-    LIME: "#00e430",
-    GREEN: "#009e2f",
-    DARKGREEN: "#00752c",
-    SKYBLUE: "#66bfff",
-    BLUE: "#0079f1",
-    DARKBLUE: "#0052ac",
-    PURPLE: "#c87aff",
-    VIOLET: "#873cbe",
-    DARKPURPLE: "#701f7e",
-    PINK: "#ff6dc2",
-    MAGENTA: "#ff00ff",
-    LIGHTGRAY: "#c8c8c8",
-    GRAY: "#828282",
-    DARKGRAY: "#505050",
-    BROWN: "#7f6a4f",
-    BEIGE: "#d3b083",
-    SLATE: "#1e293b",
-    DARKSLATE: "#0f172a",
-    INDIGO: "#6366f1",
-    CYAN: "#22d3ee",
-    EMERALD: "#34d399"
-  };
-  for (const [k, v] of Object.entries(colorMap)) rl.vars.set(k, v);
-  const keyMap = {
-    KEY_SPACE: 32,
-    KEY_ENTER: 257,
-    KEY_ESCAPE: 256,
-    KEY_BACKSPACE: 259,
-    KEY_TAB: 258,
-    KEY_RIGHT: 262,
-    KEY_LEFT: 263,
-    KEY_DOWN: 264,
-    KEY_UP: 265,
-    KEY_SHIFT: 340,
-    KEY_CTRL: 341,
-    KEY_W: 87,
-    KEY_A: 65,
-    KEY_S: 83,
-    KEY_D: 68,
-    KEY_Q: 81,
-    KEY_E: 69,
-    KEY_R: 82,
-    KEY_Z: 90,
-    KEY_X: 88,
-    KEY_C: 67,
-    KEY_P: 80,
-    MOUSE_LEFT: 0,
-    MOUSE_RIGHT: 2,
-    MOUSE_MIDDLE: 1
-  };
-  for (const [k, v] of Object.entries(keyMap)) rl.vars.set(k, v);
+  for (const [k, v] of Object.entries(RAYLIB_COLORS)) rl.vars.set(k, v);
+  for (const [k, v] of Object.entries(RAYLIB_KEYS)) rl.vars.set(k, v);
   const noop = () => null;
   rl.vars.set("color", (r, g, b, a = 255) => mkColor(r, g, b, a));
   rl.vars.set("rgb", (r, g, b) => mkColor(r, g, b, 255));
@@ -6412,7 +6353,7 @@ function registerRaylibAndImGuiRuntime(registerStdModule, stdout) {
   for (const name of ig.vars.keys()) ig.exports.add(name);
   registerStdModule("ImGui", ig);
 }
-var fnType, NUM_ARRAY, STR_ARRAY, mkEmptyTypeEnv, mkEmptyRuntimeEnv;
+var fnType, NUM_ARRAY, STR_ARRAY, mkEmptyTypeEnv, mkEmptyRuntimeEnv, RAYLIB_COLORS, RAYLIB_KEYS, RAYLIB_COLOR_CONSTANTS, RAYLIB_KEY_CONSTANTS;
 var init_graphics_stdlib = __esm({
   "src/lang/graphics_stdlib.ts"() {
     init_types();
@@ -6436,6 +6377,71 @@ var init_graphics_stdlib = __esm({
       modules: /* @__PURE__ */ new Map(),
       exports: /* @__PURE__ */ new Set()
     });
+    RAYLIB_COLORS = {
+      RAYWHITE: "#f5f5f5",
+      WHITE: "#ffffff",
+      BLACK: "#000000",
+      BLANK: "rgba(0,0,0,0)",
+      RED: "#e62937",
+      MAROON: "#be2137",
+      ORANGE: "#ffa100",
+      GOLD: "#ffcc00",
+      YELLOW: "#fdf900",
+      LIME: "#00e430",
+      GREEN: "#009e2f",
+      DARKGREEN: "#00752c",
+      SKYBLUE: "#66bfff",
+      BLUE: "#0079f1",
+      DARKBLUE: "#0052ac",
+      PURPLE: "#c87aff",
+      VIOLET: "#873cbe",
+      DARKPURPLE: "#701f7e",
+      PINK: "#ff6dc2",
+      MAGENTA: "#ff00ff",
+      LIGHTGRAY: "#c8c8c8",
+      GRAY: "#828282",
+      DARKGRAY: "#505050",
+      BROWN: "#7f6a4f",
+      BEIGE: "#d3b083",
+      SLATE: "#1e293b",
+      DARKSLATE: "#0f172a",
+      INDIGO: "#6366f1",
+      CYAN: "#22d3ee",
+      EMERALD: "#34d399"
+    };
+    RAYLIB_KEYS = {
+      KEY_SPACE: 32,
+      KEY_ENTER: 257,
+      KEY_ESCAPE: 256,
+      KEY_BACKSPACE: 259,
+      KEY_TAB: 258,
+      KEY_RIGHT: 262,
+      KEY_LEFT: 263,
+      KEY_DOWN: 264,
+      KEY_UP: 265,
+      KEY_SHIFT: 340,
+      KEY_CTRL: 341,
+      KEY_W: 87,
+      KEY_A: 65,
+      KEY_S: 83,
+      KEY_D: 68,
+      KEY_Q: 81,
+      KEY_E: 69,
+      KEY_R: 82,
+      KEY_Z: 90,
+      KEY_X: 88,
+      KEY_C: 67,
+      KEY_P: 80,
+      MOUSE_LEFT: 0,
+      MOUSE_RIGHT: 2,
+      MOUSE_MIDDLE: 1
+    };
+    RAYLIB_COLOR_CONSTANTS = Object.fromEntries(
+      Object.entries(RAYLIB_COLORS).map(([k, v]) => [`Raylib_${k}`, v])
+    );
+    RAYLIB_KEY_CONSTANTS = Object.fromEntries(
+      Object.entries(RAYLIB_KEYS).map(([k, v]) => [`Raylib_${k}`, v])
+    );
   }
 });
 
@@ -7429,7 +7435,7 @@ function canonicalizeTypeInner(type, varIds, exIds, active) {
     }
     case "rec": {
       const sorted = [...curr.fields].sort((a, b) => a.name.localeCompare(b.name));
-      const fs11 = sorted.map(
+      const fs13 = sorted.map(
         (f) => `${f.isMut ? "m" : ""}${f.isOptional ? "?" : ""}${f.name}:${canonicalizeTypeInner(
           f.type,
           varIds,
@@ -7437,7 +7443,7 @@ function canonicalizeTypeInner(type, varIds, exIds, active) {
           active
         )}`
       );
-      out = `R${curr.isModule ? "M" : ""}{${fs11.join(",")}}`;
+      out = `R${curr.isModule ? "M" : ""}{${fs13.join(",")}}`;
       break;
     }
     case "tup": {
@@ -18036,7 +18042,7 @@ function parseUrlPure(rawUrl) {
   let protocol = "";
   let host = "";
   let port = 0;
-  let path19 = "/";
+  let path22 = "/";
   let query = "";
   const protoIdx = s.indexOf("://");
   if (protoIdx >= 0) {
@@ -18056,9 +18062,9 @@ function parseUrlPure(rawUrl) {
   let authority = s;
   if (slashIdx >= 0) {
     authority = s.slice(0, slashIdx);
-    path19 = s.slice(slashIdx) || "/";
+    path22 = s.slice(slashIdx) || "/";
   } else {
-    path19 = "/";
+    path22 = "/";
   }
   const atIdx = authority.lastIndexOf("@");
   if (atIdx >= 0) {
@@ -18090,7 +18096,7 @@ function parseUrlPure(rawUrl) {
     if (protocol === "https" || protocol === "wss") port = 443;
     else if (protocol === "http" || protocol === "ws") port = 80;
   }
-  return { protocol, host, port, path: path19, query };
+  return { protocol, host, port, path: path22, query };
 }
 function isUnreservedByte(b) {
   return b >= 65 && b <= 90 || // A-Z
@@ -19079,14 +19085,14 @@ function readStdinLineSync() {
     g.__tlStdin = g.__tlStdin.slice(idx + 1);
     return s;
   }
-  const fs11 = getRuntimeNodeFs();
-  if (!fs11 || typeof fs11.readSync !== "function") return "";
+  const fs13 = getRuntimeNodeFs();
+  if (!fs13 || typeof fs13.readSync !== "function") return "";
   const buf = new Uint8Array(1);
   const bytes = [];
   while (true) {
     let n = 0;
     try {
-      n = fs11.readSync(0, buf, 0, 1, null);
+      n = fs13.readSync(0, buf, 0, 1, null);
     } catch (e) {
       if (e && e.code === "EINTR") continue;
       break;
@@ -19128,15 +19134,15 @@ function readStdinAllSync() {
     g.__tlStdin = "";
     return s;
   }
-  const fs11 = getRuntimeNodeFs();
-  if (!fs11 || typeof fs11.readSync !== "function") return "";
+  const fs13 = getRuntimeNodeFs();
+  if (!fs13 || typeof fs13.readSync !== "function") return "";
   const chunk = new Uint8Array(4096);
   const parts = [];
   let total = 0;
   while (true) {
     let n = 0;
     try {
-      n = fs11.readSync(0, chunk, 0, chunk.length, null);
+      n = fs13.readSync(0, chunk, 0, chunk.length, null);
     } catch (e) {
       if (e && e.code === "EINTR") continue;
       break;
@@ -19206,9 +19212,9 @@ var init_runtime_adapter = __esm({
           },
           cpuCount: () => {
             try {
-              const os3 = getBuiltinModuleSafe2("os");
-              if (os3 && typeof os3.cpus === "function") {
-                return Math.max(1, os3.cpus().length);
+              const os4 = getBuiltinModuleSafe2("os");
+              if (os4 && typeof os4.cpus === "function") {
+                return Math.max(1, os4.cpus().length);
               }
             } catch {
             }
@@ -19536,9 +19542,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   env.vars.set("read_file", (filePath) => {
     try {
-      const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
-      if (fs11 && fs11.existsSync(String(filePath))) {
-        return fs11.readFileSync(String(filePath), "utf-8");
+      const fs13 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
+      if (fs13 && fs13.existsSync(String(filePath))) {
+        return fs13.readFileSync(String(filePath), "utf-8");
       }
     } catch {
     }
@@ -19546,9 +19552,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   env.vars.set("write_file", (filePath, content) => {
     try {
-      const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
-      if (fs11) {
-        fs11.writeFileSync(String(filePath), String(content), "utf-8");
+      const fs13 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : typeof __require !== "undefined" ? __require("fs") : null;
+      if (fs13) {
+        fs13.writeFileSync(String(filePath), String(content), "utf-8");
         return true;
       }
     } catch {
@@ -20503,25 +20509,25 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   fsEnv.vars.set("writeFile", env.vars.get("write_file"));
   fsEnv.vars.set("exists", (p) => {
     try {
-      const fs11 = getNodeFs();
-      return fs11 ? Boolean(fs11.existsSync(String(p))) : false;
+      const fs13 = getNodeFs();
+      return fs13 ? Boolean(fs13.existsSync(String(p))) : false;
     } catch {
       return false;
     }
   });
   fsEnv.vars.set("readDir", (p) => {
     try {
-      const fs11 = getNodeFs();
-      return fs11 ? fs11.readdirSync(String(p)) : [];
+      const fs13 = getNodeFs();
+      return fs13 ? fs13.readdirSync(String(p)) : [];
     } catch {
       return [];
     }
   });
   fsEnv.vars.set("mkdir", (p) => {
     try {
-      const fs11 = getNodeFs();
-      if (!fs11) return false;
-      fs11.mkdirSync(String(p), { recursive: true });
+      const fs13 = getNodeFs();
+      if (!fs13) return false;
+      fs13.mkdirSync(String(p), { recursive: true });
       return true;
     } catch {
       return false;
@@ -20529,9 +20535,9 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   });
   fsEnv.vars.set("remove", (p) => {
     try {
-      const fs11 = getNodeFs();
-      if (!fs11) return false;
-      fs11.rmSync(String(p), { force: true, recursive: false });
+      const fs13 = getNodeFs();
+      if (!fs13) return false;
+      fs13.rmSync(String(p), { force: true, recursive: false });
       return true;
     } catch {
       return false;
@@ -20659,8 +20665,8 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   asyncEnv.vars.set("resolve", (v) => hostRuntime.async.resolve(v));
   asyncEnv.vars.set("await", (f) => hostRuntime.async.await(f));
   asyncEnv.vars.set("blockOn", (f) => hostRuntime.async.blockOn(f));
-  asyncEnv.vars.set("all", (fs11) => hostRuntime.async.all(Array.isArray(fs11) ? fs11 : []));
-  asyncEnv.vars.set("race", (fs11) => hostRuntime.async.race(Array.isArray(fs11) ? fs11 : []));
+  asyncEnv.vars.set("all", (fs13) => hostRuntime.async.all(Array.isArray(fs13) ? fs13 : []));
+  asyncEnv.vars.set("race", (fs13) => hostRuntime.async.race(Array.isArray(fs13) ? fs13 : []));
   asyncEnv.vars.set("sleep", (ms) => hostRuntime.async.sleep(Number(ms) || 0));
   asyncEnv.vars.set("yieldNow", () => hostRuntime.async.yieldNow());
   for (const name of asyncEnv.vars.keys()) asyncEnv.exports.add(name);
@@ -20966,11 +20972,11 @@ function createInitialRuntimeEnv(stdout, options = {}) {
     }
     return "";
   });
-  nodeEnv.vars.set("readFile", (path19) => {
-    return `// Mock file content for ${path19}`;
+  nodeEnv.vars.set("readFile", (path22) => {
+    return `// Mock file content for ${path22}`;
   });
-  nodeEnv.vars.set("writeFile", (path19, content) => {
-    stdout.push(`[File System] Wrote ${String(content).length} bytes to ${path19}
+  nodeEnv.vars.set("writeFile", (path22, content) => {
+    stdout.push(`[File System] Wrote ${String(content).length} bytes to ${path22}
 `);
     return null;
   });
@@ -20981,15 +20987,15 @@ function createInitialRuntimeEnv(stdout, options = {}) {
       name: "TypeLangExpressServer"
     };
   });
-  nodeEnv.vars.set("get", (app, path19, handler) => {
+  nodeEnv.vars.set("get", (app, path22, handler) => {
     if (app && app._routes) {
-      app._routes.push({ method: "GET", path: String(path19), handler });
+      app._routes.push({ method: "GET", path: String(path22), handler });
     }
     return null;
   });
-  nodeEnv.vars.set("post", (app, path19, handler) => {
+  nodeEnv.vars.set("post", (app, path22, handler) => {
     if (app && app._routes) {
-      app._routes.push({ method: "POST", path: String(path19), handler });
+      app._routes.push({ method: "POST", path: String(path22), handler });
     }
     return null;
   });
@@ -22506,7 +22512,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.10.0";
+    TYPELANG_VERSION = "0.11.0";
   }
 });
 
@@ -23943,6 +23949,7 @@ var init_core_lower = __esm({
 var OPTIONAL_RUNTIME_ARITY, BUILTIN_ADT_CTOR_MAP, CoreLLVMCodeGen;
 var init_core_codegen_llvm = __esm({
   "src/lang/core_codegen_llvm.ts"() {
+    init_graphics_stdlib();
     OPTIONAL_RUNTIME_ARITY = {
       Option_Some: 1,
       Option_pure: 1,
@@ -24471,6 +24478,112 @@ var init_core_codegen_llvm = __esm({
           "declare double @Time_addDays(double, double)",
           "declare double @Time_diffMs(double, double)",
           "declare void @Time_sleep(double)",
+          // Raylib graphics/input/audio builtins
+          "declare ptr @Raylib_color(double, double, double, double)",
+          "declare ptr @Raylib_rgb(double, double, double)",
+          "declare ptr @Raylib_hexColor(ptr)",
+          "declare ptr @Raylib_fade(ptr, double)",
+          "declare void @Raylib_initWindow(double, double, ptr)",
+          "declare void @Raylib_closeWindow()",
+          "declare i1 @Raylib_isWindowReady()",
+          "declare i1 @Raylib_windowShouldClose()",
+          "declare void @Raylib_setTargetFPS(double)",
+          "declare double @Raylib_getScreenWidth()",
+          "declare double @Raylib_getScreenHeight()",
+          "declare double @Raylib_getFrameTime()",
+          "declare double @Raylib_getFPS()",
+          "declare double @Raylib_getTime()",
+          "declare ptr @Raylib_getCanvas()",
+          "declare ptr @Raylib_getContext()",
+          "declare void @Raylib_beginDrawing()",
+          "declare void @Raylib_endDrawing()",
+          "declare void @Raylib_clearBackground(ptr)",
+          "declare void @Raylib_runLoop(ptr)",
+          "declare void @Raylib_beginMode2D(double, double, double, double, double, double)",
+          "declare void @Raylib_endMode2D()",
+          "declare void @Raylib_drawPixel(double, double, ptr)",
+          "declare void @Raylib_drawLine(double, double, double, double, ptr)",
+          "declare void @Raylib_drawLineEx(double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawRectangle(double, double, double, double, ptr)",
+          "declare void @Raylib_drawRectangleLines(double, double, double, double, ptr)",
+          "declare void @Raylib_drawRectangleRounded(double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawRectangleRoundedLines(double, double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawRectangleGradientV(double, double, double, double, ptr, ptr)",
+          "declare void @Raylib_drawRectangleGradientH(double, double, double, double, ptr, ptr)",
+          "declare void @Raylib_drawCircle(double, double, double, ptr)",
+          "declare void @Raylib_drawCircleLines(double, double, double, ptr)",
+          "declare void @Raylib_drawCircleGradient(double, double, double, ptr, ptr)",
+          "declare void @Raylib_drawEllipse(double, double, double, double, ptr)",
+          "declare void @Raylib_drawRing(double, double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawTriangle(double, double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawTriangleLines(double, double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawPoly(double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawPolyLines(double, double, double, double, double, ptr)",
+          "declare void @Raylib_drawGrid(double, double, ptr)",
+          "declare void @Raylib_drawText(ptr, double, double, double, ptr)",
+          "declare void @Raylib_drawTextEx(ptr, double, double, double, ptr, ptr)",
+          "declare double @Raylib_measureText(ptr, double)",
+          "declare void @Raylib_drawFPS(double, double)",
+          "declare i1 @Raylib_isKeyDown(double)",
+          "declare i1 @Raylib_isKeyPressed(double)",
+          "declare i1 @Raylib_isKeyReleased(double)",
+          "declare double @Raylib_getKeyPressed()",
+          "declare ptr @Raylib_getCharPressed()",
+          "declare i1 @Raylib_isMouseButtonDown(double)",
+          "declare i1 @Raylib_isMouseButtonPressed(double)",
+          "declare i1 @Raylib_isMouseButtonReleased(double)",
+          "declare double @Raylib_getMouseX()",
+          "declare double @Raylib_getMouseY()",
+          "declare double @Raylib_getMouseDeltaX()",
+          "declare double @Raylib_getMouseDeltaY()",
+          "declare double @Raylib_getMouseWheelMove()",
+          "declare i1 @Raylib_checkCollisionRecs(double, double, double, double, double, double, double, double)",
+          "declare i1 @Raylib_checkCollisionCircles(double, double, double, double, double, double)",
+          "declare i1 @Raylib_checkCollisionCircleRec(double, double, double, double, double, double, double)",
+          "declare i1 @Raylib_checkCollisionPointRec(double, double, double, double, double, double)",
+          "declare i1 @Raylib_checkCollisionPointCircle(double, double, double, double, double)",
+          "declare void @Raylib_playSound(double, double, ptr, double)",
+          // ImGui immediate-mode UI builtins
+          "declare void @ImGui_init(double, double, ptr)",
+          "declare void @ImGui_newFrame()",
+          "declare i1 @ImGui_begin(ptr, double, double, double, double)",
+          "declare void @ImGui_end()",
+          "declare void @ImGui_render()",
+          "declare void @ImGui_runLoop(ptr)",
+          "declare void @ImGui_setTheme(ptr)",
+          "declare ptr @ImGui_getTheme()",
+          "declare i1 @ImGui_wantCaptureMouse()",
+          "declare i1 @ImGui_wantCaptureKeyboard()",
+          "declare i1 @ImGui_isItemHovered()",
+          "declare void @ImGui_sameLine(double)",
+          "declare void @ImGui_spacing(double)",
+          "declare void @ImGui_indent(double)",
+          "declare void @ImGui_unindent(double)",
+          "declare void @ImGui_columns(double)",
+          "declare void @ImGui_nextColumn()",
+          "declare void @ImGui_separator()",
+          "declare void @ImGui_text(ptr)",
+          "declare void @ImGui_textColored(ptr, ptr)",
+          "declare void @ImGui_textDisabled(ptr)",
+          "declare void @ImGui_textWrapped(ptr)",
+          "declare void @ImGui_bulletText(ptr)",
+          "declare void @ImGui_labelText(ptr, ptr)",
+          "declare void @ImGui_progressBar(double, ptr)",
+          "declare i1 @ImGui_button(ptr)",
+          "declare i1 @ImGui_smallButton(ptr)",
+          "declare i1 @ImGui_coloredButton(ptr, ptr)",
+          "declare i1 @ImGui_checkbox(ptr, i1)",
+          "declare i1 @ImGui_radioButton(ptr, i1)",
+          "declare double @ImGui_sliderFloat(ptr, double, double, double)",
+          "declare double @ImGui_sliderInt(ptr, double, double, double)",
+          "declare double @ImGui_dragFloat(ptr, double, double, double, double)",
+          "declare ptr @ImGui_inputText(ptr, ptr)",
+          "declare double @ImGui_combo(ptr, double, ptr)",
+          "declare ptr @ImGui_colorEdit(ptr, ptr)",
+          "declare i1 @ImGui_collapsingHeader(ptr, i1)",
+          "declare double @ImGui_tabBar(ptr, ptr, double)",
+          "declare void @ImGui_plotLines(ptr, ptr, double, double, double)",
+          "declare void @ImGui_plotHistogram(ptr, ptr, double, double, double)",
           ...this.targetProfile === "wasm-js" ? [] : ["declare void @tl_set_args(i32, ptr)"],
           "",
           '@.fmt_num = private unnamed_addr constant [4 x i8] c"%g\\0A\\00"',
@@ -24732,7 +24845,111 @@ var init_core_codegen_llvm = __esm({
           "Time_addHours",
           "Time_addDays",
           "Time_diffMs",
-          "Time_sleep"
+          "Time_sleep",
+          "Raylib_color",
+          "Raylib_rgb",
+          "Raylib_hexColor",
+          "Raylib_fade",
+          "Raylib_initWindow",
+          "Raylib_closeWindow",
+          "Raylib_isWindowReady",
+          "Raylib_windowShouldClose",
+          "Raylib_setTargetFPS",
+          "Raylib_getScreenWidth",
+          "Raylib_getScreenHeight",
+          "Raylib_getFrameTime",
+          "Raylib_getFPS",
+          "Raylib_getTime",
+          "Raylib_getCanvas",
+          "Raylib_getContext",
+          "Raylib_beginDrawing",
+          "Raylib_endDrawing",
+          "Raylib_clearBackground",
+          "Raylib_runLoop",
+          "Raylib_beginMode2D",
+          "Raylib_endMode2D",
+          "Raylib_drawPixel",
+          "Raylib_drawLine",
+          "Raylib_drawLineEx",
+          "Raylib_drawRectangle",
+          "Raylib_drawRectangleLines",
+          "Raylib_drawRectangleRounded",
+          "Raylib_drawRectangleRoundedLines",
+          "Raylib_drawRectangleGradientV",
+          "Raylib_drawRectangleGradientH",
+          "Raylib_drawCircle",
+          "Raylib_drawCircleLines",
+          "Raylib_drawCircleGradient",
+          "Raylib_drawEllipse",
+          "Raylib_drawRing",
+          "Raylib_drawTriangle",
+          "Raylib_drawTriangleLines",
+          "Raylib_drawPoly",
+          "Raylib_drawPolyLines",
+          "Raylib_drawGrid",
+          "Raylib_drawText",
+          "Raylib_drawTextEx",
+          "Raylib_measureText",
+          "Raylib_drawFPS",
+          "Raylib_isKeyDown",
+          "Raylib_isKeyPressed",
+          "Raylib_isKeyReleased",
+          "Raylib_getKeyPressed",
+          "Raylib_getCharPressed",
+          "Raylib_isMouseButtonDown",
+          "Raylib_isMouseButtonPressed",
+          "Raylib_isMouseButtonReleased",
+          "Raylib_getMouseX",
+          "Raylib_getMouseY",
+          "Raylib_getMouseDeltaX",
+          "Raylib_getMouseDeltaY",
+          "Raylib_getMouseWheelMove",
+          "Raylib_checkCollisionRecs",
+          "Raylib_checkCollisionCircles",
+          "Raylib_checkCollisionCircleRec",
+          "Raylib_checkCollisionPointRec",
+          "Raylib_checkCollisionPointCircle",
+          "Raylib_playSound",
+          "ImGui_init",
+          "ImGui_newFrame",
+          "ImGui_begin",
+          "ImGui_end",
+          "ImGui_render",
+          "ImGui_runLoop",
+          "ImGui_setTheme",
+          "ImGui_getTheme",
+          "ImGui_wantCaptureMouse",
+          "ImGui_wantCaptureKeyboard",
+          "ImGui_isItemHovered",
+          "ImGui_sameLine",
+          "ImGui_spacing",
+          "ImGui_indent",
+          "ImGui_unindent",
+          "ImGui_columns",
+          "ImGui_nextColumn",
+          "ImGui_separator",
+          "ImGui_text",
+          "ImGui_textColored",
+          "ImGui_textDisabled",
+          "ImGui_textWrapped",
+          "ImGui_bulletText",
+          "ImGui_labelText",
+          "ImGui_progressBar",
+          "ImGui_button",
+          "ImGui_smallButton",
+          "ImGui_coloredButton",
+          "ImGui_checkbox",
+          "ImGui_radioButton",
+          "ImGui_sliderFloat",
+          "ImGui_sliderInt",
+          "ImGui_dragFloat",
+          "ImGui_inputText",
+          "ImGui_combo",
+          "ImGui_colorEdit",
+          "ImGui_collapsingHeader",
+          "ImGui_tabBar",
+          "ImGui_plotLines",
+          "ImGui_plotHistogram"
         ]);
         const emittedExternSyms = /* @__PURE__ */ new Set();
         const externLines = [];
@@ -25022,6 +25239,8 @@ var init_core_codegen_llvm = __esm({
             if (varTypes?.has(expr.name)) return varTypes.get(expr.name);
             if (expr.name === "Math_PI") return { type: "double", kind: "number" };
             if (expr.name === "Path_sep") return { type: "ptr", kind: "string" };
+            if (expr.name in RAYLIB_COLOR_CONSTANTS) return { type: "ptr", kind: "string" };
+            if (expr.name in RAYLIB_KEY_CONSTANTS) return { type: "double", kind: "number" };
             if (this.adtCtors.has(expr.name)) return { type: "ptr", kind: "adt" };
             const sig = this.funcSigs.get(expr.name);
             if (sig) return { type: "ptr", kind: "closure" };
@@ -25126,14 +25345,22 @@ var init_core_codegen_llvm = __esm({
                 "URL_decode",
                 "URL_buildQuery",
                 "URL_getParam",
-                "Time_formatIso"
+                "Time_formatIso",
+                "Raylib_color",
+                "Raylib_rgb",
+                "Raylib_hexColor",
+                "Raylib_fade",
+                "Raylib_getCharPressed",
+                "ImGui_getTheme",
+                "ImGui_inputText",
+                "ImGui_colorEdit"
               ].includes(callee.name)) {
                 return { type: "ptr", kind: "string" };
               }
               if (callee.name === "URL_parse") {
                 return { type: "ptr", kind: "record" };
               }
-              if (callee.name === "URL_parseQuery") {
+              if (callee.name === "URL_parseQuery" || callee.name === "Raylib_getCanvas" || callee.name === "Raylib_getContext") {
                 return { type: "ptr", kind: "any" };
               }
               if ([
@@ -25159,7 +25386,30 @@ var init_core_codegen_llvm = __esm({
                 "Path_isAbsolute",
                 "Base64_isValid",
                 "URL_hasParam",
-                "URL_isValid"
+                "URL_isValid",
+                "Raylib_isWindowReady",
+                "Raylib_windowShouldClose",
+                "Raylib_isKeyDown",
+                "Raylib_isKeyPressed",
+                "Raylib_isKeyReleased",
+                "Raylib_isMouseButtonDown",
+                "Raylib_isMouseButtonPressed",
+                "Raylib_isMouseButtonReleased",
+                "Raylib_checkCollisionRecs",
+                "Raylib_checkCollisionCircles",
+                "Raylib_checkCollisionCircleRec",
+                "Raylib_checkCollisionPointRec",
+                "Raylib_checkCollisionPointCircle",
+                "ImGui_begin",
+                "ImGui_wantCaptureMouse",
+                "ImGui_wantCaptureKeyboard",
+                "ImGui_isItemHovered",
+                "ImGui_button",
+                "ImGui_smallButton",
+                "ImGui_coloredButton",
+                "ImGui_checkbox",
+                "ImGui_radioButton",
+                "ImGui_collapsingHeader"
               ].includes(callee.name)) {
                 return { type: "i1", kind: "bool" };
               }
@@ -25278,6 +25528,77 @@ var init_core_codegen_llvm = __esm({
                 "Time_addDays",
                 "Time_diffMs",
                 "Time_sleep",
+                "Raylib_initWindow",
+                "Raylib_closeWindow",
+                "Raylib_setTargetFPS",
+                "Raylib_getScreenWidth",
+                "Raylib_getScreenHeight",
+                "Raylib_getFrameTime",
+                "Raylib_getFPS",
+                "Raylib_getTime",
+                "Raylib_beginDrawing",
+                "Raylib_endDrawing",
+                "Raylib_clearBackground",
+                "Raylib_runLoop",
+                "Raylib_beginMode2D",
+                "Raylib_endMode2D",
+                "Raylib_drawPixel",
+                "Raylib_drawLine",
+                "Raylib_drawLineEx",
+                "Raylib_drawRectangle",
+                "Raylib_drawRectangleLines",
+                "Raylib_drawRectangleRounded",
+                "Raylib_drawRectangleRoundedLines",
+                "Raylib_drawRectangleGradientV",
+                "Raylib_drawRectangleGradientH",
+                "Raylib_drawCircle",
+                "Raylib_drawCircleLines",
+                "Raylib_drawCircleGradient",
+                "Raylib_drawEllipse",
+                "Raylib_drawRing",
+                "Raylib_drawTriangle",
+                "Raylib_drawTriangleLines",
+                "Raylib_drawPoly",
+                "Raylib_drawPolyLines",
+                "Raylib_drawGrid",
+                "Raylib_drawText",
+                "Raylib_drawTextEx",
+                "Raylib_measureText",
+                "Raylib_drawFPS",
+                "Raylib_getKeyPressed",
+                "Raylib_getMouseX",
+                "Raylib_getMouseY",
+                "Raylib_getMouseDeltaX",
+                "Raylib_getMouseDeltaY",
+                "Raylib_getMouseWheelMove",
+                "Raylib_playSound",
+                "ImGui_init",
+                "ImGui_newFrame",
+                "ImGui_end",
+                "ImGui_render",
+                "ImGui_runLoop",
+                "ImGui_setTheme",
+                "ImGui_sameLine",
+                "ImGui_spacing",
+                "ImGui_indent",
+                "ImGui_unindent",
+                "ImGui_columns",
+                "ImGui_nextColumn",
+                "ImGui_separator",
+                "ImGui_text",
+                "ImGui_textColored",
+                "ImGui_textDisabled",
+                "ImGui_textWrapped",
+                "ImGui_bulletText",
+                "ImGui_labelText",
+                "ImGui_progressBar",
+                "ImGui_sliderFloat",
+                "ImGui_sliderInt",
+                "ImGui_dragFloat",
+                "ImGui_combo",
+                "ImGui_tabBar",
+                "ImGui_plotLines",
+                "ImGui_plotHistogram",
                 "parse_int",
                 "parse_float",
                 "time_now"
@@ -25724,6 +26045,12 @@ var init_core_codegen_llvm = __esm({
             }
             if (expr.name === "Path_sep") {
               return this.emitStringPtr("/", lines);
+            }
+            if (expr.name in RAYLIB_COLOR_CONSTANTS) {
+              return this.emitStringPtr(RAYLIB_COLOR_CONSTANTS[expr.name], lines);
+            }
+            if (expr.name in RAYLIB_KEY_CONSTANTS) {
+              return { reg: this.formatDoubleLit(RAYLIB_KEY_CONSTANTS[expr.name]), type: "double", kind: "number" };
             }
             if (this.globalBindings.has(expr.name)) {
               const gb = this.globalBindings.get(expr.name);
@@ -28128,6 +28455,322 @@ var init_core_codegen_llvm = __esm({
             lines.push(`  call void @Time_sleep(double ${ms.reg})`);
             return { reg: "0.0", type: "double", kind: "number" };
           }
+          if (name.startsWith("Raylib_") || name.startsWith("ImGui_")) {
+            const cleanArgs2 = args.length === 1 && args[0].kind === "e_lit" && args[0].value === null ? [] : args;
+            const argDbl = (idx, def = 0) => {
+              const expr2 = cleanArgs2[idx];
+              if (!expr2) return this.formatDoubleLit(def);
+              return this.ensureDouble(this.compileExpr(expr2, env, lines), lines).reg;
+            };
+            const argStr = (idx, def = "") => {
+              const expr2 = cleanArgs2[idx];
+              if (!expr2) return this.emitStringPtr(def, lines).reg;
+              return this.ensureString(this.compileExpr(expr2, env, lines), lines).reg;
+            };
+            const argBool = (idx, def = false) => {
+              const expr2 = cleanArgs2[idx];
+              if (!expr2) return def ? "1" : "0";
+              return this.ensureBool(this.compileExpr(expr2, env, lines), lines).reg;
+            };
+            const argPtr = (idx) => {
+              const expr2 = cleanArgs2[idx];
+              if (!expr2) return "null";
+              return this.boxValue(this.compileExpr(expr2, env, lines), lines).reg;
+            };
+            const callVoid = (sigArgs) => {
+              lines.push(`  call void @${name}(${sigArgs.join(", ")})`);
+              return { reg: "0.0", type: "double", kind: "number" };
+            };
+            const callDouble = (sigArgs) => {
+              const reg = this.nextReg();
+              lines.push(`  ${reg} = call double @${name}(${sigArgs.join(", ")})`);
+              return { reg, type: "double", kind: "number" };
+            };
+            const callBool = (sigArgs) => {
+              const reg = this.nextReg();
+              lines.push(`  ${reg} = call i1 @${name}(${sigArgs.join(", ")})`);
+              return { reg, type: "i1", kind: "bool" };
+            };
+            const callStr = (sigArgs) => {
+              const reg = this.nextReg();
+              lines.push(`  ${reg} = call ptr @${name}(${sigArgs.join(", ")})`);
+              return { reg, type: "ptr", kind: "string" };
+            };
+            const callAny = (sigArgs) => {
+              const reg = this.nextReg();
+              lines.push(`  ${reg} = call ptr @${name}(${sigArgs.join(", ")})`);
+              return { reg, type: "ptr", kind: "any" };
+            };
+            switch (name) {
+              case "Raylib_color":
+                return callStr([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3, 255)}`]);
+              case "Raylib_rgb":
+                return callStr([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`]);
+              case "Raylib_hexColor":
+                return callStr([`ptr ${argStr(0, "#ffffff")}`]);
+              case "Raylib_fade":
+                return callStr([`ptr ${argStr(0, "#ffffff")}`, `double ${argDbl(1, 1)}`]);
+              case "Raylib_initWindow":
+                return callVoid([`double ${argDbl(0, 800)}`, `double ${argDbl(1, 450)}`, `ptr ${argStr(2, "TypeLang Raylib")}`]);
+              case "Raylib_closeWindow":
+              case "Raylib_beginDrawing":
+              case "Raylib_endDrawing":
+              case "Raylib_endMode2D":
+                return callVoid([]);
+              case "Raylib_isWindowReady":
+              case "Raylib_windowShouldClose":
+                return callBool([]);
+              case "Raylib_setTargetFPS":
+                return callVoid([`double ${argDbl(0, 60)}`]);
+              case "Raylib_getScreenWidth":
+              case "Raylib_getScreenHeight":
+              case "Raylib_getFrameTime":
+              case "Raylib_getFPS":
+              case "Raylib_getTime":
+              case "Raylib_getKeyPressed":
+              case "Raylib_getMouseX":
+              case "Raylib_getMouseY":
+              case "Raylib_getMouseDeltaX":
+              case "Raylib_getMouseDeltaY":
+              case "Raylib_getMouseWheelMove":
+                return callDouble([]);
+              case "Raylib_getCharPressed":
+                return callStr([]);
+              case "Raylib_getCanvas":
+              case "Raylib_getContext":
+                return callAny([]);
+              case "Raylib_clearBackground":
+                return callVoid([`ptr ${argStr(0, "#0f172a")}`]);
+              case "Raylib_runLoop":
+              case "ImGui_runLoop":
+                return callVoid([`ptr ${argPtr(0)}`]);
+              case "Raylib_beginMode2D":
+                return callVoid([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `double ${argDbl(5, 1)}`
+                ]);
+              case "Raylib_drawPixel":
+                return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `ptr ${argStr(2, "#ffffff")}`]);
+              case "Raylib_drawLine":
+              case "Raylib_drawRectangle":
+              case "Raylib_drawRectangleLines":
+              case "Raylib_drawEllipse":
+                return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3)}`, `ptr ${argStr(4, "#ffffff")}`]);
+              case "Raylib_drawLineEx":
+              case "Raylib_drawRectangleRounded":
+                return callVoid([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `ptr ${argStr(5, "#ffffff")}`
+                ]);
+              case "Raylib_drawRectangleRoundedLines":
+              case "Raylib_drawTriangle":
+              case "Raylib_drawTriangleLines":
+              case "Raylib_drawRing":
+                return callVoid([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `double ${argDbl(5)}`,
+                  `ptr ${argStr(6, "#ffffff")}`
+                ]);
+              case "Raylib_drawRectangleGradientV":
+              case "Raylib_drawRectangleGradientH":
+                return callVoid([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `ptr ${argStr(4, "#ffffff")}`,
+                  `ptr ${argStr(5, "#000000")}`
+                ]);
+              case "Raylib_drawCircle":
+              case "Raylib_drawCircleLines":
+                return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `ptr ${argStr(3, "#ffffff")}`]);
+              case "Raylib_drawCircleGradient":
+                return callVoid([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `ptr ${argStr(3, "#ffffff")}`,
+                  `ptr ${argStr(4, "rgba(0,0,0,0)")}`
+                ]);
+              case "Raylib_drawPoly":
+              case "Raylib_drawPolyLines":
+                return callVoid([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `ptr ${argStr(5, "#ffffff")}`
+                ]);
+              case "Raylib_drawGrid":
+                return callVoid([`double ${argDbl(0, 20)}`, `double ${argDbl(1, 32)}`, `ptr ${argStr(2, "rgba(148,163,184,0.14)")}`]);
+              case "Raylib_drawText":
+                return callVoid([
+                  `ptr ${argStr(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3, 14)}`,
+                  `ptr ${argStr(4, "#ffffff")}`
+                ]);
+              case "Raylib_drawTextEx":
+                return callVoid([
+                  `ptr ${argStr(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3, 14)}`,
+                  `ptr ${argStr(4, "Inter")}`,
+                  `ptr ${argStr(5, "#ffffff")}`
+                ]);
+              case "Raylib_measureText":
+                return callDouble([`ptr ${argStr(0)}`, `double ${argDbl(1, 14)}`]);
+              case "Raylib_drawFPS":
+                return callVoid([`double ${argDbl(0)}`, `double ${argDbl(1)}`]);
+              case "Raylib_isKeyDown":
+              case "Raylib_isKeyPressed":
+              case "Raylib_isKeyReleased":
+              case "Raylib_isMouseButtonDown":
+              case "Raylib_isMouseButtonPressed":
+              case "Raylib_isMouseButtonReleased":
+                return callBool([`double ${argDbl(0)}`]);
+              case "Raylib_checkCollisionRecs":
+                return callBool([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `double ${argDbl(5)}`,
+                  `double ${argDbl(6)}`,
+                  `double ${argDbl(7)}`
+                ]);
+              case "Raylib_checkCollisionCircles":
+              case "Raylib_checkCollisionPointRec":
+                return callBool([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `double ${argDbl(5)}`
+                ]);
+              case "Raylib_checkCollisionCircleRec":
+                return callBool([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`,
+                  `double ${argDbl(5)}`,
+                  `double ${argDbl(6)}`
+                ]);
+              case "Raylib_checkCollisionPointCircle":
+                return callBool([
+                  `double ${argDbl(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3)}`,
+                  `double ${argDbl(4)}`
+                ]);
+              case "Raylib_playSound":
+                return callVoid([
+                  `double ${argDbl(0, 440)}`,
+                  `double ${argDbl(1, 0.08)}`,
+                  `ptr ${argStr(2, "sine")}`,
+                  `double ${argDbl(3, 0.08)}`
+                ]);
+              case "ImGui_init":
+                return callVoid([`double ${argDbl(0, 800)}`, `double ${argDbl(1, 500)}`, `ptr ${argStr(2, "TypeLang ImGui")}`]);
+              case "ImGui_newFrame":
+              case "ImGui_end":
+              case "ImGui_render":
+              case "ImGui_nextColumn":
+              case "ImGui_separator":
+                return callVoid([]);
+              case "ImGui_begin":
+                return callBool([
+                  `ptr ${argStr(0, "Window")}`,
+                  `double ${argDbl(1, 20)}`,
+                  `double ${argDbl(2, 20)}`,
+                  `double ${argDbl(3, 260)}`,
+                  `double ${argDbl(4, 260)}`
+                ]);
+              case "ImGui_setTheme":
+                return callVoid([`ptr ${argStr(0, "indigo")}`]);
+              case "ImGui_getTheme":
+                return callStr([]);
+              case "ImGui_wantCaptureMouse":
+              case "ImGui_wantCaptureKeyboard":
+              case "ImGui_isItemHovered":
+                return callBool([]);
+              case "ImGui_sameLine":
+                return callVoid([`double ${argDbl(0, 8)}`]);
+              case "ImGui_spacing":
+                return callVoid([`double ${argDbl(0, 6)}`]);
+              case "ImGui_indent":
+              case "ImGui_unindent":
+                return callVoid([`double ${argDbl(0, 14)}`]);
+              case "ImGui_columns":
+                return callVoid([`double ${argDbl(0, 1)}`]);
+              case "ImGui_text":
+              case "ImGui_textDisabled":
+              case "ImGui_textWrapped":
+              case "ImGui_bulletText":
+                return callVoid([`ptr ${argStr(0)}`]);
+              case "ImGui_textColored":
+              case "ImGui_labelText":
+                return callVoid([`ptr ${argStr(0)}`, `ptr ${argStr(1)}`]);
+              case "ImGui_progressBar":
+                return callVoid([`double ${argDbl(0)}`, `ptr ${argStr(1)}`]);
+              case "ImGui_button":
+              case "ImGui_smallButton":
+                return callBool([`ptr ${argStr(0)}`]);
+              case "ImGui_coloredButton":
+                return callBool([`ptr ${argStr(0)}`, `ptr ${argStr(1, "#6366f1")}`]);
+              case "ImGui_checkbox":
+              case "ImGui_radioButton":
+              case "ImGui_collapsingHeader":
+                return callBool([`ptr ${argStr(0)}`, `i1 ${argBool(1, false)}`]);
+              case "ImGui_sliderFloat":
+              case "ImGui_sliderInt":
+                return callDouble([`ptr ${argStr(0)}`, `double ${argDbl(1)}`, `double ${argDbl(2)}`, `double ${argDbl(3, 100)}`]);
+              case "ImGui_dragFloat":
+                return callDouble([
+                  `ptr ${argStr(0)}`,
+                  `double ${argDbl(1)}`,
+                  `double ${argDbl(2, 0.1)}`,
+                  `double ${argDbl(3, -1e9)}`,
+                  `double ${argDbl(4, 1e9)}`
+                ]);
+              case "ImGui_inputText":
+              case "ImGui_colorEdit":
+                return callStr([`ptr ${argStr(0)}`, `ptr ${argStr(1)}`]);
+              case "ImGui_combo":
+                return callDouble([`ptr ${argStr(0)}`, `double ${argDbl(1)}`, `ptr ${argPtr(2)}`]);
+              case "ImGui_tabBar":
+                return callDouble([`ptr ${argStr(0)}`, `ptr ${argPtr(1)}`, `double ${argDbl(2)}`]);
+              case "ImGui_plotLines":
+              case "ImGui_plotHistogram":
+                return callVoid([
+                  `ptr ${argStr(0)}`,
+                  `ptr ${argPtr(1)}`,
+                  `double ${argDbl(2)}`,
+                  `double ${argDbl(3, 1)}`,
+                  `double ${argDbl(4, 48)}`
+                ]);
+            }
+          }
           if (this.externSigs.has(name)) {
             const sig = this.externSigs.get(name);
             const actualArgs = args.filter((a) => !(a.kind === "e_lit" && a.value === null && sig.paramTypes.length === 0));
@@ -28722,6 +29365,10 @@ var init_llvm_interpreter = __esm({
         this.runtimeArgs = [];
         this.virtualFiles = /* @__PURE__ */ new Map();
         this.virtualStdin = null;
+        this.gfxWidth = 800;
+        this.gfxHeight = 450;
+        this.gfxReady = false;
+        this.imguiTheme = "indigo";
       }
       buildLLVMRecord(fields) {
         const recPtr = this.nextHeapPtr++;
@@ -28787,6 +29434,10 @@ var init_llvm_interpreter = __esm({
         this.onStdout = options.onStdout;
         this.virtualStdin = typeof options.stdin === "string" ? options.stdin : null;
         this.onReadLine = options.onReadLine;
+        this.gfxWidth = 800;
+        this.gfxHeight = 450;
+        this.gfxReady = false;
+        this.imguiTheme = "indigo";
         this.hostRuntime = options.runtime || getRegisteredHostRuntime() || new CoopHostRuntime((fn, fnArgs) => this.invokeClosure(fn, fnArgs), "llvm-ssa-coop");
         try {
           this.parseModule(llvmCode);
@@ -29865,6 +30516,18 @@ var init_llvm_interpreter = __esm({
           case "push": {
             const target = args[0];
             const rawVal = args[1];
+            if (target && typeof target === "object" && target._isNumArray) {
+              const numVal = this.unboxNumber(rawVal);
+              const curLen = typeof target._len === "number" ? target._len : Array.isArray(target._arr) ? target._arr.length : 0;
+              if (!Array.isArray(target._arr)) target._arr = [];
+              target._arr[curLen] = numVal;
+              target._len = curLen + 1;
+              if (target._dataPtr) {
+                target._dataPtr._data = target._dataPtr._data || {};
+                target._dataPtr._data[curLen] = numVal;
+              }
+              return { handled: true, value: target._len };
+            }
             const val = typeof rawVal === "number" ? this.boxNumber(rawVal) : typeof rawVal === "boolean" ? this.boxBool(rawVal) : rawVal;
             if (target && typeof target === "object" && target._isArray) {
               const curLen = typeof target._len === "number" ? target._len : Array.isArray(target._arr) ? target._arr.length : 0;
@@ -29892,10 +30555,11 @@ var init_llvm_interpreter = __esm({
               target._arr = elems;
               target._len = elems.length;
               if (target._dataPtr) {
-                target._dataPtr._data = target._dataPtr._data || {};
+                const nextData = {};
                 elems.forEach((el, idx) => {
-                  target._dataPtr._data[idx] = el;
+                  nextData[idx] = el;
                 });
+                target._dataPtr._data = nextData;
               }
               return { handled: true, value: popped };
             }
@@ -29903,6 +30567,90 @@ var init_llvm_interpreter = __esm({
               return { handled: true, value: target.length > 0 ? target.pop() : null };
             }
             return { handled: true, value: null };
+          }
+          case "shift":
+          case "Array_shift": {
+            const target = args[0];
+            if (target && typeof target === "object" && target._isArray) {
+              const elems = this.extractArrayElements(target);
+              if (elems.length === 0) return { handled: true, value: target._isNumArray ? 0 : null };
+              const shifted = elems.shift();
+              target._arr = elems;
+              target._len = elems.length;
+              if (target._dataPtr) {
+                const nextData = {};
+                elems.forEach((el, idx) => {
+                  nextData[idx] = el;
+                });
+                target._dataPtr._data = nextData;
+              }
+              return { handled: true, value: shifted };
+            }
+            if (Array.isArray(target)) {
+              return { handled: true, value: target.length > 0 ? target.shift() : null };
+            }
+            return { handled: true, value: null };
+          }
+          case "unshift":
+          case "Array_unshift": {
+            const target = args[0];
+            const rawVal = args[1];
+            if (target && typeof target === "object" && target._isArray) {
+              const elems = this.extractArrayElements(target);
+              const item = target._isNumArray ? this.unboxNumber(rawVal) : this.boxIfPrimitive(rawVal);
+              elems.unshift(item);
+              target._arr = elems;
+              target._len = elems.length;
+              if (target._dataPtr) {
+                const nextData = {};
+                elems.forEach((el, idx) => {
+                  nextData[idx] = el;
+                });
+                target._dataPtr._data = nextData;
+              }
+              return { handled: true, value: elems.length };
+            }
+            if (Array.isArray(target)) {
+              return { handled: true, value: target.unshift(this.boxIfPrimitive(rawVal)) };
+            }
+            return { handled: true, value: 0 };
+          }
+          case "splice":
+          case "Array_splice": {
+            const target = args[0];
+            if (target && typeof target === "object" && target._isArray) {
+              const elems = this.extractArrayElements(target);
+              const n = elems.length;
+              let start = args.length > 1 ? Math.trunc(this.unboxNumber(args[1])) : 0;
+              if (start < 0) start = Math.max(0, n + start);
+              if (start > n) start = n;
+              let deleteCount = args.length > 2 ? Math.trunc(this.unboxNumber(args[2])) : n - start;
+              if (deleteCount < 0) deleteCount = 0;
+              if (start + deleteCount > n) deleteCount = n - start;
+              const inserts = args.slice(3).map((v) => target._isNumArray ? this.unboxNumber(v) : this.boxIfPrimitive(v));
+              const removed = elems.splice(start, deleteCount, ...inserts);
+              target._arr = elems;
+              target._len = elems.length;
+              if (target._dataPtr) {
+                const nextData = {};
+                elems.forEach((el, idx) => {
+                  nextData[idx] = el;
+                });
+                target._dataPtr._data = nextData;
+              }
+              return {
+                handled: true,
+                value: target._isNumArray ? this.makeNumArrayObject(removed.map((v) => this.unboxNumber(v))) : this.makeArrayObject(removed)
+              };
+            }
+            if (Array.isArray(target)) {
+              const start = args.length > 1 ? Math.trunc(this.unboxNumber(args[1])) : 0;
+              const deleteCount = args.length > 2 ? Math.trunc(this.unboxNumber(args[2])) : target.length;
+              const inserts = args.slice(3).map((v) => this.boxIfPrimitive(v));
+              const removed = target.splice(start, deleteCount, ...inserts);
+              return { handled: true, value: this.makeArrayObject(removed) };
+            }
+            return { handled: true, value: this.makeArrayObject([]) };
           }
           case "Array_push": {
             const elems = this.extractArrayElements(args[0]);
@@ -31159,9 +31907,9 @@ var init_llvm_interpreter = __esm({
           case "Node_readFile":
             return { handled: true, value: `// Mock file content for ${this.unwrapString(args[0])}` };
           case "Node_writeFile": {
-            const path19 = this.unwrapString(args[0]);
+            const path22 = this.unwrapString(args[0]);
             const content = this.unwrapString(args[1]);
-            this.appendStdout(`[File System] Wrote ${content.length} bytes to ${path19}
+            this.appendStdout(`[File System] Wrote ${content.length} bytes to ${path22}
 `);
             return { handled: true, value: null };
           }
@@ -31312,12 +32060,12 @@ var init_llvm_interpreter = __esm({
             return { handled: true, value: this.runtimeArgs.length };
           case "FS_readFile":
           case "read_file": {
-            const path19 = this.unwrapString(args[0]);
-            if (this.virtualFiles.has(path19)) {
-              return { handled: true, value: this.virtualFiles.get(path19) };
+            const path22 = this.unwrapString(args[0]);
+            if (this.virtualFiles.has(path22)) {
+              return { handled: true, value: this.virtualFiles.get(path22) };
             }
             if (this.onReadFile) {
-              const content = this.onReadFile(path19);
+              const content = this.onReadFile(path22);
               if (content !== void 0) return { handled: true, value: content };
             }
             return { handled: true, value: "" };
@@ -31675,18 +32423,18 @@ var init_llvm_interpreter = __esm({
             };
           case "FS_writeFile":
           case "write_file": {
-            const path19 = this.unwrapString(args[0]);
+            const path22 = this.unwrapString(args[0]);
             const content = this.unwrapString(args[1]);
-            this.virtualFiles.set(path19, content);
-            if (this.onWriteFile) this.onWriteFile(path19, content);
+            this.virtualFiles.set(path22, content);
+            if (this.onWriteFile) this.onWriteFile(path22, content);
             return { handled: true, value: 0 };
           }
           case "FS_exists": {
             const p = this.unwrapString(args[0]);
             if (this.virtualFiles.has(p)) return { handled: true, value: true };
             try {
-              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              return { handled: true, value: fs11 ? Boolean(fs11.existsSync(p)) : false };
+              const fs13 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              return { handled: true, value: fs13 ? Boolean(fs13.existsSync(p)) : false };
             } catch {
               return { handled: true, value: false };
             }
@@ -31694,8 +32442,8 @@ var init_llvm_interpreter = __esm({
           case "FS_readDir": {
             const p = this.unwrapString(args[0]);
             try {
-              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              const entries = fs11 ? fs11.readdirSync(p) : [];
+              const fs13 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              const entries = fs13 ? fs13.readdirSync(p) : [];
               return { handled: true, value: this.makeArrayObject(entries) };
             } catch {
               return { handled: true, value: this.makeArrayObject([]) };
@@ -31704,9 +32452,9 @@ var init_llvm_interpreter = __esm({
           case "FS_mkdir": {
             const p = this.unwrapString(args[0]);
             try {
-              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              if (!fs11) return { handled: true, value: false };
-              fs11.mkdirSync(p, { recursive: true });
+              const fs13 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              if (!fs13) return { handled: true, value: false };
+              fs13.mkdirSync(p, { recursive: true });
               return { handled: true, value: true };
             } catch {
               return { handled: true, value: false };
@@ -31716,9 +32464,9 @@ var init_llvm_interpreter = __esm({
             const p = this.unwrapString(args[0]);
             this.virtualFiles.delete(p);
             try {
-              const fs11 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
-              if (!fs11) return { handled: true, value: false };
-              fs11.rmSync(p, { force: true, recursive: false });
+              const fs13 = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : null;
+              if (!fs13) return { handled: true, value: false };
+              fs13.rmSync(p, { force: true, recursive: false });
               return { handled: true, value: true };
             } catch {
               return { handled: true, value: false };
@@ -32005,6 +32753,220 @@ var init_llvm_interpreter = __esm({
             return { handled: true, value: timeDiffMs(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
           case "Time_sleep":
             return this.executeBuiltin("OS_sleep", args);
+          // Raylib 2D Graphics, Input & Collision
+          case "Raylib_color":
+          case "Raylib_rgb": {
+            const r = Math.max(0, Math.min(255, Math.round(this.unboxNumber(args[0]))));
+            const g = Math.max(0, Math.min(255, Math.round(this.unboxNumber(args[1]))));
+            const b = Math.max(0, Math.min(255, Math.round(this.unboxNumber(args[2]))));
+            const a = name === "Raylib_color" && args.length >= 4 ? this.unboxNumber(args[3]) : 255;
+            const al = Math.max(0, Math.min(1, a / 255));
+            return {
+              handled: true,
+              value: al >= 0.999 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${al.toFixed(3)})`
+            };
+          }
+          case "Raylib_hexColor":
+            return { handled: true, value: this.unwrapString(args[0]) || "#ffffff" };
+          case "Raylib_fade": {
+            const col = this.unwrapString(args[0]) || "#ffffff";
+            return { handled: true, value: col };
+          }
+          case "Raylib_initWindow": {
+            const w = this.unboxNumber(args[0]) || 800;
+            const h = this.unboxNumber(args[1]) || 450;
+            const title = args.length >= 3 ? this.unwrapString(args[2]) : "TypeLang";
+            this.gfxWidth = w;
+            this.gfxHeight = h;
+            this.gfxReady = true;
+            this.appendStdout(`[Raylib] initWindow(${w}, ${h}, "${title}")
+`);
+            return { handled: true, value: 0 };
+          }
+          case "Raylib_closeWindow":
+            this.gfxReady = false;
+            return { handled: true, value: 0 };
+          case "Raylib_isWindowReady":
+            return { handled: true, value: this.gfxReady };
+          case "Raylib_windowShouldClose":
+            return { handled: true, value: true };
+          case "Raylib_setTargetFPS":
+            return { handled: true, value: 0 };
+          case "Raylib_getScreenWidth":
+            return { handled: true, value: this.gfxWidth };
+          case "Raylib_getScreenHeight":
+            return { handled: true, value: this.gfxHeight };
+          case "Raylib_getFrameTime":
+            return { handled: true, value: 1 / 60 };
+          case "Raylib_getFPS":
+            return { handled: true, value: 60 };
+          case "Raylib_getTime":
+            return { handled: true, value: 0 };
+          case "Raylib_getCanvas":
+          case "Raylib_getContext":
+            return { handled: true, value: null };
+          case "Raylib_beginDrawing":
+          case "Raylib_endDrawing":
+          case "Raylib_clearBackground":
+          case "Raylib_beginMode2D":
+          case "Raylib_endMode2D":
+          case "Raylib_drawPixel":
+          case "Raylib_drawLine":
+          case "Raylib_drawLineEx":
+          case "Raylib_drawRectangle":
+          case "Raylib_drawRectangleLines":
+          case "Raylib_drawRectangleRounded":
+          case "Raylib_drawRectangleRoundedLines":
+          case "Raylib_drawRectangleGradientV":
+          case "Raylib_drawRectangleGradientH":
+          case "Raylib_drawCircle":
+          case "Raylib_drawCircleLines":
+          case "Raylib_drawCircleGradient":
+          case "Raylib_drawEllipse":
+          case "Raylib_drawRing":
+          case "Raylib_drawTriangle":
+          case "Raylib_drawTriangleLines":
+          case "Raylib_drawPoly":
+          case "Raylib_drawPolyLines":
+          case "Raylib_drawGrid":
+          case "Raylib_drawText":
+          case "Raylib_drawTextEx":
+          case "Raylib_drawFPS":
+          case "Raylib_playSound":
+            return { handled: true, value: 0 };
+          case "Raylib_runLoop": {
+            const cb = args[0];
+            const rawFrames = typeof process !== "undefined" && process.env && process.env.TL_HEADLESS_FRAMES ? parseInt(process.env.TL_HEADLESS_FRAMES, 10) : 1;
+            const frames = Number.isFinite(rawFrames) && rawFrames >= 1 ? Math.min(rawFrames, 1e3) : 1;
+            if (cb) {
+              for (let f = 0; f < frames; f++) {
+                this.invokeClosure(cb, []);
+              }
+            }
+            return { handled: true, value: 0 };
+          }
+          case "Raylib_measureText": {
+            const s = this.unwrapString(args[0]);
+            const sz = this.unboxNumber(args[1]) || 14;
+            return { handled: true, value: s.length * sz * 0.6 };
+          }
+          case "Raylib_isKeyDown":
+          case "Raylib_isKeyPressed":
+          case "Raylib_isKeyReleased":
+          case "Raylib_isMouseButtonDown":
+          case "Raylib_isMouseButtonPressed":
+          case "Raylib_isMouseButtonReleased":
+            return { handled: true, value: false };
+          case "Raylib_getKeyPressed":
+          case "Raylib_getMouseX":
+          case "Raylib_getMouseY":
+          case "Raylib_getMouseDeltaX":
+          case "Raylib_getMouseDeltaY":
+          case "Raylib_getMouseWheelMove":
+            return { handled: true, value: 0 };
+          case "Raylib_getCharPressed":
+            return { handled: true, value: "" };
+          case "Raylib_checkCollisionRecs": {
+            const [x1, y1, w1, h1, x2, y2, w2, h2] = args.map((a) => this.unboxNumber(a));
+            return { handled: true, value: x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2 };
+          }
+          case "Raylib_checkCollisionCircles": {
+            const [x1, y1, r1, x2, y2, r2] = args.map((a) => this.unboxNumber(a));
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            return { handled: true, value: dx * dx + dy * dy <= (r1 + r2) * (r1 + r2) };
+          }
+          case "Raylib_checkCollisionCircleRec": {
+            const [cx, cy, r, rx, ry, rw, rh] = args.map((a) => this.unboxNumber(a));
+            const nx = Math.max(rx, Math.min(cx, rx + rw));
+            const ny = Math.max(ry, Math.min(cy, ry + rh));
+            const dx = cx - nx;
+            const dy = cy - ny;
+            return { handled: true, value: dx * dx + dy * dy <= r * r };
+          }
+          case "Raylib_checkCollisionPointRec": {
+            const [px, py, rx, ry, rw, rh] = args.map((a) => this.unboxNumber(a));
+            return { handled: true, value: px >= rx && px <= rx + rw && py >= ry && py <= ry + rh };
+          }
+          case "Raylib_checkCollisionPointCircle": {
+            const [px, py, cx, cy, r] = args.map((a) => this.unboxNumber(a));
+            const dx = px - cx;
+            const dy = py - cy;
+            return { handled: true, value: dx * dx + dy * dy <= r * r };
+          }
+          // ImGui Immediate-Mode GUI
+          case "ImGui_init": {
+            const w = this.unboxNumber(args[0]) || 800;
+            const h = this.unboxNumber(args[1]) || 500;
+            const title = args.length >= 3 ? this.unwrapString(args[2]) : "TypeLang ImGui";
+            this.gfxWidth = w;
+            this.gfxHeight = h;
+            this.gfxReady = true;
+            this.appendStdout(`[ImGui] init(${w}, ${h}, "${title}")
+`);
+            return { handled: true, value: 0 };
+          }
+          case "ImGui_newFrame":
+          case "ImGui_end":
+          case "ImGui_render":
+          case "ImGui_sameLine":
+          case "ImGui_spacing":
+          case "ImGui_indent":
+          case "ImGui_unindent":
+          case "ImGui_columns":
+          case "ImGui_nextColumn":
+          case "ImGui_separator":
+          case "ImGui_text":
+          case "ImGui_textColored":
+          case "ImGui_textDisabled":
+          case "ImGui_textWrapped":
+          case "ImGui_bulletText":
+          case "ImGui_labelText":
+          case "ImGui_progressBar":
+          case "ImGui_plotLines":
+          case "ImGui_plotHistogram":
+            return { handled: true, value: 0 };
+          case "ImGui_begin":
+            return { handled: true, value: true };
+          case "ImGui_runLoop": {
+            const cb = args[0];
+            const rawFrames = typeof process !== "undefined" && process.env && process.env.TL_HEADLESS_FRAMES ? parseInt(process.env.TL_HEADLESS_FRAMES, 10) : 1;
+            const frames = Number.isFinite(rawFrames) && rawFrames >= 1 ? Math.min(rawFrames, 1e3) : 1;
+            if (cb) {
+              for (let f = 0; f < frames; f++) {
+                this.invokeClosure(cb, []);
+              }
+            }
+            return { handled: true, value: 0 };
+          }
+          case "ImGui_setTheme":
+            this.imguiTheme = this.unwrapString(args[0]) || "indigo";
+            return { handled: true, value: 0 };
+          case "ImGui_getTheme":
+            return { handled: true, value: this.imguiTheme };
+          case "ImGui_wantCaptureMouse":
+          case "ImGui_wantCaptureKeyboard":
+          case "ImGui_isItemHovered":
+          case "ImGui_button":
+          case "ImGui_smallButton":
+          case "ImGui_coloredButton":
+          case "ImGui_radioButton":
+            return { handled: true, value: false };
+          case "ImGui_checkbox":
+          case "ImGui_collapsingHeader":
+            return { handled: true, value: this.unboxBool(args[1]) };
+          case "ImGui_sliderFloat":
+          case "ImGui_dragFloat":
+            return { handled: true, value: this.unboxNumber(args[1]) };
+          case "ImGui_sliderInt":
+          case "ImGui_combo":
+            return { handled: true, value: Math.round(this.unboxNumber(args[1])) };
+          case "ImGui_inputText":
+            return { handled: true, value: args.length >= 2 ? this.unwrapString(args[1]) : "" };
+          case "ImGui_colorEdit":
+            return { handled: true, value: (args.length >= 2 ? this.unwrapString(args[1]) : "") || "#6366f1" };
+          case "ImGui_tabBar":
+            return { handled: true, value: Math.round(this.unboxNumber(args[2])) };
           default:
             return { handled: false, value: 0 };
         }
@@ -32540,2447 +33502,45 @@ var init_llvm_interpreter = __esm({
   }
 });
 
-// src/cli/commands/run.ts
-var run_exports = {};
-__export(run_exports, {
-  executeRunWithWorkspace: () => executeRunWithWorkspace,
-  runCommand: () => runCommand
-});
-import chalk3 from "chalk";
-async function executeRunWithWorkspace(ctx, workspace, changedPath) {
-  const inlineCode = ctx.flags.eval ? String(ctx.flags.eval) : void 0;
-  const fileArg = ctx.args[0];
-  const engine = String(ctx.flags.engine || "llvm").toLowerCase();
-  const showTiming = Boolean(ctx.flags.time);
-  const noCache = Boolean(ctx.flags["no-cache"]);
-  const totalStart = performance.now();
-  try {
-    let programAst;
-    if (inlineCode) {
-      const lexer = new Lexer(inlineCode);
-      const tokens = lexer.tokenize();
-      const parser = new Parser(tokens);
-      programAst = parser.parseProgram();
-      const checker = new TypeChecker();
-      checker.checkProgram(programAst);
-      const errors = checker.diagnostics.filter((d) => d.severity === "error");
-      if (errors.length > 0) {
-        printDiagnostics(checker.diagnostics, inlineCode, "<eval>");
-        console.error(chalk3.red(`
-${icons.error} Run aborted due to type errors.`));
-        return 1;
-      }
-    } else {
-      const proj = compileCliProject(ctx.cwd, fileArg, {
-        workspace,
-        useCache: !noCache,
-        changedPath
-      });
-      const errors = proj.diagnostics.filter((d) => d.severity === "error");
-      if (errors.length > 0 || !proj.linkedProgram) {
-        if (proj.diagnostics.length > 0) {
-          printWorkspaceDiagnostics(proj.diagnostics, proj.host, ctx.cwd, proj.entryPath);
-        }
-        console.error(chalk3.red(`
-${icons.error} Run aborted due to type errors.`));
-        return 1;
-      }
-      programAst = proj.linkedProgram;
-    }
-    if (engine === "js") {
-      let streamed2 = false;
-      const evaluator = new Evaluator({
-        onStdout: (chunk) => {
-          streamed2 = true;
-          process.stdout.write(chunk);
-        }
-      });
-      const evalRes = evaluator.evalProgram(programAst);
-      if (!streamed2) {
-        for (const chunk of evalRes.stdout) {
-          process.stdout.write(chunk);
-        }
-      }
-      if (showTiming) {
-        console.log(chalk3.dim(`
-Finished in ${formatTime(performance.now() - totalStart)}`));
-      }
-      return 0;
-    }
-    const lowerer = new CoreLowerer();
-    const coreProgram = lowerer.lower(programAst);
-    const codegen = new CoreLLVMCodeGen();
-    const llvmIR = codegen.generate(coreProgram);
-    let streamed = false;
-    const interpreter = new LLVMInterpreter();
-    const execResult = interpreter.execute(llvmIR, {
-      onStdout: (chunk) => {
-        streamed = true;
-        process.stdout.write(chunk);
-      }
-    });
-    if (!streamed && execResult.stdout && execResult.stdout.length > 0) {
-      for (const line of execResult.stdout) {
-        process.stdout.write(line + "\n");
-      }
-    }
-    if (execResult.error) {
-      console.error(chalk3.red(`${icons.error} Runtime error: ${execResult.error}`));
-      return execResult.exitCode || 1;
-    }
-    if (showTiming) {
-      console.log(chalk3.dim(`
-Finished in ${formatTime(performance.now() - totalStart)} (exit code: ${execResult.exitCode})`));
-    }
-    return execResult.exitCode || 0;
-  } catch (err) {
-    console.error(chalk3.red(`${icons.error} Execution failed: ${err.message || String(err)}`));
-    return 1;
-  }
-}
-var runCommand;
-var init_run = __esm({
-  "src/cli/commands/run.ts"() {
-    init_lexer();
-    init_parser();
-    init_checker();
-    init_core_lower();
-    init_core_codegen_llvm();
-    init_llvm_interpreter();
-    init_evaluator();
-    init_workspace();
-    init_terminal();
-    init_project();
-    runCommand = {
-      name: "run",
-      aliases: ["r", "exec"],
-      description: "Compile and immediately execute TypeLang project, file, or inline expression",
-      usage: "typelang run [file.tl] [options]",
-      examples: [
-        "typelang run",
-        "typelang run main.tl",
-        "typelang run main.tl --engine llvm",
-        'typelang run -e "println(21 * 2);"',
-        "typelang run main.tl --engine js",
-        "typelang run --watch"
-      ],
-      options: [
-        {
-          name: "eval",
-          short: "e",
-          type: "string",
-          description: "Evaluate inline TypeLang source code string directly"
-        },
-        {
-          name: "engine",
-          type: "string",
-          default: "llvm",
-          choices: ["llvm", "js"],
-          description: 'Execution engine: "llvm" (Core IR + SSA interpreter) or "js" (tree-walking evaluator)'
-        },
-        {
-          name: "time",
-          type: "boolean",
-          description: "Print compilation and execution timings"
-        },
-        {
-          name: "no-cache",
-          type: "boolean",
-          description: "Skip updating the incremental disk cache"
-        },
-        {
-          name: "watch",
-          short: "w",
-          type: "boolean",
-          description: "Watch project files and re-run on every save"
-        }
-      ],
-      async execute(ctx) {
-        if (ctx.flags.watch || ctx.flags.w) {
-          const { watchProjectLoop: watchProjectLoop2 } = await Promise.resolve().then(() => (init_watch(), watch_exports));
-          const persistentWorkspace = new ProjectWorkspace(new NodeSystemHost());
-          return watchProjectLoop2({
-            watchDir: ctx.cwd,
-            label: "run",
-            onTrigger: async (changedRelPath) => executeRunWithWorkspace(
-              {
-                ...ctx,
-                flags: { ...ctx.flags, watch: false, w: false }
-              },
-              persistentWorkspace,
-              changedRelPath
-            )
-          });
-        }
-        return executeRunWithWorkspace(ctx);
-      }
-    };
-  }
-});
-
-// src/cli/commands/watch.ts
-var watch_exports = {};
-__export(watch_exports, {
-  watchCommand: () => watchCommand,
-  watchProjectLoop: () => watchProjectLoop
-});
-import fs3 from "fs";
-import path3 from "path";
-import chalk4 from "chalk";
-function shouldTriggerForFile(relPath) {
-  const normalized = relPath.replace(/\\/g, "/");
-  const parts = normalized.split("/");
-  for (const part of parts) {
-    if (IGNORED_DIRS.has(part)) return false;
-  }
-  const base = parts[parts.length - 1] || "";
-  if (base.startsWith(".")) return false;
-  const ext = path3.extname(base).toLowerCase();
-  return WATCHED_EXTENSIONS.has(ext);
-}
-function collectWatchDirs(rootDir) {
-  const dirs = [];
-  const walk = (dir) => {
-    dirs.push(dir);
-    let entries = [];
-    try {
-      entries = fs3.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
-      walk(path3.join(dir, entry.name));
-    }
-  };
-  walk(rootDir);
-  return dirs;
-}
-function formatClock() {
-  const now = /* @__PURE__ */ new Date();
-  return now.toTimeString().slice(0, 8);
-}
-async function watchProjectLoop(options) {
-  const rootDir = path3.resolve(options.watchDir);
-  const debounceMs = Math.max(40, options.debounceMs ?? 160);
-  let isRunning = false;
-  let pendingFile = null;
-  let hasPending = false;
-  let debounceTimer = null;
-  const watchers = [];
-  let closed = false;
-  let resolveExit;
-  const exitPromise = new Promise((resolve) => {
-    resolveExit = resolve;
-  });
-  const cleanup = (code = 0) => {
-    if (closed) return;
-    closed = true;
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-      debounceTimer = null;
-    }
-    for (const w of watchers) {
-      try {
-        w.close();
-      } catch {
-      }
-    }
-    watchers.length = 0;
-    process.off("SIGINT", onSig);
-    process.off("SIGTERM", onSig);
-    if (options.signal) {
-      options.signal.removeEventListener("abort", onAbort);
-    }
-    resolveExit(code);
-  };
-  const onSig = () => {
-    console.log(chalk4.dim("\nStopped watching."));
-    cleanup(0);
-  };
-  const onAbort = () => cleanup(0);
-  process.on("SIGINT", onSig);
-  process.on("SIGTERM", onSig);
-  if (options.signal) {
-    if (options.signal.aborted) {
-      cleanup(0);
-      return exitPromise;
-    }
-    options.signal.addEventListener("abort", onAbort, { once: true });
-  }
-  const runOnce = async (changedRel) => {
-    if (closed) return;
-    if (isRunning) {
-      hasPending = true;
-      pendingFile = changedRel;
-      return;
-    }
-    isRunning = true;
-    try {
-      if (changedRel !== null) {
-        console.log(chalk4.dim(`
-[${formatClock()}] File changed: ${changedRel} \u2014 re-running ${options.label}...`));
-      }
-      await options.onTrigger(changedRel);
-    } catch (err) {
-      console.error(chalk4.red(`${icons.error} Watch execution error: ${err?.message || String(err)}`));
-    } finally {
-      isRunning = false;
-      if (hasPending && !closed) {
-        const nextFile = pendingFile;
-        hasPending = false;
-        pendingFile = null;
-        void runOnce(nextFile);
-      }
-    }
-  };
-  const scheduleTrigger = (changedRel) => {
-    if (closed) return;
-    pendingFile = changedRel;
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null;
-      const target = pendingFile;
-      pendingFile = null;
-      void runOnce(target);
-    }, debounceMs);
-  };
-  console.log(chalk4.cyan(`Watching ${rootDir} for changes (${options.label}). Press Ctrl+C to stop.
-`));
-  await runOnce(null);
-  const watchedSet = /* @__PURE__ */ new Set();
-  const registerDirWatcher = (dir) => {
-    if (watchedSet.has(dir) || closed) return;
-    watchedSet.add(dir);
-    try {
-      const watcher = fs3.watch(dir, (_event, filename) => {
-        if (closed || !filename) return;
-        const nameStr = filename.toString();
-        const abs = path3.join(dir, nameStr);
-        const rel = path3.relative(rootDir, abs);
-        try {
-          if (fs3.existsSync(abs) && fs3.statSync(abs).isDirectory()) {
-            if (!IGNORED_DIRS.has(nameStr) && !nameStr.startsWith(".")) {
-              registerDirWatcher(abs);
-            }
-            return;
-          }
-        } catch {
-        }
-        if (shouldTriggerForFile(rel)) {
-          scheduleTrigger(rel);
-        }
-      });
-      watcher.on("error", () => {
-      });
-      watchers.push(watcher);
-    } catch {
-    }
-  };
-  for (const dir of collectWatchDirs(rootDir)) {
-    registerDirWatcher(dir);
-  }
-  options.onReady?.();
-  return exitPromise;
-}
-var IGNORED_DIRS, WATCHED_EXTENSIONS, watchCommand;
-var init_watch = __esm({
-  "src/cli/commands/watch.ts"() {
-    init_terminal();
-    IGNORED_DIRS = /* @__PURE__ */ new Set([
-      "node_modules",
-      ".git",
-      "dist",
-      ".cache",
-      "vendor",
-      ".typelang"
-    ]);
-    WATCHED_EXTENSIONS = /* @__PURE__ */ new Set([".tl", ".typelang", ".toml", ".jsonc", ".lock"]);
-    watchCommand = {
-      name: "watch",
-      aliases: ["w"],
-      description: "Watch TypeLang project files and automatically re-run check or run on changes",
-      usage: "typelang watch [check|run] [file.tl] [options]",
-      examples: [
-        "typelang watch",
-        "typelang watch check",
-        "typelang watch run --engine llvm",
-        "typelang watch run src/main.tl --time"
-      ],
-      options: [
-        {
-          name: "strict",
-          short: "s",
-          type: "boolean",
-          description: "Treat warnings as errors (check mode)"
-        },
-        {
-          name: "engine",
-          type: "string",
-          default: "llvm",
-          choices: ["llvm", "js"],
-          description: "Execution engine when watching run"
-        },
-        {
-          name: "time",
-          type: "boolean",
-          description: "Print compilation and execution timings"
-        },
-        {
-          name: "no-cache",
-          type: "boolean",
-          description: "Skip updating the incremental disk cache"
-        }
-      ],
-      async execute(ctx) {
-        const first = (ctx.args[0] || "check").toLowerCase();
-        const isModeArg = first === "check" || first === "run" || first === "c" || first === "r";
-        const mode = first === "run" || first === "r" ? "run" : "check";
-        const fileArg = isModeArg ? ctx.args[1] : ctx.args[0];
-        const { executeCheckWithWorkspace: executeCheckWithWorkspace2 } = await Promise.resolve().then(() => (init_check(), check_exports));
-        const { executeRunWithWorkspace: executeRunWithWorkspace2 } = await Promise.resolve().then(() => (init_run(), run_exports));
-        const { NodeSystemHost: NodeSystemHost2, ProjectWorkspace: ProjectWorkspace2 } = await Promise.resolve().then(() => (init_workspace(), workspace_exports));
-        const persistentWorkspace = new ProjectWorkspace2(new NodeSystemHost2());
-        return watchProjectLoop({
-          watchDir: ctx.cwd,
-          label: mode === "run" ? "run" : "check",
-          onTrigger: async (changedRelPath) => {
-            const subCtx = {
-              ...ctx,
-              args: fileArg ? [fileArg] : [],
-              flags: { ...ctx.flags, watch: false, w: false }
-            };
-            return mode === "run" ? executeRunWithWorkspace2(subCtx, persistentWorkspace, changedRelPath) : executeCheckWithWorkspace2(subCtx, persistentWorkspace, changedRelPath);
-          }
-        });
-      }
-    };
-  }
-});
-
-// src/cli/commands/check.ts
-var check_exports = {};
-__export(check_exports, {
-  checkCommand: () => checkCommand,
-  executeCheckWithWorkspace: () => executeCheckWithWorkspace
-});
-import path4 from "path";
-import chalk5 from "chalk";
-async function executeCheckWithWorkspace(ctx, workspace, changedPath) {
-  const fileArg = ctx.args[0];
-  const startTime = performance.now();
-  const isStrict = Boolean(ctx.flags.strict);
-  const isJson = Boolean(ctx.flags.json);
-  const dumpAst = Boolean(ctx.flags["dump-ast"]);
-  const noCache = Boolean(ctx.flags["no-cache"]);
-  try {
-    if (!workspace && !dumpAst && !noCache) {
-      const hit = tryFastCheckFromDiskCache(ctx.cwd, fileArg);
-      if (hit) {
-        const entryName2 = path4.relative(ctx.cwd, hit.entryPath) || path4.basename(hit.entryPath);
-        const errors2 = hit.diagnostics.filter((d) => d.severity === "error");
-        const warnings2 = hit.diagnostics.filter((d) => d.severity === "warning");
-        const elapsed2 = formatTime(performance.now() - startTime);
-        if (isJson) {
-          console.log(JSON.stringify({
-            file: hit.entryPath,
-            filesChecked: hit.filesChecked,
-            cached: true,
-            passed: errors2.length === 0 && (!isStrict || warnings2.length === 0),
-            diagnostics: hit.diagnostics
-          }, null, 2));
-          return errors2.length > 0 || isStrict && warnings2.length > 0 ? 1 : 0;
-        }
-        if (hit.diagnostics.length > 0) {
-          printWorkspaceDiagnostics(hit.diagnostics, hit.host, ctx.cwd, hit.entryPath);
-        }
-        if (errors2.length > 0 || isStrict && warnings2.length > 0) {
-          console.log(
-            chalk5.red(`
-${icons.error} Check failed with ${errors2.length} error(s) and ${warnings2.length} warning(s) [${elapsed2}] `) + chalk5.dim("(cached)")
-          );
-          return 1;
-        }
-        const fileCountNote2 = hit.filesChecked > 1 ? `${hit.filesChecked} files, ` : "";
-        const warnNotice2 = warnings2.length > 0 ? chalk5.yellow(` (${warnings2.length} warning${warnings2.length > 1 ? "s" : ""})`) : "";
-        console.log(
-          chalk5.green(`${icons.success} Checked `) + chalk5.bold(entryName2) + chalk5.dim(` (${fileCountNote2}cached) in ${elapsed2}${warnNotice2}`)
-        );
-        return 0;
-      }
-    }
-    const proj = compileCliProject(ctx.cwd, fileArg, {
-      workspace,
-      useCache: !noCache,
-      changedPath
-    });
-    const entryName = path4.relative(ctx.cwd, proj.entryPath) || path4.basename(proj.entryPath);
-    const errors = proj.diagnostics.filter((d) => d.severity === "error");
-    const warnings = proj.diagnostics.filter((d) => d.severity === "warning");
-    if (isJson) {
-      console.log(JSON.stringify({
-        file: proj.entryPath,
-        filesChecked: proj.records.length || 1,
-        passed: errors.length === 0 && (!isStrict || warnings.length === 0),
-        diagnostics: proj.diagnostics
-      }, null, 2));
-      return errors.length > 0 || isStrict && warnings.length > 0 ? 1 : 0;
-    }
-    if (dumpAst && proj.linkedProgram) {
-      console.log(JSON.stringify(proj.linkedProgram, null, 2));
-    }
-    if (proj.diagnostics.length > 0) {
-      printWorkspaceDiagnostics(proj.diagnostics, proj.host, ctx.cwd, proj.entryPath);
-    }
-    const elapsed = formatTime(performance.now() - startTime);
-    if (errors.length > 0 || isStrict && warnings.length > 0) {
-      console.log(
-        chalk5.red(`
-${icons.error} Check failed with ${errors.length} error(s) and ${warnings.length} warning(s) [${elapsed}].`)
-      );
-      return 1;
-    }
-    const entrySource = proj.host.readFile(proj.entryPath) || "";
-    const tokenCount = new Lexer(entrySource).tokenize().length;
-    const declCount = proj.linkedProgram?.statements.length ?? 0;
-    const fileCountNote = proj.records.length > 1 ? `, ${proj.records.length} files` : "";
-    const warnNotice = warnings.length > 0 ? chalk5.yellow(` (${warnings.length} warning${warnings.length > 1 ? "s" : ""})`) : "";
-    console.log(
-      chalk5.green(`${icons.success} Checked `) + chalk5.bold(entryName) + chalk5.dim(` (${tokenCount} tokens, ${declCount} top-level decls${fileCountNote}) in ${elapsed}${warnNotice}`)
-    );
-    return 0;
-  } catch (err) {
-    console.error(chalk5.red(`${icons.error} Check error: ${err.message || String(err)}`));
-    return 1;
-  }
-}
-var checkCommand;
-var init_check = __esm({
-  "src/cli/commands/check.ts"() {
-    init_lexer();
-    init_workspace();
-    init_terminal();
-    init_project();
-    checkCommand = {
-      name: "check",
-      aliases: ["c"],
-      description: "Type-check and validate TypeLang source files or project manifest without generating code",
-      usage: "typelang check [file.tl] [options]",
-      examples: [
-        "typelang check",
-        "typelang check src/main.tl",
-        "typelang check src/main.tl --strict",
-        "typelang check src/main.tl --json",
-        "typelang check --no-cache",
-        "typelang check --watch"
-      ],
-      options: [
-        {
-          name: "strict",
-          short: "s",
-          type: "boolean",
-          description: "Treat warnings as errors"
-        },
-        {
-          name: "json",
-          type: "boolean",
-          description: "Output diagnostics in JSON format for IDE/CI tooling"
-        },
-        {
-          name: "dump-ast",
-          type: "boolean",
-          description: "Print AST structure on successful parse"
-        },
-        {
-          name: "no-cache",
-          type: "boolean",
-          description: "Bypass incremental disk cache for a clean full check"
-        },
-        {
-          name: "watch",
-          short: "w",
-          type: "boolean",
-          description: "Watch project files and re-check on every save"
-        }
-      ],
-      async execute(ctx) {
-        if (ctx.flags.watch || ctx.flags.w) {
-          const { watchProjectLoop: watchProjectLoop2 } = await Promise.resolve().then(() => (init_watch(), watch_exports));
-          const persistentWorkspace = new ProjectWorkspace(new NodeSystemHost());
-          return watchProjectLoop2({
-            watchDir: ctx.cwd,
-            label: "check",
-            onTrigger: async (changedRelPath) => executeCheckWithWorkspace(
-              {
-                ...ctx,
-                flags: { ...ctx.flags, watch: false, w: false }
-              },
-              persistentWorkspace,
-              changedRelPath
-            )
-          });
-        }
-        return executeCheckWithWorkspace(ctx);
-      }
-    };
-  }
-});
-
-// src/cli/index.ts
-import chalk24 from "chalk";
-import { isMainThread as isMainThread2, parentPort as parentPort3, workerData as workerData2 } from "node:worker_threads";
-
-// src/cli/registry.ts
-var CommandRegistry = class {
-  constructor() {
-    this.commands = /* @__PURE__ */ new Map();
-    this.aliases = /* @__PURE__ */ new Map();
-  }
-  register(command) {
-    this.commands.set(command.name.toLowerCase(), command);
-    if (command.aliases) {
-      for (const alias of command.aliases) {
-        this.aliases.set(alias.toLowerCase(), command.name.toLowerCase());
-      }
-    }
-    return this;
-  }
-  get(nameOrAlias) {
-    const key = nameOrAlias.toLowerCase();
-    const primaryName = this.aliases.get(key) || key;
-    return this.commands.get(primaryName);
-  }
-  has(nameOrAlias) {
-    return this.get(nameOrAlias) !== void 0;
-  }
-  getAll() {
-    return Array.from(this.commands.values());
-  }
-  getNames() {
-    return Array.from(this.commands.keys());
-  }
-};
-var cliRegistry = new CommandRegistry();
-
-// src/cli/args.ts
-function parseArgs(rawArgs, optionsConfig = []) {
-  const flags = {};
-  const positional = [];
-  const optByLong = /* @__PURE__ */ new Map();
-  const optByShort = /* @__PURE__ */ new Map();
-  const defaultCommonOptions = [
-    { name: "eval", short: "e", type: "string", description: "Inline code" },
-    { name: "output", short: "o", type: "string", description: "Output path" },
-    { name: "target", short: "t", type: "string", description: "Target" },
-    { name: "pipeline", short: "p", type: "string", description: "Pipeline" },
-    { name: "engine", type: "string", description: "Engine" },
-    { name: "help", short: "h", type: "boolean", description: "Help" },
-    { name: "version", short: "v", type: "boolean", description: "Version" }
-  ];
-  for (const opt of defaultCommonOptions) {
-    optByLong.set(opt.name, opt);
-    if (opt.short) optByShort.set(opt.short, opt);
-  }
-  for (const opt of optionsConfig) {
-    optByLong.set(opt.name, opt);
-    if (opt.short) {
-      optByShort.set(opt.short, opt);
-    }
-    if (opt.default !== void 0) {
-      flags[opt.name] = opt.default;
-    }
-  }
-  let i = 0;
-  while (i < rawArgs.length) {
-    const arg = rawArgs[i];
-    if (arg === "--") {
-      positional.push(...rawArgs.slice(i + 1));
-      break;
-    }
-    if (arg.startsWith("--")) {
-      const eqIdx = arg.indexOf("=");
-      let key;
-      let val;
-      if (eqIdx !== -1) {
-        key = arg.slice(2, eqIdx);
-        val = arg.slice(eqIdx + 1);
-      } else {
-        key = arg.slice(2);
-      }
-      const opt = optByLong.get(key);
-      if (key.startsWith("no-") && !opt) {
-        const negatedKey = key.slice(3);
-        flags[negatedKey] = false;
-      } else if (val !== void 0) {
-        if (opt?.type === "number") {
-          flags[key] = Number(val);
-        } else if (opt?.type === "boolean") {
-          flags[key] = val !== "false";
-        } else {
-          flags[key] = val;
-        }
-      } else if (opt?.type === "string" || opt?.type === "number") {
-        const nextArg = rawArgs[i + 1];
-        if (nextArg !== void 0 && !nextArg.startsWith("-")) {
-          flags[key] = opt.type === "number" ? Number(nextArg) : nextArg;
-          i++;
-        } else {
-          flags[key] = "";
-        }
-      } else {
-        flags[key] = true;
-      }
-    } else if (arg.startsWith("-") && arg.length > 1) {
-      const shortChar = arg.slice(1);
-      const opt = optByShort.get(shortChar);
-      const key = opt ? opt.name : shortChar;
-      if (opt?.type === "string" || opt?.type === "number") {
-        const nextArg = rawArgs[i + 1];
-        if (nextArg !== void 0 && !nextArg.startsWith("-")) {
-          flags[key] = opt.type === "number" ? Number(nextArg) : nextArg;
-          i++;
-        } else {
-          flags[key] = "";
-        }
-      } else {
-        flags[key] = true;
-      }
-    } else {
-      positional.push(arg);
-    }
-    i++;
-  }
-  const command = positional[0];
-  const args = positional.slice(1);
-  return {
-    command,
-    args,
-    positional,
-    flags,
-    raw: rawArgs
-  };
-}
-
-// src/dap/session.ts
-init_workspace();
-init_bundler();
-init_manifest();
-init_evaluator();
-import fs from "node:fs";
-import path from "node:path";
-import { parentPort, receiveMessageOnPort } from "node:worker_threads";
-
-// src/lang/debugger.ts
-init_lexer();
-init_parser();
-init_evaluator();
-function normalizeDebugPath(p) {
-  return (p || "").replace(/\\/g, "/").replace(/\/+/g, "/");
-}
-function collectExecutableLines(program, defaultFile) {
-  const byFile = /* @__PURE__ */ new Map();
-  const record = (loc, fallbackFile) => {
-    if (!loc || typeof loc.line !== "number" || loc.line < 1) return;
-    const fp = normalizeDebugPath(loc.file || fallbackFile);
-    let set = byFile.get(fp);
-    if (!set) {
-      set = /* @__PURE__ */ new Set();
-      byFile.set(fp, set);
-    }
-    set.add(loc.line);
-  };
-  const visitExpr = (expr, fallbackFile) => {
-    if (!expr) return;
-    const f = expr.loc?.file || fallbackFile;
-    switch (expr.kind) {
-      case "e_block":
-        for (const s of expr.statements) visitStmt(s, f);
-        if (expr.result) {
-          if (expr.result.kind !== "e_block") record(expr.result.loc, f);
-          visitExpr(expr.result, f);
-        }
-        break;
-      case "e_if":
-        visitExpr(expr.cond, f);
-        if (expr.thenExpr.kind !== "e_block") record(expr.thenExpr.loc, f);
-        visitExpr(expr.thenExpr, f);
-        if (expr.elseExpr) {
-          if (expr.elseExpr.kind !== "e_block" && expr.elseExpr.kind !== "e_if") {
-            record(expr.elseExpr.loc, f);
-          }
-          visitExpr(expr.elseExpr, f);
-        }
-        break;
-      case "e_match":
-        visitExpr(expr.scrutinee, f);
-        for (const arm of expr.arms) {
-          visitExpr(arm.guard, f);
-          if (arm.body.kind !== "e_block") record(arm.body.loc, f);
-          visitExpr(arm.body, f);
-        }
-        break;
-      case "e_switch":
-        visitExpr(expr.discriminant, f);
-        for (const c of expr.cases) {
-          if (c.body.kind !== "e_block") record(c.body.loc, f);
-          visitExpr(c.body, f);
-        }
-        if (expr.defaultCase) {
-          if (expr.defaultCase.kind !== "e_block") record(expr.defaultCase.loc, f);
-          visitExpr(expr.defaultCase, f);
-        }
-        break;
-      case "e_for":
-        record(expr.body.loc, f);
-        visitExpr(expr.body, f);
-        break;
-      case "e_while":
-        record(expr.body.loc, f);
-        visitExpr(expr.body, f);
-        break;
-      case "e_lambda":
-        if (expr.body.kind !== "e_block") record(expr.body.loc, f);
-        visitExpr(expr.body, f);
-        break;
-      case "e_where":
-        for (const s of expr.bindings) visitStmt(s, f);
-        if (expr.expr.kind !== "e_block") record(expr.expr.loc, f);
-        visitExpr(expr.expr, f);
-        break;
-      case "e_call":
-        visitExpr(expr.callee, f);
-        for (const a of expr.args) visitExpr(a, f);
-        break;
-      case "e_method_call":
-        visitExpr(expr.object, f);
-        for (const a of expr.args) visitExpr(a, f);
-        break;
-      default:
-        break;
-    }
-  };
-  const visitStmt = (stmt, fallbackFile) => {
-    const f = stmt.loc?.file || fallbackFile;
-    if (stmt.kind === "s_module") {
-      for (const s of stmt.body) visitStmt(s, f);
-      return;
-    }
-    if (stmt.kind === "s_type_alias" || stmt.kind === "s_extern_type") {
-      return;
-    }
-    record(stmt.loc, f);
-    if (stmt.kind === "s_function") {
-      if (stmt.whereBindings) {
-        for (const w of stmt.whereBindings) visitStmt(w, f);
-      }
-      if (stmt.body.kind !== "e_block") record(stmt.body.loc, f);
-      visitExpr(stmt.body, f);
-    } else if (stmt.kind === "s_let") {
-      visitExpr(stmt.init, f);
-    } else if (stmt.kind === "s_expr") {
-      visitExpr(stmt.expr, f);
-    }
-  };
-  for (const stmt of program.statements) {
-    visitStmt(stmt, defaultFile);
-  }
-  return byFile;
-}
-function inferDebugTypeName(val) {
-  if (val === null || val === void 0) return "void";
-  if (typeof val === "boolean") return "boolean";
-  if (typeof val === "number") return "number";
-  if (typeof val === "string") return "string";
-  if (typeof val === "function") return "function";
-  if (Array.isArray(val)) return `Array<${val.length}>`;
-  if (typeof val === "object") {
-    if (val.$tag) return String(val.$tag);
-    return "record";
-  }
-  return typeof val;
-}
-function parseDebugExpression(exprText) {
-  const trimmed = exprText.trim();
-  if (!trimmed) {
-    throw new Error("Empty expression.");
-  }
-  const lexer = new Lexer(trimmed);
-  const tokens = lexer.tokenize();
-  const parser = new Parser(tokens);
-  const prog = parser.parseProgram();
-  const last = prog.statements[prog.statements.length - 1];
-  if (!last) {
-    throw new Error("Expression did not produce an AST node.");
-  }
-  if (last.kind === "s_expr") return last.expr;
-  if (last.kind === "s_let") return last.init;
-  throw new Error("Watch/condition must be a TypeLang expression.");
-}
-var DebugSessionController = class {
-  constructor(options) {
-    this.breakpoints = /* @__PURE__ */ new Map();
-    this.nextBpId = 1;
-    this.exceptionFilters = { all: false, uncaught: true };
-    this.frames = [];
-    this.nextFrameId = 1;
-    this.varHandles = /* @__PURE__ */ new Map();
-    this.nextVarRef = 1;
-    this.stepMode = "continue";
-    this.stepTargetDepth = 0;
-    this.stopOnEntry = false;
-    this.stoppedOnceOnEntry = false;
-    this.lastStopKey = "";
-    this.paused = false;
-    this.entryFile = normalizeDebugPath(options.entryFile);
-    this.evaluator = options.evaluator;
-    this.rootEnv = options.rootEnv;
-    this.stopOnEntry = Boolean(options.stopOnEntry);
-    this.onPause = options.onPause;
-    this.shouldInterrupt = options.shouldInterrupt;
-    this.onStdout = options.onStdout;
-    this.executableLines = collectExecutableLines(options.program, this.entryFile);
-    this.frames = [
-      {
-        id: this.nextFrameId++,
-        name: "<module>",
-        file: this.entryFile,
-        line: 1,
-        col: 1,
-        env: options.rootEnv,
-        baseEnv: options.rootEnv,
-        depth: 0
-      }
-    ];
-  }
-  createHook() {
-    return {
-      onStatement: (stmt, env) => this.handleStopCandidate(stmt.loc, env, stmt.kind === "s_import"),
-      onStepExpr: (expr, env) => this.handleStopCandidate(expr.loc, env, false),
-      onEnterFrame: (name, loc, env, callSiteLoc) => {
-        if (callSiteLoc && this.frames.length > 0) {
-          const caller = this.frames[this.frames.length - 1];
-          caller.file = normalizeDebugPath(callSiteLoc.file || caller.file);
-          caller.line = callSiteLoc.line || caller.line;
-          caller.col = callSiteLoc.col || caller.col;
-        }
-        const file = normalizeDebugPath(loc?.file || this.currentFile());
-        const frame = {
-          id: this.nextFrameId++,
-          name,
-          file,
-          line: loc?.line || 1,
-          col: loc?.col || 1,
-          env,
-          baseEnv: env,
-          depth: this.frames.length
-        };
-        this.frames.push(frame);
-      },
-      onExitFrame: () => {
-        if (this.frames.length > 1) {
-          this.frames.pop();
-        }
-      },
-      onThrow: (err, loc, env, isUncaught) => {
-        const shouldStop = isUncaught && this.exceptionFilters.uncaught || this.exceptionFilters.all;
-        if (!shouldStop) return;
-        const file = normalizeDebugPath(loc?.file || this.currentFile());
-        const line = loc?.line || this.currentLine();
-        const col = loc?.col || 1;
-        this.updateTopFrame(file, line, col, env);
-        const msg = err instanceof Error ? err.message : String(err);
-        this.lastExceptionText = msg;
-        this.enterPause({
-          reason: "exception",
-          description: isUncaught ? "Paused on uncaught exception" : "Paused on exception",
-          text: msg,
-          exceptionText: msg
-        });
-      },
-      onStdout: (chunk) => {
-        this.onStdout?.(chunk);
-      }
-    };
-  }
-  setBreakpoints(filePath, requests) {
-    const normFile = normalizeDebugPath(filePath);
-    const execLines = this.executableLines.get(normFile);
-    const fileMap = /* @__PURE__ */ new Map();
-    const results = [];
-    for (const req of requests) {
-      const requestedLine = Math.max(1, Math.floor(req.line));
-      let verifiedLine = requestedLine;
-      let verified = true;
-      let message;
-      if (execLines && execLines.size > 0 && !execLines.has(requestedLine)) {
-        const sorted = Array.from(execLines).sort((a, b) => a - b);
-        const nextExec = sorted.find((l) => l >= requestedLine && l <= requestedLine + 10);
-        if (nextExec !== void 0) {
-          verifiedLine = nextExec;
-          message = `Adjusted to executable line ${nextExec}.`;
-        } else {
-          verified = false;
-          message = "No executable statement at this line.";
-        }
-      }
-      const id = this.nextBpId++;
-      let compiledCondition;
-      let conditionError;
-      const condText = req.condition?.trim() || void 0;
-      if (condText) {
-        try {
-          compiledCondition = parseDebugExpression(condText);
-        } catch (err) {
-          conditionError = err?.message || "Invalid breakpoint condition.";
-          verified = false;
-          message = conditionError;
-        }
-      }
-      if (verified) {
-        fileMap.set(verifiedLine, {
-          id,
-          file: normFile,
-          line: verifiedLine,
-          condition: condText,
-          compiledCondition,
-          conditionError
-        });
-      }
-      results.push({
-        id,
-        file: normFile,
-        line: verifiedLine,
-        requestedLine,
-        verified,
-        condition: condText,
-        message
-      });
-    }
-    if (fileMap.size > 0) {
-      this.breakpoints.set(normFile, fileMap);
-    } else {
-      this.breakpoints.delete(normFile);
-    }
-    return results;
-  }
-  setExceptionFilters(filters) {
-    if (typeof filters.all === "boolean") this.exceptionFilters.all = filters.all;
-    if (typeof filters.uncaught === "boolean") this.exceptionFilters.uncaught = filters.uncaught;
-  }
-  setStepMode(mode) {
-    this.stepMode = mode;
-    this.stepTargetDepth = Math.max(0, this.frames.length - 1);
-    this.lastStopKey = "";
-  }
-  isPaused() {
-    return this.paused;
-  }
-  getLastExceptionText() {
-    return this.lastExceptionText;
-  }
-  getStackTrace() {
-    return [...this.frames].reverse().map((f) => ({
-      id: f.id,
-      name: f.name,
-      file: f.file,
-      line: f.line,
-      col: f.col
-    }));
-  }
-  getScopes(frameId) {
-    const frame = this.frames.find((f) => f.id === frameId) || this.frames[this.frames.length - 1];
-    if (!frame) return [];
-    const scopes = [];
-    const localEnvs = [];
-    let walk = frame.env;
-    while (walk) {
-      localEnvs.push(walk);
-      if (walk === frame.baseEnv || walk === this.rootEnv) break;
-      walk = walk.parent;
-    }
-    const localRef = localEnvs.length === 1 ? this.registerHandle({ kind: "env", env: localEnvs[0] }) : this.registerHandle({ kind: "closure", envs: localEnvs });
-    scopes.push({ name: "Locals", variablesReference: localRef, expensive: false });
-    const closureEnvs = [];
-    let moduleEnv = null;
-    let cur = frame.baseEnv.parent;
-    while (cur && cur !== this.rootEnv) {
-      if (cur.isModule && !moduleEnv) {
-        moduleEnv = cur;
-      } else if (!cur.isModule && cur.vars.size > 0) {
-        closureEnvs.push(cur);
-      }
-      cur = cur.parent;
-    }
-    if (closureEnvs.length > 0) {
-      const closureRef = this.registerHandle({ kind: "closure", envs: closureEnvs });
-      scopes.push({ name: "Closure", variablesReference: closureRef, expensive: false });
-    }
-    if (moduleEnv && moduleEnv.vars.size > 0) {
-      const modRef = this.registerHandle({ kind: "env", env: moduleEnv });
-      scopes.push({ name: "Module", variablesReference: modRef, expensive: false });
-    } else if (frame.env !== this.rootEnv) {
-      const userGlobals = /* @__PURE__ */ new Map();
-      this.rootEnv.vars.forEach((v, k) => {
-        if (typeof v !== "function") userGlobals.set(k, v);
-      });
-      if (userGlobals.size > 0) {
-        const modRef = this.registerHandle({
-          kind: "env",
-          env: { vars: userGlobals, modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() }
-        });
-        scopes.push({ name: "Module", variablesReference: modRef, expensive: true });
-      }
-    }
-    return scopes;
-  }
-  getVariables(variablesReference) {
-    const source = this.varHandles.get(variablesReference);
-    if (!source) return [];
-    const out = [];
-    if (source.kind === "env") {
-      const entries = Array.from(source.env.vars.entries()).sort(([a], [b]) => a.localeCompare(b));
-      for (const [name, val] of entries) {
-        out.push(this.toVariableInfo(name, val));
-      }
-      return out;
-    }
-    if (source.kind === "closure") {
-      const seen = /* @__PURE__ */ new Set();
-      for (const env of source.envs) {
-        for (const [name, val] of env.vars.entries()) {
-          if (seen.has(name)) continue;
-          seen.add(name);
-          out.push(this.toVariableInfo(name, val));
-        }
-      }
-      out.sort((a, b) => a.name.localeCompare(b.name));
-      return out;
-    }
-    const obj = source.value;
-    if (Array.isArray(obj)) {
-      const limit = Math.min(obj.length, 200);
-      for (let i = 0; i < limit; i++) {
-        out.push(this.toVariableInfo(String(i), obj[i]));
-      }
-      return out;
-    }
-    if (obj && typeof obj === "object") {
-      const keys = Object.keys(obj).filter((k) => k !== "$tag" && k !== "$args" && typeof obj[k] !== "function");
-      for (const key of keys) {
-        out.push(this.toVariableInfo(key, obj[key]));
-      }
-    }
-    return out;
-  }
-  evaluate(expression, frameId) {
-    const frame = (frameId !== void 0 ? this.frames.find((f) => f.id === frameId) : void 0) || this.frames[this.frames.length - 1];
-    if (!frame) {
-      return { result: "", type: "", variablesReference: 0, error: "No active stack frame." };
-    }
-    const prevDepth = this.evaluator.maxRecursionDepth;
-    this.evaluator.maxRecursionDepth = Math.min(prevDepth, 64);
-    try {
-      const exprAst = parseDebugExpression(expression);
-      const val = this.evaluator.evalExpression(exprAst, frame.env);
-      const info = this.toVariableInfo("", val);
-      return {
-        result: info.value,
-        type: info.type,
-        variablesReference: info.variablesReference
-      };
-    } catch (err) {
-      return {
-        result: "",
-        type: "error",
-        variablesReference: 0,
-        error: err?.message || String(err)
-      };
-    } finally {
-      this.evaluator.maxRecursionDepth = prevDepth;
-    }
-  }
-  toVariableInfo(name, val) {
-    const type = inferDebugTypeName(val);
-    const isExpandable = val !== null && typeof val === "object" && (Array.isArray(val) ? val.length > 0 : Object.keys(val).some((k) => k !== "$tag" && k !== "$args" && typeof val[k] !== "function"));
-    const variablesReference = isExpandable ? this.registerHandle({ kind: "object", value: val }) : 0;
-    return {
-      name,
-      value: formatValue(val),
-      type,
-      variablesReference
-    };
-  }
-  registerHandle(source) {
-    const id = this.nextVarRef++;
-    this.varHandles.set(id, source);
-    return id;
-  }
-  clearHandles() {
-    this.varHandles.clear();
-    this.nextVarRef = 1;
-  }
-  currentFile() {
-    return this.frames[this.frames.length - 1]?.file || this.entryFile;
-  }
-  currentLine() {
-    return this.frames[this.frames.length - 1]?.line || 1;
-  }
-  updateTopFrame(file, line, col, env) {
-    const top = this.frames[this.frames.length - 1];
-    if (!top) return;
-    top.file = file;
-    top.line = line;
-    top.col = col;
-    if (env && !env.isModule) {
-      top.env = env;
-    }
-  }
-  handleStopCandidate(loc, env, isSyntheticImport) {
-    if (!loc || typeof loc.line !== "number" || loc.line < 1) return;
-    const file = normalizeDebugPath(loc.file || this.currentFile());
-    const line = loc.line;
-    const col = loc.col || 1;
-    this.updateTopFrame(file, line, col, env);
-    if (isSyntheticImport) return;
-    const currentDepth = Math.max(0, this.frames.length - 1);
-    const stopKey = `${file}:${line}:${currentDepth}`;
-    if (this.shouldInterrupt && this.shouldInterrupt()) {
-      this.lastStopKey = stopKey;
-      this.enterPause({ reason: "pause", description: "Paused on request" });
-      return;
-    }
-    if (this.stopOnEntry && !this.stoppedOnceOnEntry) {
-      this.stoppedOnceOnEntry = true;
-      this.lastStopKey = stopKey;
-      this.enterPause({ reason: "entry", description: "Paused on entry" });
-      return;
-    }
-    const bp = this.breakpoints.get(file)?.get(line);
-    if (bp && stopKey !== this.lastStopKey) {
-      if (bp.compiledCondition) {
-        try {
-          const condVal = this.evaluator.evalExpression(bp.compiledCondition, env);
-          if (condVal) {
-            this.lastStopKey = stopKey;
-            this.enterPause({ reason: "breakpoint", description: "Hit conditional breakpoint" });
-            return;
-          }
-        } catch (err) {
-          this.onStdout?.(
-            `[TypeLang Debugger] Condition error at ${file}:${line} (${bp.condition}): ${err?.message || String(err)}
-`
-          );
-        }
-      } else {
-        this.lastStopKey = stopKey;
-        this.enterPause({ reason: "breakpoint", description: "Hit breakpoint" });
-        return;
-      }
-    }
-    if (this.stepMode !== "continue" && stopKey !== this.lastStopKey) {
-      const shouldStepStop = this.stepMode === "stepIn" || this.stepMode === "next" && currentDepth <= this.stepTargetDepth || this.stepMode === "stepOut" && currentDepth < this.stepTargetDepth;
-      if (shouldStepStop) {
-        this.lastStopKey = stopKey;
-        this.enterPause({ reason: "step", description: "Paused on step" });
-      }
-    }
-  }
-  enterPause(ctx) {
-    this.clearHandles();
-    this.paused = true;
-    try {
-      this.onPause(ctx);
-    } finally {
-      this.paused = false;
-    }
-  }
-};
-
-// src/dap/session.ts
-init_diagnostics();
-var CTRL_WAKE = 0;
-var CTRL_PAUSE_REQ = 1;
-var CTRL_TERMINATE = 2;
-var CTRL_CONFIG_PENDING = 3;
-var CTRL_SLOT_COUNT = 4;
-var DebugTerminatedSignal = class {
-};
-function resolveProjectAndEntry(config) {
-  const host = new NodeSystemHost();
-  const baseCwd = path.resolve(config.cwd || process.cwd());
-  const absProgram = config.program ? path.resolve(baseCwd, config.program) : "";
-  if (config.projectRoot) {
-    const absRoot = path.resolve(baseCwd, config.projectRoot);
-    if (absProgram && fs.existsSync(absProgram) && fs.statSync(absProgram).isFile()) {
-      return { projectRoot: absRoot, entryFile: absProgram };
-    }
-    const manifest2 = findManifestInHost(host, absRoot);
-    if (manifest2?.manifest.entry) {
-      return { projectRoot: absRoot, entryFile: path.resolve(absRoot, manifest2.manifest.entry) };
-    }
-    return { projectRoot: absRoot, entryFile: absProgram || path.join(absRoot, "src", "main.tl") };
-  }
-  if (absProgram && fs.existsSync(absProgram)) {
-    const stat = fs.statSync(absProgram);
-    if (stat.isDirectory()) {
-      const manifest2 = findManifestInHost(host, absProgram);
-      if (manifest2?.manifest.entry) {
-        return { projectRoot: absProgram, entryFile: path.resolve(absProgram, manifest2.manifest.entry) };
-      }
-      return { projectRoot: absProgram, entryFile: path.join(absProgram, "src", "main.tl") };
-    }
-    return { projectRoot: path.dirname(absProgram), entryFile: absProgram };
-  }
-  const manifest = findManifestInHost(host, baseCwd);
-  if (manifest?.manifest.entry) {
-    return { projectRoot: baseCwd, entryFile: path.resolve(baseCwd, manifest.manifest.entry) };
-  }
-  throw new Error(`Could not resolve TypeLang entry file${absProgram ? `: ${absProgram}` : "."}`);
-}
-function runDapWorker(data) {
-  const port = parentPort;
-  const ctrl = new Int32Array(data.controlBuffer);
-  const cmdPort = data.cmdPort;
-  const post = (msg) => port.postMessage(msg);
-  let controller = null;
-  const drainConfigCommands = () => {
-    if (!controller) return;
-    while (true) {
-      const wrapped = receiveMessageOnPort(cmdPort);
-      if (!wrapped) break;
-      const cmd = wrapped.message;
-      if (cmd.kind === "setBreakpoints") {
-        const verified = controller.setBreakpoints(cmd.file, cmd.breakpoints);
-        post({ type: "reply", id: cmd.id, ok: true, data: verified });
-      } else if (cmd.kind === "setExceptionBreakpoints") {
-        controller.setExceptionFilters(cmd.filters);
-        post({ type: "reply", id: cmd.id, ok: true, data: true });
-      } else if (cmd.kind === "terminate") {
-        Atomics.store(ctrl, CTRL_TERMINATE, 1);
-        post({ type: "reply", id: cmd.id, ok: true, data: true });
-      } else {
-        post({ type: "reply", id: cmd.id, ok: false, error: "Program is not paused." });
-      }
-    }
-    Atomics.store(ctrl, CTRL_CONFIG_PENDING, 0);
-  };
-  try {
-    const { entryFile } = resolveProjectAndEntry(data.config);
-    if (!fs.existsSync(entryFile)) {
-      post({
-        type: "output",
-        category: "stderr",
-        output: `Entry file not found: ${entryFile}
-`
-      });
-      post({ type: "terminated", exitCode: 1, error: `Entry file not found: ${entryFile}` });
-      return;
-    }
-    const host = new NodeSystemHost();
-    const workspace = new ProjectWorkspace(host);
-    const bundled = compileAndBundleWorkspace(workspace, entryFile);
-    const errors = bundled.diagnostics.filter((d) => d.severity === "error");
-    if (errors.length > 0 && !data.config.noCheck) {
-      for (const diag of errors) {
-        const diagFile = diag.file || entryFile;
-        const src = host.readFile(diagFile) || "";
-        try {
-          post({
-            type: "output",
-            category: "stderr",
-            output: formatAriadneDiagnostic(diag, src, diagFile).ariadneReportPlain + "\n"
-          });
-        } catch {
-          post({
-            type: "output",
-            category: "stderr",
-            output: `${diagFile}:${diag.line}:${diag.col} error: ${diag.message}
-`
-          });
-        }
-      }
-      post({ type: "terminated", exitCode: 1, error: "Compilation failed." });
-      return;
-    }
-    if (!bundled.linkedProgram) {
-      post({ type: "output", category: "stderr", output: "Failed to link TypeLang program.\n" });
-      post({ type: "terminated", exitCode: 1, error: "Failed to link TypeLang program." });
-      return;
-    }
-    const stdout = [];
-    const rootEnv = createInitialRuntimeEnv(stdout, {
-      allowUnsafeEval: Boolean(data.config.allowUnsafeEval)
-    });
-    const evaluator = new Evaluator({
-      allowUnsafeEval: Boolean(data.config.allowUnsafeEval)
-    });
-    const onPause = (pauseCtx) => {
-      if (!controller) return;
-      Atomics.store(ctrl, CTRL_PAUSE_REQ, 0);
-      Atomics.store(ctrl, CTRL_WAKE, 0);
-      post({
-        type: "stopped",
-        reason: pauseCtx.reason,
-        description: pauseCtx.description,
-        text: pauseCtx.text,
-        exceptionText: pauseCtx.exceptionText
-      });
-      while (true) {
-        while (true) {
-          const wrapped = receiveMessageOnPort(cmdPort);
-          if (!wrapped) break;
-          const cmd = wrapped.message;
-          switch (cmd.kind) {
-            case "setBreakpoints": {
-              const verified = controller.setBreakpoints(cmd.file, cmd.breakpoints);
-              post({ type: "reply", id: cmd.id, ok: true, data: verified });
-              break;
-            }
-            case "setExceptionBreakpoints": {
-              controller.setExceptionFilters(cmd.filters);
-              post({ type: "reply", id: cmd.id, ok: true, data: true });
-              break;
-            }
-            case "stackTrace": {
-              post({ type: "reply", id: cmd.id, ok: true, data: controller.getStackTrace() });
-              break;
-            }
-            case "scopes": {
-              post({ type: "reply", id: cmd.id, ok: true, data: controller.getScopes(cmd.frameId) });
-              break;
-            }
-            case "variables": {
-              post({ type: "reply", id: cmd.id, ok: true, data: controller.getVariables(cmd.variablesReference) });
-              break;
-            }
-            case "evaluate": {
-              post({ type: "reply", id: cmd.id, ok: true, data: controller.evaluate(cmd.expression, cmd.frameId) });
-              break;
-            }
-            case "resume": {
-              controller.setStepMode(cmd.mode);
-              post({ type: "reply", id: cmd.id, ok: true, data: true });
-              post({ type: "continued" });
-              Atomics.store(ctrl, CTRL_CONFIG_PENDING, 0);
-              Atomics.store(ctrl, CTRL_WAKE, 0);
-              return;
-            }
-            case "terminate": {
-              Atomics.store(ctrl, CTRL_TERMINATE, 1);
-              post({ type: "reply", id: cmd.id, ok: true, data: true });
-              throw new DebugTerminatedSignal();
-            }
-          }
-        }
-        if (Atomics.load(ctrl, CTRL_TERMINATE) === 1) {
-          throw new DebugTerminatedSignal();
-        }
-        Atomics.store(ctrl, CTRL_WAKE, 0);
-        Atomics.wait(ctrl, CTRL_WAKE, 0, 100);
-      }
-    };
-    controller = new DebugSessionController({
-      program: bundled.linkedProgram,
-      entryFile: normalizeDebugPath(entryFile),
-      evaluator,
-      rootEnv,
-      stopOnEntry: data.config.stopOnEntry,
-      onPause,
-      shouldInterrupt: () => {
-        if (Atomics.load(ctrl, CTRL_TERMINATE) === 1) {
-          throw new DebugTerminatedSignal();
-        }
-        if (Atomics.load(ctrl, CTRL_CONFIG_PENDING) === 1) {
-          drainConfigCommands();
-        }
-        return Atomics.load(ctrl, CTRL_PAUSE_REQ) === 1;
-      },
-      onStdout: (chunk) => {
-        post({ type: "output", category: "stdout", output: chunk });
-      }
-    });
-    if (data.config.initialExceptionFilters) {
-      controller.setExceptionFilters(data.config.initialExceptionFilters);
-    }
-    const verifiedBreakpoints = [];
-    if (data.config.initialBreakpoints) {
-      for (const entry of data.config.initialBreakpoints) {
-        verifiedBreakpoints.push({
-          file: entry.file,
-          breakpoints: controller.setBreakpoints(entry.file, entry.breakpoints)
-        });
-      }
-    }
-    evaluator.debugHook = controller.createHook();
-    post({
-      type: "ready",
-      entryFile: normalizeDebugPath(entryFile),
-      executableFiles: bundled.records.map((r) => normalizeDebugPath(r.filePath)),
-      verifiedBreakpoints
-    });
-    evaluator.evalProgram(bundled.linkedProgram, rootEnv, stdout);
-    post({ type: "terminated", exitCode: 0 });
-  } catch (err) {
-    if (err instanceof DebugTerminatedSignal) {
-      post({ type: "terminated", exitCode: 0 });
-      return;
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    post({ type: "output", category: "stderr", output: `${msg}
-` });
-    post({ type: "terminated", exitCode: 1, error: msg });
-  }
-}
-
-// src/cli/index.ts
-init_check();
-
-// src/cli/commands/build.ts
-init_lexer();
-init_parser();
-init_core_lower();
-import fs4 from "fs";
-import path5 from "path";
-import os from "os";
-import { spawnSync } from "child_process";
-import chalk6 from "chalk";
-
-// src/lang/core.ts
-function coreToString(program) {
-  const lines = [];
-  lines.push("--- TypeLang Core IR Program ---");
-  for (const ext of program.externDecls || []) {
-    const paramsStr = ext.params.map((p) => `${p.name}`).join(" ");
-    const alias = ext.cSymbol !== ext.name ? ` [c:${ext.cSymbol}]` : "";
-    lines.push(`extern ${ext.name} ${paramsStr}${alias}`);
-  }
-  for (const decl of program.decls) {
-    const paramsStr = decl.params.map((p) => `${p.name}`).join(" ");
-    lines.push(`letrec ${decl.name} ${paramsStr} = ${exprToString(decl.body)}`);
-  }
-  if (program.mainExpr) {
-    lines.push(`main = ${exprToString(program.mainExpr)}`);
-  }
-  return lines.join("\n");
-}
-function exprToString(expr) {
-  switch (expr.kind) {
-    case "e_var":
-      return expr.name;
-    case "e_lit":
-      return typeof expr.value === "string" ? `"${expr.value}"` : String(expr.value);
-    case "e_lam":
-      return `(\\${expr.param} -> ${exprToString(expr.body)})`;
-    case "e_app":
-      return `(${exprToString(expr.fn)} ${exprToString(expr.arg)})`;
-    case "e_let":
-      return `let ${expr.name} = ${exprToString(expr.val)} in ${exprToString(expr.body)}`;
-    case "e_con":
-      return `(${expr.name} ${expr.args.map(exprToString).join(" ")})`;
-    case "e_case":
-      return `case ${expr.scrutinee ? exprToString(expr.scrutinee) : "?"} of { ${expr.arms.map((a) => `${a.constructorName} ${a.boundVars.join(" ")} -> ${exprToString(a.body)}`).join("; ")} }`;
-    case "e_prim":
-      return `(${expr.op} ${expr.args.map(exprToString).join(" ")})`;
-  }
-}
-
-// src/cli/commands/build.ts
-init_core_codegen_llvm();
-
 // src/lang/core_codegen_c.ts
-var BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
-  "printf",
-  "puts",
-  "malloc",
-  "free",
-  "strlen",
-  "strcpy",
-  "strcat",
-  "strcmp",
-  "to_string",
-  "concat",
-  "Math_min",
-  "Math_max",
-  "Math_atan2",
-  "Math_log",
-  "Math_random",
-  "Math_sqrt",
-  "Math_pow",
-  "Math_abs",
-  "Math_floor",
-  "Math_ceil",
-  "Math_sin",
-  "Math_cos",
-  "Math_round",
-  "Math_bitwise_and",
-  "Math_bitwise_or",
-  "Math_bitwise_xor",
-  "Math_bitwise_not",
-  "Math_bitwise_shl",
-  "Math_bitwise_shr",
-  "parse_int",
-  "parse_float",
-  "time_now",
-  "len",
-  "map",
-  "filter",
-  "flatMap",
-  "Array_map",
-  "Array_filter",
-  "Array_reduce",
-  "Array_push",
-  "Array_pop",
-  "Array_slice",
-  "Array_concat",
-  "Array_join",
-  "Array_reverse",
-  "Array_includes",
-  "Array_indexOf",
-  "Array_find",
-  "Array_some",
-  "Array_every",
-  "Array_flatMap",
-  "Array_sort",
-  "Array_range",
-  "String_concat",
-  "String_trim",
-  "String_toUpperCase",
-  "String_toLowerCase",
-  "String_split",
-  "String_slice",
-  "String_substring",
-  "String_contains",
-  "String_startsWith",
-  "String_endsWith",
-  "String_indexOf",
-  "String_replace",
-  "String_charCodeAt",
-  "String_fromCharCode",
-  "String_repeat",
-  "String_padStart",
-  "String_padEnd",
-  "String_lastIndexOf",
-  "String_replaceAll",
-  "String_isEmpty",
-  "tl_frame_begin",
-  "tl_frame_end",
-  "tl_frame_alloc",
-  "tl_frame_bytes_used",
-  "Map_new",
-  "Map_set",
-  "Map_get",
-  "Map_has",
-  "Map_delete",
-  "Map_keys",
-  "Map_values",
-  "Map_entries",
-  "Map_size",
-  "Map_clear",
-  "Set_new",
-  "Set_add",
-  "Set_has",
-  "Set_delete",
-  "Set_values",
-  "Set_size",
-  "Set_clear",
-  "JSON_parse",
-  "JSON_stringify",
-  "OS_args",
-  "OS_argCount",
-  "OS_env",
-  "OS_exit",
-  "OS_sleep",
-  "FS_readFile",
-  "FS_writeFile",
-  "FS_exists",
-  "FS_readDir",
-  "FS_mkdir",
-  "FS_remove",
-  "IO_eprintln",
-  "IO_readLine",
-  "IO_prompt",
-  "IO_readAll",
-  "Net_connect",
-  "Net_listen",
-  "Net_accept",
-  "Net_send",
-  "Net_recv",
-  "Net_recvAll",
-  "Net_close",
-  "Net_localPort",
-  "Net_setTimeout",
-  "Net_resolve",
-  "Net_lastError",
-  "Net_parseUrl",
-  "HTTP_get",
-  "HTTP_post",
-  "HTTP_request",
-  "HTTP_readRequest",
-  "HTTP_writeResponse",
-  "HTTP_urlEncode",
-  "HTTP_urlDecode",
-  "HTTP_response",
-  "HTTP_text",
-  "HTTP_json",
-  "HTTP_fetch",
-  "HTTP_fetchWith",
-  "HTTP_serve",
-  "HTTP_serveAsync",
-  "HTTP_stopServer",
-  "HTTP_serverPort",
-  "Async_spawn",
-  "Async_resolve",
-  "Async_await",
-  "Async_blockOn",
-  "Async_all",
-  "Async_race",
-  "Async_sleep",
-  "Async_yieldNow",
-  "Thread_spawn",
-  "Thread_join",
-  "Thread_cpuCount",
-  "Thread_currentId",
-  "Thread_yieldNow",
-  "Channel_unbounded",
-  "Channel_bounded",
-  "Channel_send",
-  "Channel_recv",
-  "Channel_tryRecv",
-  "Channel_close",
-  "Channel_isClosed",
-  "Channel_len",
-  "Sync_newMutex",
-  "Sync_withLock",
-  "Sync_get",
-  "Sync_set",
-  "Sync_update",
-  "Sync_newAtomic",
-  "Sync_load",
-  "Sync_store",
-  "Sync_add",
-  "Sync_compareAndSwap",
-  "Option_fold",
-  "Option_toResult",
-  "Result_fold",
-  "Result_toOption",
-  "Either_fold",
-  "Path_join",
-  "Path_joinAll",
-  "Path_normalize",
-  "Path_dirname",
-  "Path_basename",
-  "Path_extname",
-  "Path_stem",
-  "Path_withExt",
-  "Path_isAbsolute",
-  "Path_split",
-  "Base64_encode",
-  "Base64_decode",
-  "Base64_encodeUrl",
-  "Base64_decodeUrl",
-  "Base64_isValid",
-  "URL_parse",
-  "URL_format",
-  "URL_encode",
-  "URL_decode",
-  "URL_parseQuery",
-  "URL_buildQuery",
-  "URL_getParam",
-  "URL_hasParam",
-  "URL_isValid",
-  "Time_now",
-  "Time_nowSeconds",
-  "Time_fromParts",
-  "Time_year",
-  "Time_month",
-  "Time_day",
-  "Time_hours",
-  "Time_minutes",
-  "Time_seconds",
-  "Time_weekday",
-  "Time_formatIso",
-  "Time_parseIso",
-  "Time_addSeconds",
-  "Time_addMinutes",
-  "Time_addHours",
-  "Time_addDays",
-  "Time_diffMs",
-  "Time_sleep"
-]);
-var CoreCCodeGen = class {
-  constructor() {
-    this.tempCounter = 0;
-    this.lambdaCounter = 0;
-    this.fnCNameMap = /* @__PURE__ */ new Map();
-    this.fnArityMap = /* @__PURE__ */ new Map();
-    this.fnWrapperMap = /* @__PURE__ */ new Map();
-    this.globalCNameMap = /* @__PURE__ */ new Map();
-    this.externSigs = /* @__PURE__ */ new Map();
-    this.adtCtors = /* @__PURE__ */ new Map();
-    this.helperProtos = [];
-    this.helperDefs = [];
-    this.inMain = false;
-    this.switchFallFlagStack = [];
-  }
-  generate(program) {
-    this.tempCounter = 0;
-    this.lambdaCounter = 0;
-    this.fnCNameMap.clear();
-    this.fnArityMap.clear();
-    this.fnWrapperMap.clear();
-    this.globalCNameMap.clear();
-    this.externSigs.clear();
-    this.adtCtors.clear();
-    this.helperProtos = [];
-    this.helperDefs = [];
-    this.inMain = false;
-    this.switchFallFlagStack = [];
-    if (program.adtConstructors) {
-      for (const [k, v] of Object.entries(program.adtConstructors)) {
-        this.adtCtors.set(k, v);
-      }
-    }
-    for (const ext of program.externDecls || []) {
-      this.externSigs.set(ext.name, this.buildExternSig(ext));
-    }
-    const usedFnNames = /* @__PURE__ */ new Set();
-    for (const decl of program.decls) {
-      const base = `tl_fn_${this.sanitize(decl.name)}`;
-      let candidate = base;
-      let idx = 1;
-      while (usedFnNames.has(candidate)) {
-        candidate = `${base}_${idx++}`;
-      }
-      usedFnNames.add(candidate);
-      this.fnCNameMap.set(decl.name, candidate);
-      this.fnArityMap.set(decl.name, decl.params.length);
-    }
-    const declFreeVars = /* @__PURE__ */ new Set();
-    for (const decl of program.decls) {
-      const bound = new Set(decl.params.map((p) => p.name));
-      for (const fv of this.collectFreeVars(decl.body, bound)) {
-        declFreeVars.add(fv);
-      }
-    }
-    const usedGlobalNames = /* @__PURE__ */ new Set();
-    const registerGlobal = (name) => {
-      if (!declFreeVars.has(name) || this.globalCNameMap.has(name)) return;
-      const base = `tl_g_${this.sanitize(name)}`;
-      let candidate = base;
-      let idx = 1;
-      while (usedGlobalNames.has(candidate)) {
-        candidate = `${base}_${idx++}`;
-      }
-      usedGlobalNames.add(candidate);
-      this.globalCNameMap.set(name, candidate);
-    };
-    for (const g of program.globalNames || []) registerGlobal(g);
-    let scan = program.mainExpr;
-    while (scan && scan.kind === "e_let") {
-      if (scan.isGlobal) registerGlobal(scan.name);
-      scan = scan.body;
-    }
-    const userProtos = [];
-    const userDefs = [];
-    for (const decl of program.decls) {
-      const cName = this.fnCNameMap.get(decl.name);
-      const params = decl.params.map((_, i) => `void* _p${i}`);
-      userProtos.push(`static TL_MAYBE_UNUSED void* ${cName}(${params.length > 0 ? params.join(", ") : "void"});`);
-    }
-    for (const decl of program.decls) {
-      userDefs.push(this.compileDecl(decl));
-    }
-    const mainBody = this.compileMain(program.mainExpr);
-    const out = [
-      "/* ============================================================================",
-      " * Generated by TypeLang Core-to-C11 Code Generator",
-      " * Strict ISO C11 backed by runtime/tl_llvm_runtime.{h,c}",
-      " * ============================================================================ */",
-      "#include <stdbool.h>",
-      "#include <stddef.h>",
-      "#include <stdint.h>",
-      "#include <stdio.h>",
-      "#include <stdlib.h>",
-      "#include <string.h>",
-      "#include <math.h>",
-      '#include "tl_llvm_runtime.h"',
-      "",
-      "#if defined(__GNUC__) || defined(__clang__)",
-      "#define TL_MAYBE_UNUSED __attribute__((unused))",
-      "#else",
-      "#define TL_MAYBE_UNUSED",
-      "#endif",
-      ""
-    ];
-    const emittedExterns = /* @__PURE__ */ new Set();
-    const externLines = [];
-    for (const sig of this.externSigs.values()) {
-      if (BUILTIN_C_SYMBOLS.has(sig.cSymbol) || emittedExterns.has(sig.cSymbol)) continue;
-      emittedExterns.add(sig.cSymbol);
-      const pList = sig.paramTypes.length > 0 ? sig.paramTypes.join(", ") : "void";
-      externLines.push(`extern ${sig.retType} ${sig.cSymbol}(${pList});`);
-    }
-    if (externLines.length > 0) {
-      out.push("/* Extern C FFI Declarations */");
-      out.push(...externLines);
-      out.push("");
-    }
-    if (this.globalCNameMap.size > 0) {
-      out.push("/* Top-level globals */");
-      for (const [, cGlob] of this.globalCNameMap) {
-        out.push(`static void* ${cGlob} = NULL;`);
-      }
-      out.push("");
-    }
-    if (userProtos.length > 0) {
-      out.push("/* Forward declarations */");
-      out.push(...userProtos);
-      out.push("");
-    }
-    if (this.helperProtos.length > 0) {
-      out.push("/* Lambda & closure wrappers */");
-      out.push(...this.helperProtos);
-      out.push("");
-    }
-    if (this.helperDefs.length > 0) {
-      out.push(...this.helperDefs);
-      out.push("");
-    }
-    if (userDefs.length > 0) {
-      out.push(...userDefs);
-      out.push("");
-    }
-    out.push(mainBody);
-    out.push("");
-    return out.join("\n");
-  }
-  compileDecl(decl) {
-    this.inMain = false;
-    const cName = this.fnCNameMap.get(decl.name);
-    const paramNames = decl.params.map((_, i) => `_p${i}`);
-    const sig = `static TL_MAYBE_UNUSED void* ${cName}(${paramNames.length > 0 ? paramNames.map((p) => `void* ${p}`).join(", ") : "void"})`;
-    const bodyLines = [];
-    const env = /* @__PURE__ */ new Map();
-    const captured = this.collectCapturedVars(decl.body);
-    const assigned = this.collectAssignedVars(decl.body);
-    for (let i = 0; i < decl.params.length; i++) {
-      const pName = decl.params[i].name;
-      const rawParam = paramNames[i];
-      if (captured.has(pName) && assigned.has(pName)) {
-        const cellVar = this.nextTemp("cell");
-        bodyLines.push(`  void* ${cellVar} = _tl_cell_new(${rawParam});`);
-        env.set(pName, { cName: cellVar, isCell: true });
-      } else {
-        bodyLines.push(`  (void)${rawParam};`);
-        env.set(pName, { cName: rawParam, isCell: false });
-      }
-    }
-    const res = this.compileExpr(decl.body, env, bodyLines, "  ");
-    bodyLines.push(`  return ${res};`);
-    return `${sig} {
-${bodyLines.join("\n")}
-}`;
-  }
-  compileMain(mainExpr) {
-    this.inMain = true;
-    const lines = [];
-    lines.push("  tl_set_args(argc, argv);");
-    if (mainExpr) {
-      const res = this.compileExpr(mainExpr, /* @__PURE__ */ new Map(), lines, "  ");
-      lines.push(`  (void)${res};`);
-    }
-    lines.push("  return 0;");
-    return `int main(int argc, char** argv) {
-${lines.join("\n")}
-}`;
-  }
-  compileExpr(expr, env, lines, indent) {
-    switch (expr.kind) {
-      case "e_lit":
-        return this.emitLiteral(expr.value, lines, indent);
-      case "e_var": {
-        if (expr.name === "Math_PI") {
-          return this.emitTempExpr("_tl_box_double(3.14159265358979323846)", lines, indent);
-        }
-        if (expr.name === "Path_sep") {
-          return this.emitTempExpr('(void*)"/"', lines, indent);
-        }
-        if (env.has(expr.name)) {
-          const b = env.get(expr.name);
-          return b.isCell ? this.emitTempExpr(`_tl_cell_get(${b.cName})`, lines, indent) : b.cName;
-        }
-        if (this.globalCNameMap.has(expr.name)) {
-          return this.globalCNameMap.get(expr.name);
-        }
-        if (this.fnCNameMap.has(expr.name)) {
-          return this.ensureFnClosureWrapper(expr.name, lines, indent);
-        }
-        if (this.externSigs.has(expr.name)) {
-          return this.ensureExternClosureWrapper(this.externSigs.get(expr.name), lines, indent);
-        }
-        if (this.adtCtors.has(expr.name)) {
-          const info = this.adtCtors.get(expr.name);
-          if (info.arity === 0) {
-            return this.emitTempExpr(`_tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, 0)`, lines, indent);
-          }
-          return this.ensureCtorClosureWrapper(info, lines, indent);
-        }
-        const builtinWrap = this.ensureBuiltinClosureWrapper(expr.name, lines, indent);
-        if (builtinWrap) {
-          return builtinWrap;
-        }
-        if (this.isZeroArgBuiltin(expr.name)) {
-          return this.emitBuiltinCall(expr.name, [], env, lines, indent);
-        }
-        return "NULL";
-      }
-      case "e_let": {
-        if (!expr.isGlobal && this.isLocalFnValue(expr.val)) {
-          const chain = [];
-          let cur = expr;
-          while (cur.kind === "e_let" && !cur.isGlobal && this.isLocalFnValue(cur.val)) {
-            chain.push({ name: cur.name, val: cur.val, isMut: cur.isMut });
-            cur = cur.body;
-          }
-          const chainNames = new Set(chain.map((b) => b.name));
-          const recNames = /* @__PURE__ */ new Set();
-          for (const b of chain) {
-            const fvs = this.collectFreeVars(b.val, /* @__PURE__ */ new Set());
-            for (const fv of fvs) {
-              if (chainNames.has(fv)) recNames.add(fv);
-            }
-          }
-          if (recNames.size > 0) {
-            const nextEnv2 = new Map(env);
-            const preCells = /* @__PURE__ */ new Map();
-            for (const b of chain) {
-              if (recNames.has(b.name)) {
-                const cellVar = this.nextTemp("cell");
-                lines.push(`${indent}void* ${cellVar} = _tl_cell_new(NULL);`);
-                nextEnv2.set(b.name, { cName: cellVar, isCell: true });
-                preCells.set(b.name, cellVar);
-              }
-            }
-            const bodyAssigned = this.collectAssignedVars(cur);
-            const bodyCaptured = this.collectCapturedVars(cur);
-            for (const b of chain) {
-              const compiledVal = this.compileExpr(b.val, nextEnv2, lines, indent);
-              if (preCells.has(b.name)) {
-                lines.push(`${indent}_tl_cell_set(${preCells.get(b.name)}, ${compiledVal});`);
-              } else {
-                const needCell2 = (Boolean(b.isMut) || bodyAssigned.has(b.name)) && bodyCaptured.has(b.name);
-                if (needCell2) {
-                  const cellVar = this.nextTemp("cell");
-                  lines.push(`${indent}void* ${cellVar} = _tl_cell_new(${compiledVal});`);
-                  nextEnv2.set(b.name, { cName: cellVar, isCell: true });
-                } else {
-                  const v = this.nextTemp("v");
-                  lines.push(`${indent}void* ${v} = ${compiledVal};`);
-                  lines.push(`${indent}(void)${v};`);
-                  nextEnv2.set(b.name, { cName: v, isCell: false });
-                }
-              }
-            }
-            return this.compileExpr(cur, nextEnv2, lines, indent);
-          }
-        }
-        const val = this.compileExpr(expr.val, env, lines, indent);
-        if (expr.isGlobal && this.globalCNameMap.has(expr.name)) {
-          const g = this.globalCNameMap.get(expr.name);
-          lines.push(`${indent}${g} = ${val};`);
-          return this.compileExpr(expr.body, env, lines, indent);
-        }
-        const needCell = (Boolean(expr.isMut) || this.collectAssignedVars(expr.body).has(expr.name)) && this.collectCapturedVars(expr.body).has(expr.name);
-        const nextEnv = new Map(env);
-        if (needCell) {
-          const cellVar = this.nextTemp("cell");
-          lines.push(`${indent}void* ${cellVar} = _tl_cell_new(${val});`);
-          nextEnv.set(expr.name, { cName: cellVar, isCell: true });
-        } else {
-          const v = this.nextTemp("v");
-          lines.push(`${indent}void* ${v} = ${val};`);
-          lines.push(`${indent}(void)${v};`);
-          nextEnv.set(expr.name, { cName: v, isCell: false });
-        }
-        return this.compileExpr(expr.body, nextEnv, lines, indent);
-      }
-      case "e_lam": {
-        return this.compileLambda(expr, env, lines, indent);
-      }
-      case "e_app": {
-        const { callee, args } = this.unrollApp(expr);
-        return this.compileCall(callee, args, env, lines, indent);
-      }
-      case "e_con": {
-        return this.compileCon(expr.name, expr.args, env, lines, indent);
-      }
-      case "e_case": {
-        return this.compileCase(expr.scrutinee, expr.arms, env, lines, indent);
-      }
-      case "e_prim": {
-        return this.compilePrim(expr.op, expr.args, env, lines, indent);
-      }
-    }
-  }
-  emitLiteral(value, lines, indent) {
-    if (value === null || value === void 0) return "NULL";
-    if (typeof value === "boolean") {
-      return this.emitTempExpr(`_tl_box_bool(${value ? "true" : "false"})`, lines, indent);
-    }
-    if (typeof value === "number") {
-      const lit = Number.isFinite(value) ? Number.isInteger(value) ? `${value}.0` : String(value) : Number.isNaN(value) ? "NAN" : value > 0 ? "INFINITY" : "-INFINITY";
-      return this.emitTempExpr(`_tl_box_double(${lit})`, lines, indent);
-    }
-    return this.emitTempExpr(`(void*)${this.cStringLiteral(value)}`, lines, indent);
-  }
-  compileLambda(expr, env, lines, indent) {
-    const params = [];
-    let cur = expr;
-    while (cur.kind === "e_lam") {
-      params.push(cur.param);
-      const stop = Boolean(cur.isGroupEnd);
-      cur = cur.body;
-      if (stop) break;
-    }
-    const body = cur;
-    const boundSet = new Set(params);
-    const freeSet = this.collectFreeVars(body, boundSet);
-    const captures = [];
-    for (const fv of freeSet) {
-      if (env.has(fv)) {
-        captures.push({ name: fv, binding: env.get(fv) });
-      }
-    }
-    const lamName = `_tl_lam_${this.lambdaCounter++}`;
-    const cParams = ["void* _env", ...params.map((_, i) => `void* _p${i}`)];
-    this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${lamName}(${cParams.join(", ")});`);
-    const lamLines = ["  (void)_env;"];
-    const lamEnv = /* @__PURE__ */ new Map();
-    for (let i = 0; i < captures.length; i++) {
-      const cap = captures[i];
-      const slotVar = this.nextTemp("cap");
-      lamLines.push(`  void* ${slotVar} = _tl_env_get(_env, ${i});`);
-      lamEnv.set(cap.name, { cName: slotVar, isCell: cap.binding.isCell });
-    }
-    const innerCaptured = this.collectCapturedVars(body);
-    const innerAssigned = this.collectAssignedVars(body);
-    for (let i = 0; i < params.length; i++) {
-      const pName = params[i];
-      const rawParam = `_p${i}`;
-      if (innerCaptured.has(pName) && innerAssigned.has(pName)) {
-        const cellVar = this.nextTemp("cell");
-        lamLines.push(`  void* ${cellVar} = _tl_cell_new(${rawParam});`);
-        lamEnv.set(pName, { cName: cellVar, isCell: true });
-      } else {
-        lamLines.push(`  (void)${rawParam};`);
-        lamEnv.set(pName, { cName: rawParam, isCell: false });
-      }
-    }
-    const savedInMain = this.inMain;
-    const savedStack = this.switchFallFlagStack;
-    this.inMain = false;
-    this.switchFallFlagStack = [];
-    const res = this.compileExpr(body, lamEnv, lamLines, "  ");
-    this.inMain = savedInMain;
-    this.switchFallFlagStack = savedStack;
-    lamLines.push(`  return ${res};`);
-    this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${lamName}(${cParams.join(", ")}) {
-${lamLines.join("\n")}
-}`);
-    if (captures.length === 0) {
-      return this.emitTempExpr(`_tl_make_closure((void*)${lamName}, NULL)`, lines, indent);
-    }
-    const envVar = this.nextTemp("env");
-    lines.push(`${indent}void* ${envVar} = _tl_env_alloc(${captures.length});`);
-    for (let i = 0; i < captures.length; i++) {
-      lines.push(`${indent}_tl_env_set(${envVar}, ${i}, ${captures[i].binding.cName});`);
-    }
-    return this.emitTempExpr(`_tl_make_closure((void*)${lamName}, ${envVar})`, lines, indent);
-  }
-  ensureFnClosureWrapper(fnName, lines, indent) {
-    if (!this.fnWrapperMap.has(fnName)) {
-      const cName = this.fnCNameMap.get(fnName);
-      const arity = this.fnArityMap.get(fnName) ?? 0;
-      const wrapName = `_tl_wrap_${cName}`;
-      const args = Array.from({ length: arity }, (_, i) => `_p${i}`);
-      const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
-      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
-      this.helperDefs.push(
-        `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
-  (void)_env;
-  return ${cName}(${args.join(", ")});
-}`
-      );
-      this.fnWrapperMap.set(fnName, wrapName);
-    }
-    const wrap = this.fnWrapperMap.get(fnName);
-    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
-  }
-  ensureCtorClosureWrapper(info, lines, indent) {
-    const key = `__ctor_${info.name}`;
-    if (!this.fnWrapperMap.has(key)) {
-      const wrapName = `_tl_ctor_${this.sanitize(info.name)}`;
-      const args = Array.from({ length: info.arity }, (_, i) => `_p${i}`);
-      const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
-      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
-      const callArgs = args.length > 0 ? `, ${args.join(", ")}` : "";
-      this.helperDefs.push(
-        `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
-  (void)_env;
-  return _tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, ${info.arity}${callArgs});
-}`
-      );
-      this.fnWrapperMap.set(key, wrapName);
-    }
-    const wrap = this.fnWrapperMap.get(key);
-    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
-  }
-  ensureExternClosureWrapper(sig, lines, indent) {
-    const key = `__extern_${sig.name}`;
-    if (!this.fnWrapperMap.has(key)) {
-      const wrapName = `_tl_ext_wrap_${this.sanitize(sig.name)}`;
-      const args = Array.from({ length: sig.paramTypes.length }, (_, i) => `_p${i}`);
-      const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
-      const marshaled = args.map((a, i) => this.marshalToExternArg(a, sig.paramTypes[i]));
-      const callExpr = `${sig.cSymbol}(${marshaled.join(", ")})`;
-      let body;
-      if (sig.retType === "void") {
-        body = `  (void)_env;
-  ${callExpr};
-  return NULL;`;
-      } else if (sig.retType === "double" || sig.retType === "float" || sig.retType === "int32_t" || sig.retType === "int64_t") {
-        body = `  (void)_env;
-  return _tl_box_double((double)(${callExpr}));`;
-      } else if (sig.retType === "bool") {
-        body = `  (void)_env;
-  return _tl_box_bool(${callExpr});`;
-      } else {
-        body = `  (void)_env;
-  return (void*)(${callExpr});`;
-      }
-      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
-      this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
-${body}
-}`);
-      this.fnWrapperMap.set(key, wrapName);
-    }
-    const wrap = this.fnWrapperMap.get(key);
-    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
-  }
-  ensureBuiltinClosureWrapper(name, lines, indent) {
-    const specs = {
-      IO_readLine: { params: [], call: () => "IO_readLine()", ret: "const char*" },
-      IO_readAll: { params: [], call: () => "IO_readAll()", ret: "const char*" },
-      IO_prompt: { params: ["const char*"], call: (a) => `IO_prompt(${a[0]})`, ret: "const char*" },
-      IO_eprintln: { params: ["const char*"], call: (a) => `IO_eprintln(${a[0]})`, ret: "void" },
-      String_trim: { params: ["const char*"], call: (a) => `String_trim(${a[0]})`, ret: "const char*" },
-      String_toUpperCase: { params: ["const char*"], call: (a) => `String_toUpperCase(${a[0]})`, ret: "const char*" },
-      String_toLowerCase: { params: ["const char*"], call: (a) => `String_toLowerCase(${a[0]})`, ret: "const char*" },
-      String_isEmpty: { params: ["const char*"], call: (a) => `String_isEmpty(${a[0]})`, ret: "bool" },
-      Math_abs: { params: ["double"], call: (a) => `Math_abs(${a[0]})`, ret: "double" },
-      Math_sqrt: { params: ["double"], call: (a) => `Math_sqrt(${a[0]})`, ret: "double" },
-      Math_floor: { params: ["double"], call: (a) => `Math_floor(${a[0]})`, ret: "double" },
-      Math_ceil: { params: ["double"], call: (a) => `Math_ceil(${a[0]})`, ret: "double" },
-      Math_round: { params: ["double"], call: (a) => `Math_round(${a[0]})`, ret: "double" },
-      Option_Some: { params: ["void*"], call: (a) => `Option_Some(${a[0]})`, ret: "void*" },
-      Result_Ok: { params: ["void*"], call: (a) => `Result_Ok(${a[0]})`, ret: "void*" },
-      Result_Err: { params: ["void*"], call: (a) => `Result_Err(${a[0]})`, ret: "void*" },
-      Either_Left: { params: ["void*"], call: (a) => `Either_Left(${a[0]})`, ret: "void*" },
-      Either_Right: { params: ["void*"], call: (a) => `Either_Right(${a[0]})`, ret: "void*" },
-      Either_fold: { params: ["void*", "void*", "void*"], call: (a) => `Either_fold(${a[0]}, ${a[1]}, ${a[2]})`, ret: "void*" },
-      Path_normalize: { params: ["const char*"], call: (a) => `Path_normalize(${a[0]})`, ret: "const char*" },
-      Path_dirname: { params: ["const char*"], call: (a) => `Path_dirname(${a[0]})`, ret: "const char*" },
-      Path_basename: { params: ["const char*"], call: (a) => `Path_basename(${a[0]})`, ret: "const char*" },
-      Path_extname: { params: ["const char*"], call: (a) => `Path_extname(${a[0]})`, ret: "const char*" },
-      Path_stem: { params: ["const char*"], call: (a) => `Path_stem(${a[0]})`, ret: "const char*" },
-      Path_isAbsolute: { params: ["const char*"], call: (a) => `Path_isAbsolute(${a[0]})`, ret: "bool" },
-      Path_split: { params: ["const char*"], call: (a) => `Path_split(${a[0]})`, ret: "void*" },
-      Path_joinAll: { params: ["void*"], call: (a) => `Path_joinAll(${a[0]})`, ret: "const char*" },
-      Path_join: { params: ["const char*", "const char*"], call: (a) => `Path_join(${a[0]}, ${a[1]})`, ret: "const char*" },
-      Path_withExt: { params: ["const char*", "const char*"], call: (a) => `Path_withExt(${a[0]}, ${a[1]})`, ret: "const char*" },
-      Base64_encode: { params: ["const char*"], call: (a) => `Base64_encode(${a[0]})`, ret: "const char*" },
-      Base64_decode: { params: ["const char*"], call: (a) => `Base64_decode(${a[0]})`, ret: "const char*" },
-      Base64_encodeUrl: { params: ["const char*"], call: (a) => `Base64_encodeUrl(${a[0]})`, ret: "const char*" },
-      Base64_decodeUrl: { params: ["const char*"], call: (a) => `Base64_decodeUrl(${a[0]})`, ret: "const char*" },
-      Base64_isValid: { params: ["const char*"], call: (a) => `Base64_isValid(${a[0]})`, ret: "bool" },
-      URL_parse: { params: ["const char*"], call: (a) => `URL_parse(${a[0]})`, ret: "void*" },
-      URL_format: { params: ["void*"], call: (a) => `URL_format(${a[0]})`, ret: "const char*" },
-      URL_encode: { params: ["const char*"], call: (a) => `URL_encode(${a[0]})`, ret: "const char*" },
-      URL_decode: { params: ["const char*"], call: (a) => `URL_decode(${a[0]})`, ret: "const char*" },
-      URL_parseQuery: { params: ["const char*"], call: (a) => `URL_parseQuery(${a[0]})`, ret: "void*" },
-      URL_buildQuery: { params: ["void*"], call: (a) => `URL_buildQuery(${a[0]})`, ret: "const char*" },
-      URL_getParam: { params: ["const char*", "const char*"], call: (a) => `URL_getParam(${a[0]}, ${a[1]})`, ret: "const char*" },
-      URL_hasParam: { params: ["const char*", "const char*"], call: (a) => `URL_hasParam(${a[0]}, ${a[1]})`, ret: "bool" },
-      URL_isValid: { params: ["const char*"], call: (a) => `URL_isValid(${a[0]})`, ret: "bool" },
-      Time_now: { params: [], call: () => "Time_now()", ret: "double" },
-      Time_nowSeconds: { params: [], call: () => "Time_nowSeconds()", ret: "double" },
-      Time_year: { params: ["double"], call: (a) => `Time_year(${a[0]})`, ret: "double" },
-      Time_month: { params: ["double"], call: (a) => `Time_month(${a[0]})`, ret: "double" },
-      Time_day: { params: ["double"], call: (a) => `Time_day(${a[0]})`, ret: "double" },
-      Time_hours: { params: ["double"], call: (a) => `Time_hours(${a[0]})`, ret: "double" },
-      Time_minutes: { params: ["double"], call: (a) => `Time_minutes(${a[0]})`, ret: "double" },
-      Time_seconds: { params: ["double"], call: (a) => `Time_seconds(${a[0]})`, ret: "double" },
-      Time_weekday: { params: ["double"], call: (a) => `Time_weekday(${a[0]})`, ret: "double" },
-      Time_formatIso: { params: ["double"], call: (a) => `Time_formatIso(${a[0]})`, ret: "const char*" },
-      Time_parseIso: { params: ["const char*"], call: (a) => `Time_parseIso(${a[0]})`, ret: "double" }
-    };
-    const spec = specs[name];
-    if (!spec) return null;
-    const key = `__builtin_${name}`;
-    if (!this.fnWrapperMap.has(key)) {
-      const wrapName = `_tl_bi_wrap_${this.sanitize(name)}`;
-      const args = Array.from({ length: spec.params.length }, (_, i) => `_p${i}`);
-      const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
-      const marshaled = args.map(
-        (a, i) => spec.params[i] === "void*" ? a : this.marshalToExternArg(a, spec.params[i])
-      );
-      const callExpr = spec.call(marshaled);
-      let body;
-      if (spec.ret === "void") {
-        body = `  (void)_env;
-  ${callExpr};
-  return NULL;`;
-      } else if (spec.ret === "double") {
-        body = `  (void)_env;
-  return _tl_box_double((double)(${callExpr}));`;
-      } else if (spec.ret === "bool") {
-        body = `  (void)_env;
-  return _tl_box_bool(${callExpr});`;
-      } else {
-        body = `  (void)_env;
-  return (void*)(${callExpr});`;
-      }
-      this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
-      this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
-${body}
-}`);
-      this.fnWrapperMap.set(key, wrapName);
-    }
-    const wrap = this.fnWrapperMap.get(key);
-    return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
-  }
-  compileCall(callee, args, env, lines, indent) {
-    if (callee.kind === "e_var" && !env.has(callee.name) && !this.globalCNameMap.has(callee.name)) {
-      const name = callee.name;
-      if (this.fnCNameMap.has(name)) {
-        const arity = this.fnArityMap.get(name);
-        const cleanArgs2 = arity === 0 ? [] : args.slice(0, arity);
-        const compiled2 = [];
-        for (let i = 0; i < arity; i++) {
-          compiled2.push(cleanArgs2[i] ? this.compileExpr(cleanArgs2[i], env, lines, indent) : "NULL");
-        }
-        return this.emitTempExpr(`${this.fnCNameMap.get(name)}(${compiled2.join(", ")})`, lines, indent);
-      }
-      if (this.externSigs.has(name)) {
-        return this.compileExternCall(this.externSigs.get(name), args, env, lines, indent);
-      }
-      if (this.adtCtors.has(name)) {
-        return this.compileCon(name, args, env, lines, indent);
-      }
-      if (this.isBuiltinName(name)) {
-        return this.emitBuiltinCall(name, args, env, lines, indent);
-      }
-    }
-    const clos = this.compileExpr(callee, env, lines, indent);
-    const cleanArgs = args.length === 1 && args[0].kind === "e_lit" && args[0].value === null ? [] : args;
-    const compiled = cleanArgs.map((a) => this.compileExpr(a, env, lines, indent));
-    const callArgs = [clos, String(compiled.length), ...compiled].join(", ");
-    return this.emitTempExpr(`_tl_call_closure_p(${callArgs})`, lines, indent);
-  }
-  compileExternCall(sig, args, env, lines, indent) {
-    const cleanArgs = sig.paramTypes.length === 0 ? [] : args.filter((a) => !(args.length === 1 && a.kind === "e_lit" && a.value === null));
-    const marshaled = [];
-    for (let i = 0; i < sig.paramTypes.length; i++) {
-      const t = sig.paramTypes[i];
-      const v = cleanArgs[i] ? this.compileExpr(cleanArgs[i], env, lines, indent) : "NULL";
-      marshaled.push(this.marshalToExternArg(v, t));
-    }
-    const call = `${sig.cSymbol}(${marshaled.join(", ")})`;
-    if (sig.retType === "void") {
-      lines.push(`${indent}${call};`);
-      return "NULL";
-    }
-    if (sig.retType === "double" || sig.retType === "float" || sig.retType === "int32_t" || sig.retType === "int64_t") {
-      return this.emitTempExpr(`_tl_box_double((double)(${call}))`, lines, indent);
-    }
-    if (sig.retType === "bool") {
-      return this.emitTempExpr(`_tl_box_bool(${call})`, lines, indent);
-    }
-    return this.emitTempExpr(`(void*)(${call})`, lines, indent);
-  }
-  marshalToExternArg(val, target) {
-    switch (target) {
-      case "int32_t":
-        return `(int32_t)_tl_unbox_double(${val})`;
-      case "int64_t":
-        return `(int64_t)_tl_unbox_double(${val})`;
-      case "float":
-        return `(float)_tl_unbox_double(${val})`;
-      case "double":
-        return `_tl_unbox_double(${val})`;
-      case "bool":
-        return `_tl_unbox_bool(${val})`;
-      case "const char*":
-        return `(${val} ? (const char*)_tl_any_to_string(${val}) : "")`;
-      case "void":
-        return "NULL";
-    }
-  }
-  isZeroArgBuiltin(name) {
-    return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded" || name === "Time_now" || name === "Time_nowSeconds";
-  }
-  isBuiltinName(name) {
-    return [
-      "println",
-      "print",
+var BUILTIN_C_SYMBOLS, CoreCCodeGen;
+var init_core_codegen_c = __esm({
+  "src/lang/core_codegen_c.ts"() {
+    init_graphics_stdlib();
+    BUILTIN_C_SYMBOLS = /* @__PURE__ */ new Set([
+      "printf",
+      "puts",
+      "malloc",
+      "free",
+      "strlen",
+      "strcpy",
+      "strcat",
+      "strcmp",
       "to_string",
       "concat",
-      "len",
-      "length",
-      "Array_len",
-      "Array_length",
-      "String_len",
-      "parse_int",
-      "parse_float",
-      "String_parseInt",
-      "String_parseFloat",
-      "time_now",
-      "Date_now",
-      "tl_frame_begin",
-      "tl_frame_end",
       "Math_min",
-      "min",
       "Math_max",
-      "max",
       "Math_atan2",
-      "atan2",
       "Math_log",
-      "log",
       "Math_random",
-      "random",
       "Math_sqrt",
-      "sqrt",
       "Math_pow",
-      "pow",
       "Math_abs",
-      "abs",
       "Math_floor",
-      "floor",
       "Math_ceil",
-      "ceil",
       "Math_sin",
-      "sin",
       "Math_cos",
-      "cos",
       "Math_round",
-      "round",
       "Math_bitwise_and",
       "Math_bitwise_or",
       "Math_bitwise_xor",
       "Math_bitwise_not",
       "Math_bitwise_shl",
       "Math_bitwise_shr",
+      "parse_int",
+      "parse_float",
+      "time_now",
+      "len",
       "map",
       "filter",
       "flatMap",
@@ -34990,7 +33550,6 @@ ${body}
       "Array_push",
       "Array_pop",
       "Array_slice",
-      "slice",
       "Array_concat",
       "Array_join",
       "Array_reverse",
@@ -35005,9 +33564,7 @@ ${body}
       "String_concat",
       "String_trim",
       "String_toUpperCase",
-      "String_toUpper",
       "String_toLowerCase",
-      "String_toLower",
       "String_split",
       "String_slice",
       "String_substring",
@@ -35017,159 +33574,17 @@ ${body}
       "String_indexOf",
       "String_replace",
       "String_charCodeAt",
-      "char_code",
       "String_fromCharCode",
-      "from_char_code",
       "String_repeat",
       "String_padStart",
       "String_padEnd",
       "String_lastIndexOf",
       "String_replaceAll",
       "String_isEmpty",
-      // Monadic stdlib
-      "Option_Some",
-      "Option_pure",
-      "Option_of",
-      "Option_None",
-      "Option_isSome",
-      "Option_isNone",
-      "Option_getOrElse",
-      "Option_map",
-      "Option_flatMap",
-      "Option_filter",
-      "Option_flatten",
-      "Option_orElse",
-      "Option_fromNullable",
-      "Option_fold",
-      "Option_toResult",
-      "Result_Ok",
-      "Result_pure",
-      "Result_of",
-      "Result_Err",
-      "Result_isOk",
-      "Result_isErr",
-      "Result_getOrElse",
-      "Result_map",
-      "Result_mapError",
-      "Result_flatMap",
-      "Result_orElse",
-      "Result_fold",
-      "Result_toOption",
-      "Either_Left",
-      "Either_left",
-      "Either_Right",
-      "Either_right",
-      "Either_pure",
-      "Either_of",
-      "Either_isLeft",
-      "Either_isRight",
-      "Either_getOrElse",
-      "Either_map",
-      "Either_mapLeft",
-      "Either_flatMap",
-      "Either_swap",
-      "Either_fold",
-      "Reader_pure",
-      "Reader_of",
-      "Reader_ask",
-      "Reader_asks",
-      "Reader_run",
-      "Reader_map",
-      "Reader_flatMap",
-      "Writer_pure",
-      "Writer_of",
-      "Writer_tell",
-      "Writer_run",
-      "Writer_value",
-      "Writer_log",
-      "Writer_map",
-      "Writer_flatMap",
-      "State_pure",
-      "State_of",
-      "State_get",
-      "State_set",
-      "State_modify",
-      "State_run",
-      "State_evalState",
-      "State_execState",
-      "State_map",
-      "State_flatMap",
-      "Task_pure",
-      "Task_of",
-      "Task_succeed",
-      "Task_delay",
-      "Task_run",
-      "Task_map",
-      "Task_flatMap",
-      "IO_pure",
-      "IO_of",
-      "IO_delay",
-      "IO_run",
-      "IO_map",
-      "IO_flatMap",
-      // Algebraic stdlib
-      "Setoid_equals",
-      "Setoid_notEquals",
-      "Ord_Less",
-      "Ord_Equal",
-      "Ord_Greater",
-      "Ord_compare",
-      "Ord_min",
-      "Ord_max",
-      "Ord_clamp",
-      "Ord_between",
-      "Ord_isLess",
-      "Ord_isGreater",
-      "Ord_isEqual",
-      "Semigroup_combine",
-      "SemiGroup_combine",
-      "Monoid_combine",
-      "Semigroup_concatAll",
-      "Semigroup_combineAll",
-      "SemiGroup_concatAll",
-      "SemiGroup_combineAll",
-      "Monoid_concatAll",
-      "Monoid_empty",
-      "Monoid_Sum_empty",
-      "Monoid_Sum_combine",
-      "Monoid_Product_empty",
-      "Monoid_Product_combine",
-      "Monoid_String_empty",
-      "Monoid_String_combine",
-      "Monoid_Array_empty",
-      "Monoid_Array_combine",
-      "Monoid_All_empty",
-      "Monoid_All_combine",
-      "Monoid_Any_empty",
-      "Monoid_Any_combine",
-      "Group_invert",
-      "Group_subtract",
-      "Functor_map",
-      "Contravariant_cmap",
-      "Contravariant_contramap",
-      "Applicative_pure",
-      "Applicative_ap",
-      "Applicative_lift2",
-      "Validation_Valid",
-      "Validation_pure",
-      "Validation_Invalid",
-      "Validation_isValid",
-      "Validation_isInvalid",
-      "Validation_accumulate",
-      "Validation_getOrElse",
-      "Bifunctor_bimap",
-      "Foldable_foldLeft",
-      // Node HTTP server simulation
-      "Node_createApp",
-      "Node_get",
-      "Node_post",
-      "Node_use",
-      "Node_listen",
-      "Node_send",
-      "Node_json",
-      "Node_status",
-      "Node_now",
-      // Map / Set / JSON / OS / FS / IO
+      "tl_frame_begin",
+      "tl_frame_end",
+      "tl_frame_alloc",
+      "tl_frame_bytes_used",
       "Map_new",
       "Map_set",
       "Map_get",
@@ -35190,27 +33605,20 @@ ${body}
       "JSON_parse",
       "JSON_stringify",
       "OS_args",
-      "args",
       "OS_argCount",
-      "arg_count",
       "OS_env",
       "OS_exit",
-      "exit",
       "OS_sleep",
       "FS_readFile",
-      "read_file",
       "FS_writeFile",
-      "write_file",
       "FS_exists",
       "FS_readDir",
       "FS_mkdir",
       "FS_remove",
       "IO_eprintln",
-      "eprintln",
       "IO_readLine",
       "IO_prompt",
       "IO_readAll",
-      // Net / HTTP
       "Net_connect",
       "Net_listen",
       "Net_accept",
@@ -35239,7 +33647,6 @@ ${body}
       "HTTP_serveAsync",
       "HTTP_stopServer",
       "HTTP_serverPort",
-      // Async / Thread / Channel / Sync
       "Async_spawn",
       "Async_resolve",
       "Async_await",
@@ -35271,7 +33678,11 @@ ${body}
       "Sync_store",
       "Sync_add",
       "Sync_compareAndSwap",
-      // Path / Base64 / URL / Time
+      "Option_fold",
+      "Option_toResult",
+      "Result_fold",
+      "Result_toOption",
+      "Either_fold",
       "Path_join",
       "Path_joinAll",
       "Path_normalize",
@@ -35313,1432 +33724,2921 @@ ${body}
       "Time_addHours",
       "Time_addDays",
       "Time_diffMs",
-      "Time_sleep"
-    ].includes(name);
-  }
-  emitBuiltinCall(name, args, env, lines, indent) {
-    const clean = args.length === 1 && args[0].kind === "e_lit" && args[0].value === null ? [] : args;
-    const a = clean.map((x) => this.compileExpr(x, env, lines, indent));
-    const g = (i) => a[i] ?? "NULL";
-    const d = (i) => `_tl_unbox_double(${g(i)})`;
-    const s = (i) => `_tl_any_to_string(${g(i)})`;
-    switch (name) {
-      case "println":
-        return this.emitTempExpr(`_tl_println(${g(0)})`, lines, indent);
-      case "print":
-        return this.emitTempExpr(`_tl_print(${g(0)})`, lines, indent);
-      case "to_string":
-        return this.emitTempExpr(`_tl_to_string_any(${g(0)})`, lines, indent);
-      case "concat":
-      case "String_concat":
-        return this.emitTempExpr(`(void*)concat(${s(0)}, ${s(1)})`, lines, indent);
-      case "len":
-      case "length":
-      case "Array_len":
-      case "Array_length":
-      case "String_len":
-        return this.emitTempExpr(`_tl_box_double(len(${g(0)}))`, lines, indent);
-      case "parse_int":
-      case "String_parseInt":
-        return this.emitTempExpr(`_tl_box_double(parse_int(${s(0)}))`, lines, indent);
-      case "parse_float":
-      case "String_parseFloat":
-        return this.emitTempExpr(`_tl_box_double(parse_float(${s(0)}))`, lines, indent);
-      case "time_now":
-      case "Date_now":
-        return this.emitTempExpr(`_tl_box_double(time_now())`, lines, indent);
-      case "tl_frame_begin":
-        lines.push(`${indent}tl_frame_begin();`);
-        return "NULL";
-      case "tl_frame_end":
-        lines.push(`${indent}tl_frame_end();`);
-        return "NULL";
-      case "Math_min":
-      case "min":
-        return this.emitTempExpr(`_tl_box_double(Math_min(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_max":
-      case "max":
-        return this.emitTempExpr(`_tl_box_double(Math_max(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_atan2":
-      case "atan2":
-        return this.emitTempExpr(`_tl_box_double(Math_atan2(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_log":
-      case "log":
-        return this.emitTempExpr(`_tl_box_double(Math_log(${d(0)}))`, lines, indent);
-      case "Math_random":
-      case "random":
-        return this.emitTempExpr(`_tl_box_double(Math_random())`, lines, indent);
-      case "Math_sqrt":
-      case "sqrt":
-        return this.emitTempExpr(`_tl_box_double(Math_sqrt(${d(0)}))`, lines, indent);
-      case "Math_pow":
-      case "pow":
-        return this.emitTempExpr(`_tl_box_double(Math_pow(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_abs":
-      case "abs":
-        return this.emitTempExpr(`_tl_box_double(Math_abs(${d(0)}))`, lines, indent);
-      case "Math_floor":
-      case "floor":
-        return this.emitTempExpr(`_tl_box_double(Math_floor(${d(0)}))`, lines, indent);
-      case "Math_ceil":
-      case "ceil":
-        return this.emitTempExpr(`_tl_box_double(Math_ceil(${d(0)}))`, lines, indent);
-      case "Math_sin":
-      case "sin":
-        return this.emitTempExpr(`_tl_box_double(Math_sin(${d(0)}))`, lines, indent);
-      case "Math_cos":
-      case "cos":
-        return this.emitTempExpr(`_tl_box_double(Math_cos(${d(0)}))`, lines, indent);
-      case "Math_round":
-      case "round":
-        return this.emitTempExpr(`_tl_box_double(Math_round(${d(0)}))`, lines, indent);
-      case "Math_bitwise_and":
-        return this.emitTempExpr(`_tl_box_double(Math_bitwise_and(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_bitwise_or":
-        return this.emitTempExpr(`_tl_box_double(Math_bitwise_or(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_bitwise_xor":
-        return this.emitTempExpr(`_tl_box_double(Math_bitwise_xor(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_bitwise_not":
-        return this.emitTempExpr(`_tl_box_double(Math_bitwise_not(${d(0)}))`, lines, indent);
-      case "Math_bitwise_shl":
-        return this.emitTempExpr(`_tl_box_double(Math_bitwise_shl(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Math_bitwise_shr":
-        return this.emitTempExpr(`_tl_box_double(Math_bitwise_shr(${d(0)}, ${d(1)}))`, lines, indent);
-      case "map":
-      case "Array_map":
-        return this.emitTempExpr(`Array_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "filter":
-      case "Array_filter":
-        return this.emitTempExpr(`Array_filter(${g(0)}, ${g(1)})`, lines, indent);
-      case "flatMap":
-        return this.emitTempExpr(`flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Array_reduce":
-        return this.emitTempExpr(`Array_reduce(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Array_push":
-        return this.emitTempExpr(`Array_push(${g(0)}, ${g(1)})`, lines, indent);
-      case "Array_pop":
-        return this.emitTempExpr(`Array_pop(${g(0)})`, lines, indent);
-      case "Array_concat":
-        return this.emitTempExpr(`Array_concat(${g(0)}, ${g(1)})`, lines, indent);
-      case "Array_slice":
-      case "slice": {
-        const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
-        return this.emitTempExpr(`Array_slice(${g(0)}, ${d(1)}, ${end})`, lines, indent);
+      "Time_sleep",
+      "Raylib_color",
+      "Raylib_rgb",
+      "Raylib_hexColor",
+      "Raylib_fade",
+      "Raylib_initWindow",
+      "Raylib_closeWindow",
+      "Raylib_isWindowReady",
+      "Raylib_windowShouldClose",
+      "Raylib_setTargetFPS",
+      "Raylib_getScreenWidth",
+      "Raylib_getScreenHeight",
+      "Raylib_getFrameTime",
+      "Raylib_getFPS",
+      "Raylib_getTime",
+      "Raylib_getCanvas",
+      "Raylib_getContext",
+      "Raylib_beginDrawing",
+      "Raylib_endDrawing",
+      "Raylib_clearBackground",
+      "Raylib_runLoop",
+      "Raylib_beginMode2D",
+      "Raylib_endMode2D",
+      "Raylib_drawPixel",
+      "Raylib_drawLine",
+      "Raylib_drawLineEx",
+      "Raylib_drawRectangle",
+      "Raylib_drawRectangleLines",
+      "Raylib_drawRectangleRounded",
+      "Raylib_drawRectangleRoundedLines",
+      "Raylib_drawRectangleGradientV",
+      "Raylib_drawRectangleGradientH",
+      "Raylib_drawCircle",
+      "Raylib_drawCircleLines",
+      "Raylib_drawCircleGradient",
+      "Raylib_drawEllipse",
+      "Raylib_drawRing",
+      "Raylib_drawTriangle",
+      "Raylib_drawTriangleLines",
+      "Raylib_drawPoly",
+      "Raylib_drawPolyLines",
+      "Raylib_drawGrid",
+      "Raylib_drawText",
+      "Raylib_drawTextEx",
+      "Raylib_measureText",
+      "Raylib_drawFPS",
+      "Raylib_isKeyDown",
+      "Raylib_isKeyPressed",
+      "Raylib_isKeyReleased",
+      "Raylib_getKeyPressed",
+      "Raylib_getCharPressed",
+      "Raylib_isMouseButtonDown",
+      "Raylib_isMouseButtonPressed",
+      "Raylib_isMouseButtonReleased",
+      "Raylib_getMouseX",
+      "Raylib_getMouseY",
+      "Raylib_getMouseDeltaX",
+      "Raylib_getMouseDeltaY",
+      "Raylib_getMouseWheelMove",
+      "Raylib_checkCollisionRecs",
+      "Raylib_checkCollisionCircles",
+      "Raylib_checkCollisionCircleRec",
+      "Raylib_checkCollisionPointRec",
+      "Raylib_checkCollisionPointCircle",
+      "Raylib_playSound",
+      "ImGui_init",
+      "ImGui_newFrame",
+      "ImGui_begin",
+      "ImGui_end",
+      "ImGui_render",
+      "ImGui_runLoop",
+      "ImGui_setTheme",
+      "ImGui_getTheme",
+      "ImGui_wantCaptureMouse",
+      "ImGui_wantCaptureKeyboard",
+      "ImGui_isItemHovered",
+      "ImGui_sameLine",
+      "ImGui_spacing",
+      "ImGui_indent",
+      "ImGui_unindent",
+      "ImGui_columns",
+      "ImGui_nextColumn",
+      "ImGui_separator",
+      "ImGui_text",
+      "ImGui_textColored",
+      "ImGui_textDisabled",
+      "ImGui_textWrapped",
+      "ImGui_bulletText",
+      "ImGui_labelText",
+      "ImGui_progressBar",
+      "ImGui_button",
+      "ImGui_smallButton",
+      "ImGui_coloredButton",
+      "ImGui_checkbox",
+      "ImGui_radioButton",
+      "ImGui_sliderFloat",
+      "ImGui_sliderInt",
+      "ImGui_dragFloat",
+      "ImGui_inputText",
+      "ImGui_combo",
+      "ImGui_colorEdit",
+      "ImGui_collapsingHeader",
+      "ImGui_tabBar",
+      "ImGui_plotLines",
+      "ImGui_plotHistogram"
+    ]);
+    CoreCCodeGen = class {
+      constructor() {
+        this.tempCounter = 0;
+        this.lambdaCounter = 0;
+        this.fnCNameMap = /* @__PURE__ */ new Map();
+        this.fnArityMap = /* @__PURE__ */ new Map();
+        this.fnWrapperMap = /* @__PURE__ */ new Map();
+        this.globalCNameMap = /* @__PURE__ */ new Map();
+        this.externSigs = /* @__PURE__ */ new Map();
+        this.adtCtors = /* @__PURE__ */ new Map();
+        this.helperProtos = [];
+        this.helperDefs = [];
+        this.inMain = false;
+        this.switchFallFlagStack = [];
       }
-      case "Array_join": {
-        const delim = a.length >= 2 ? s(1) : '""';
-        return this.emitTempExpr(`(void*)Array_join(${g(0)}, ${delim})`, lines, indent);
-      }
-      case "Array_reverse":
-        return this.emitTempExpr(`Array_reverse(${g(0)})`, lines, indent);
-      case "Array_includes":
-        return this.emitTempExpr(`_tl_box_bool(Array_includes(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Array_indexOf":
-        return this.emitTempExpr(`_tl_box_double(Array_indexOf(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Array_find":
-        return this.emitTempExpr(`Array_find(${g(0)}, ${g(1)})`, lines, indent);
-      case "Array_some":
-        return this.emitTempExpr(`_tl_box_bool(Array_some(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Array_every":
-        return this.emitTempExpr(`_tl_box_bool(Array_every(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Array_flatMap":
-        return this.emitTempExpr(`Array_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Array_sort":
-        return this.emitTempExpr(`Array_sort(${g(0)})`, lines, indent);
-      case "Array_range":
-        return this.emitTempExpr(`Array_range(${d(0)}, ${d(1)})`, lines, indent);
-      case "String_trim":
-        return this.emitTempExpr(`(void*)String_trim(${s(0)})`, lines, indent);
-      case "String_toUpperCase":
-      case "String_toUpper":
-        return this.emitTempExpr(`(void*)String_toUpperCase(${s(0)})`, lines, indent);
-      case "String_toLowerCase":
-      case "String_toLower":
-        return this.emitTempExpr(`(void*)String_toLowerCase(${s(0)})`, lines, indent);
-      case "String_split":
-        return this.emitTempExpr(`String_split(${s(0)}, ${s(1)})`, lines, indent);
-      case "String_slice": {
-        const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
-        return this.emitTempExpr(`(void*)String_slice(${s(0)}, ${d(1)}, ${end})`, lines, indent);
-      }
-      case "String_substring": {
-        const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
-        return this.emitTempExpr(`(void*)String_substring(${s(0)}, ${d(1)}, ${end})`, lines, indent);
-      }
-      case "String_contains":
-        return this.emitTempExpr(`_tl_box_bool(String_contains(${s(0)}, ${s(1)}))`, lines, indent);
-      case "String_startsWith":
-        return this.emitTempExpr(`_tl_box_bool(String_startsWith(${s(0)}, ${s(1)}))`, lines, indent);
-      case "String_endsWith":
-        return this.emitTempExpr(`_tl_box_bool(String_endsWith(${s(0)}, ${s(1)}))`, lines, indent);
-      case "String_indexOf":
-        return this.emitTempExpr(`_tl_box_double(String_indexOf(${s(0)}, ${s(1)}))`, lines, indent);
-      case "String_lastIndexOf":
-        return this.emitTempExpr(`_tl_box_double(String_lastIndexOf(${s(0)}, ${s(1)}))`, lines, indent);
-      case "String_replace":
-        return this.emitTempExpr(`(void*)String_replace(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
-      case "String_replaceAll":
-        return this.emitTempExpr(`(void*)String_replaceAll(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
-      case "String_isEmpty":
-        return this.emitTempExpr(`_tl_box_bool(String_isEmpty(${s(0)}))`, lines, indent);
-      case "String_repeat":
-        return this.emitTempExpr(`(void*)String_repeat(${s(0)}, ${d(1)})`, lines, indent);
-      case "String_padStart":
-        return this.emitTempExpr(`(void*)String_padStart(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
-      case "String_padEnd":
-        return this.emitTempExpr(`(void*)String_padEnd(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
-      case "String_charCodeAt":
-      case "char_code": {
-        const idx = a.length >= 2 ? d(1) : "0.0";
-        return this.emitTempExpr(`_tl_box_double(String_charCodeAt(${s(0)}, ${idx}))`, lines, indent);
-      }
-      case "String_fromCharCode":
-      case "from_char_code":
-        return this.emitTempExpr(`(void*)String_fromCharCode(${d(0)})`, lines, indent);
-      // Option
-      case "Option_Some":
-      case "Option_pure":
-      case "Option_of":
-        return this.emitTempExpr(`Option_Some(${g(0)})`, lines, indent);
-      case "Option_None":
-        return this.emitTempExpr("Option_None()", lines, indent);
-      case "Option_isSome":
-        return this.emitTempExpr(`Option_isSome(${g(0)})`, lines, indent);
-      case "Option_isNone":
-        return this.emitTempExpr(`Option_isNone(${g(0)})`, lines, indent);
-      case "Option_getOrElse":
-        return this.emitTempExpr(`Option_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
-      case "Option_map":
-        return this.emitTempExpr(`Option_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Option_flatMap":
-        return this.emitTempExpr(`Option_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Option_filter":
-        return this.emitTempExpr(`Option_filter(${g(0)}, ${g(1)})`, lines, indent);
-      case "Option_flatten":
-        return this.emitTempExpr(`Option_flatten(${g(0)})`, lines, indent);
-      case "Option_orElse":
-        return this.emitTempExpr(`Option_orElse(${g(0)}, ${g(1)})`, lines, indent);
-      case "Option_fromNullable":
-        return this.emitTempExpr(`Option_fromNullable(${g(0)})`, lines, indent);
-      case "Option_fold":
-        return this.emitTempExpr(`Option_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Option_toResult":
-        return this.emitTempExpr(`Option_toResult(${g(0)}, ${g(1)})`, lines, indent);
-      // Result
-      case "Result_Ok":
-      case "Result_pure":
-      case "Result_of":
-        return this.emitTempExpr(`Result_Ok(${g(0)})`, lines, indent);
-      case "Result_Err":
-        return this.emitTempExpr(`Result_Err(${g(0)})`, lines, indent);
-      case "Result_isOk":
-        return this.emitTempExpr(`Result_isOk(${g(0)})`, lines, indent);
-      case "Result_isErr":
-        return this.emitTempExpr(`Result_isErr(${g(0)})`, lines, indent);
-      case "Result_getOrElse":
-        return this.emitTempExpr(`Result_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
-      case "Result_map":
-        return this.emitTempExpr(`Result_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Result_mapError":
-        return this.emitTempExpr(`Result_mapError(${g(0)}, ${g(1)})`, lines, indent);
-      case "Result_flatMap":
-        return this.emitTempExpr(`Result_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Result_orElse":
-        return this.emitTempExpr(`Result_orElse(${g(0)}, ${g(1)})`, lines, indent);
-      case "Result_fold":
-        return this.emitTempExpr(`Result_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Result_toOption":
-        return this.emitTempExpr(`Result_toOption(${g(0)})`, lines, indent);
-      // Either
-      case "Either_Left":
-      case "Either_left":
-        return this.emitTempExpr(`Either_Left(${g(0)})`, lines, indent);
-      case "Either_Right":
-      case "Either_right":
-      case "Either_pure":
-      case "Either_of":
-        return this.emitTempExpr(`Either_Right(${g(0)})`, lines, indent);
-      case "Either_isLeft":
-        return this.emitTempExpr(`Either_isLeft(${g(0)})`, lines, indent);
-      case "Either_isRight":
-        return this.emitTempExpr(`Either_isRight(${g(0)})`, lines, indent);
-      case "Either_getOrElse":
-        return this.emitTempExpr(`Either_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
-      case "Either_map":
-        return this.emitTempExpr(`Either_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Either_mapLeft":
-        return this.emitTempExpr(`Either_mapLeft(${g(0)}, ${g(1)})`, lines, indent);
-      case "Either_flatMap":
-        return this.emitTempExpr(`Either_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Either_swap":
-        return this.emitTempExpr(`Either_swap(${g(0)})`, lines, indent);
-      case "Either_fold":
-        return this.emitTempExpr(`Either_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      // Reader
-      case "Reader_pure":
-      case "Reader_of":
-        return this.emitTempExpr(`Reader_pure(${g(0)})`, lines, indent);
-      case "Reader_ask":
-        return this.emitTempExpr("Reader_ask()", lines, indent);
-      case "Reader_asks":
-        return this.emitTempExpr(`Reader_asks(${g(0)})`, lines, indent);
-      case "Reader_run":
-        return this.emitTempExpr(`Reader_run(${g(0)}, ${g(1)})`, lines, indent);
-      case "Reader_map":
-        return this.emitTempExpr(`Reader_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Reader_flatMap":
-        return this.emitTempExpr(`Reader_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      // Writer
-      case "Writer_pure":
-      case "Writer_of":
-        return this.emitTempExpr(`Writer_pure(${g(0)})`, lines, indent);
-      case "Writer_tell":
-        return this.emitTempExpr(`Writer_tell(${g(0)})`, lines, indent);
-      case "Writer_run":
-        return this.emitTempExpr(`Writer_run(${g(0)})`, lines, indent);
-      case "Writer_value":
-        return this.emitTempExpr(`Writer_value(${g(0)})`, lines, indent);
-      case "Writer_log":
-        return this.emitTempExpr(`Writer_log(${g(0)})`, lines, indent);
-      case "Writer_map":
-        return this.emitTempExpr(`Writer_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Writer_flatMap":
-        return this.emitTempExpr(`Writer_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      // State
-      case "State_pure":
-      case "State_of":
-        return this.emitTempExpr(`State_pure(${g(0)})`, lines, indent);
-      case "State_get":
-        return this.emitTempExpr("State_get()", lines, indent);
-      case "State_set":
-        return this.emitTempExpr(`State_set(${g(0)})`, lines, indent);
-      case "State_modify":
-        return this.emitTempExpr(`State_modify(${g(0)})`, lines, indent);
-      case "State_run":
-        return this.emitTempExpr(`State_run(${g(0)}, ${g(1)})`, lines, indent);
-      case "State_evalState":
-        return this.emitTempExpr(`State_evalState(${g(0)}, ${g(1)})`, lines, indent);
-      case "State_execState":
-        return this.emitTempExpr(`State_execState(${g(0)}, ${g(1)})`, lines, indent);
-      case "State_map":
-        return this.emitTempExpr(`State_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "State_flatMap":
-        return this.emitTempExpr(`State_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      // Task / IO
-      case "Task_pure":
-      case "Task_of":
-      case "Task_succeed":
-      case "IO_pure":
-      case "IO_of":
-        return this.emitTempExpr(`Task_pure(${g(0)})`, lines, indent);
-      case "Task_delay":
-      case "IO_delay":
-        return this.emitTempExpr(`Task_delay(${g(0)})`, lines, indent);
-      case "Task_run":
-      case "IO_run":
-        return this.emitTempExpr(`Task_run(${g(0)})`, lines, indent);
-      case "Task_map":
-      case "IO_map":
-        return this.emitTempExpr(`Task_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Task_flatMap":
-      case "IO_flatMap":
-        return this.emitTempExpr(`Task_flatMap(${g(0)}, ${g(1)})`, lines, indent);
-      // Setoid & Ord
-      case "Setoid_equals":
-        return this.emitTempExpr(`Setoid_equals(${g(0)}, ${g(1)})`, lines, indent);
-      case "Setoid_notEquals":
-        return this.emitTempExpr(`Setoid_notEquals(${g(0)}, ${g(1)})`, lines, indent);
-      case "Ord_Less":
-        return this.emitTempExpr('_tl_adt_new_named(0, "Less", 0)', lines, indent);
-      case "Ord_Equal":
-        return this.emitTempExpr('_tl_adt_new_named(1, "Equal", 0)', lines, indent);
-      case "Ord_Greater":
-        return this.emitTempExpr('_tl_adt_new_named(2, "Greater", 0)', lines, indent);
-      case "Ord_compare":
-        return this.emitTempExpr(`Ord_compare(${g(0)}, ${g(1)})`, lines, indent);
-      case "Ord_min":
-        return this.emitTempExpr(`Ord_min(${g(0)}, ${g(1)})`, lines, indent);
-      case "Ord_max":
-        return this.emitTempExpr(`Ord_max(${g(0)}, ${g(1)})`, lines, indent);
-      case "Ord_clamp":
-        return this.emitTempExpr(`Ord_clamp(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Ord_between":
-        return this.emitTempExpr(`Ord_between(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Ord_isLess":
-        return this.emitTempExpr(`Ord_isLess(${g(0)}, ${g(1)})`, lines, indent);
-      case "Ord_isGreater":
-        return this.emitTempExpr(`Ord_isGreater(${g(0)}, ${g(1)})`, lines, indent);
-      case "Ord_isEqual":
-        return this.emitTempExpr(`Ord_isEqual(${g(0)}, ${g(1)})`, lines, indent);
-      // Semigroup, Monoid & Group
-      case "Semigroup_combine":
-      case "SemiGroup_combine":
-      case "Monoid_combine":
-        return this.emitTempExpr(`Semigroup_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Semigroup_concatAll":
-      case "Semigroup_combineAll":
-      case "SemiGroup_concatAll":
-      case "SemiGroup_combineAll":
-        return this.emitTempExpr(`Semigroup_concatAll(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_concatAll":
-        return this.emitTempExpr(`Monoid_concatAll(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_empty":
-        return this.emitTempExpr(`Monoid_empty(${g(0)})`, lines, indent);
-      case "Monoid_Sum_empty":
-        return this.emitTempExpr("_tl_box_double(0.0)", lines, indent);
-      case "Monoid_Sum_combine":
-        return this.emitTempExpr(`Monoid_Sum_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_Product_empty":
-        return this.emitTempExpr("_tl_box_double(1.0)", lines, indent);
-      case "Monoid_Product_combine":
-        return this.emitTempExpr(`Monoid_Product_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_String_empty":
-        return this.emitTempExpr('(void*)""', lines, indent);
-      case "Monoid_String_combine":
-        return this.emitTempExpr(`Monoid_String_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_Array_empty":
-        return this.emitTempExpr("_tl_array_new(0)", lines, indent);
-      case "Monoid_Array_combine":
-        return this.emitTempExpr(`Monoid_Array_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_All_empty":
-        return this.emitTempExpr("_tl_box_bool(true)", lines, indent);
-      case "Monoid_All_combine":
-        return this.emitTempExpr(`Monoid_All_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Monoid_Any_empty":
-        return this.emitTempExpr("_tl_box_bool(false)", lines, indent);
-      case "Monoid_Any_combine":
-        return this.emitTempExpr(`Monoid_Any_combine(${g(0)}, ${g(1)})`, lines, indent);
-      case "Group_invert":
-        return this.emitTempExpr(`Group_invert(${g(0)})`, lines, indent);
-      case "Group_subtract":
-        return this.emitTempExpr(`Group_subtract(${g(0)}, ${g(1)})`, lines, indent);
-      // Functor, Contravariant, Applicative, Validation, Bifunctor, Foldable
-      case "Functor_map":
-        return this.emitTempExpr(`Functor_map(${g(0)}, ${g(1)})`, lines, indent);
-      case "Contravariant_cmap":
-      case "Contravariant_contramap":
-        return this.emitTempExpr(`Contravariant_contramap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Applicative_pure":
-        return this.emitTempExpr(`Option_Some(${g(0)})`, lines, indent);
-      case "Applicative_ap":
-        return this.emitTempExpr(`Applicative_ap(${g(0)}, ${g(1)})`, lines, indent);
-      case "Applicative_lift2":
-        return this.emitTempExpr(`Applicative_lift2(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Validation_Valid":
-      case "Validation_pure":
-        return this.emitTempExpr(`Validation_Valid(${g(0)})`, lines, indent);
-      case "Validation_Invalid":
-        return this.emitTempExpr(`Validation_Invalid(${g(0)})`, lines, indent);
-      case "Validation_isValid":
-        return this.emitTempExpr(`Validation_isValid(${g(0)})`, lines, indent);
-      case "Validation_isInvalid":
-        return this.emitTempExpr(`Validation_isInvalid(${g(0)})`, lines, indent);
-      case "Validation_accumulate":
-        return this.emitTempExpr(`Validation_accumulate(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Validation_getOrElse":
-        return this.emitTempExpr(`Validation_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
-      case "Bifunctor_bimap":
-        return this.emitTempExpr(`Bifunctor_bimap(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Foldable_foldLeft":
-        return this.emitTempExpr(`Foldable_foldLeft(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      // Node HTTP simulation
-      case "Node_createApp":
-        return this.emitTempExpr("Node_createApp()", lines, indent);
-      case "Node_get":
-        return this.emitTempExpr(`Node_get(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Node_post":
-        return this.emitTempExpr(`Node_post(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Node_use":
-        return this.emitTempExpr(`Node_use(${g(0)}, ${g(1)})`, lines, indent);
-      case "Node_listen":
-        return this.emitTempExpr(`Node_listen(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
-      case "Node_send":
-        return this.emitTempExpr(`Node_send(${g(0)}, ${g(1)})`, lines, indent);
-      case "Node_json":
-        return this.emitTempExpr(`Node_json(${g(0)}, ${g(1)})`, lines, indent);
-      case "Node_status":
-        return this.emitTempExpr(`Node_status(${g(0)}, ${g(1)})`, lines, indent);
-      case "Node_now":
-        return this.emitTempExpr("Node_now()", lines, indent);
-      // Map / Set / JSON
-      case "Map_new":
-        return this.emitTempExpr("Map_new()", lines, indent);
-      case "Map_set":
-        return this.emitTempExpr(`Map_set(${g(0)}, ${s(1)}, ${g(2)})`, lines, indent);
-      case "Map_get":
-        return this.emitTempExpr(`Map_get(${g(0)}, ${s(1)})`, lines, indent);
-      case "Map_has":
-        return this.emitTempExpr(`_tl_box_bool(Map_has(${g(0)}, ${s(1)}))`, lines, indent);
-      case "Map_delete":
-        return this.emitTempExpr(`_tl_box_bool(Map_delete(${g(0)}, ${s(1)}))`, lines, indent);
-      case "Map_keys":
-        return this.emitTempExpr(`Map_keys(${g(0)})`, lines, indent);
-      case "Map_values":
-        return this.emitTempExpr(`Map_values(${g(0)})`, lines, indent);
-      case "Map_entries":
-        return this.emitTempExpr(`Map_entries(${g(0)})`, lines, indent);
-      case "Map_size":
-        return this.emitTempExpr(`_tl_box_double(Map_size(${g(0)}))`, lines, indent);
-      case "Map_clear":
-        lines.push(`${indent}Map_clear(${g(0)});`);
-        return "NULL";
-      case "Set_new":
-        return this.emitTempExpr("Set_new()", lines, indent);
-      case "Set_add":
-        return this.emitTempExpr(`Set_add(${g(0)}, ${g(1)})`, lines, indent);
-      case "Set_has":
-        return this.emitTempExpr(`_tl_box_bool(Set_has(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Set_delete":
-        return this.emitTempExpr(`_tl_box_bool(Set_delete(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Set_values":
-        return this.emitTempExpr(`Set_values(${g(0)})`, lines, indent);
-      case "Set_size":
-        return this.emitTempExpr(`_tl_box_double(Set_size(${g(0)}))`, lines, indent);
-      case "Set_clear":
-        lines.push(`${indent}Set_clear(${g(0)});`);
-        return "NULL";
-      case "JSON_parse":
-        return this.emitTempExpr(`JSON_parse(${s(0)})`, lines, indent);
-      case "JSON_stringify":
-        return this.emitTempExpr(`(void*)JSON_stringify(${g(0)})`, lines, indent);
-      // OS / FS / IO
-      case "OS_args":
-      case "args":
-        return this.emitTempExpr("OS_args()", lines, indent);
-      case "OS_argCount":
-      case "arg_count":
-        return this.emitTempExpr("_tl_box_double(OS_argCount())", lines, indent);
-      case "OS_env":
-        return this.emitTempExpr(`(void*)OS_env(${s(0)})`, lines, indent);
-      case "OS_exit":
-      case "exit":
-        lines.push(`${indent}OS_exit(${d(0)});`);
-        return "NULL";
-      case "OS_sleep":
-        lines.push(`${indent}OS_sleep(${d(0)});`);
-        return "NULL";
-      case "FS_readFile":
-      case "read_file":
-        return this.emitTempExpr(`(void*)FS_readFile(${s(0)})`, lines, indent);
-      case "FS_writeFile":
-      case "write_file":
-        lines.push(`${indent}FS_writeFile(${s(0)}, ${s(1)});`);
-        return "NULL";
-      case "FS_exists":
-        return this.emitTempExpr(`_tl_box_bool(FS_exists(${s(0)}))`, lines, indent);
-      case "FS_readDir":
-        return this.emitTempExpr(`FS_readDir(${s(0)})`, lines, indent);
-      case "FS_mkdir":
-        return this.emitTempExpr(`_tl_box_bool(FS_mkdir(${s(0)}))`, lines, indent);
-      case "FS_remove":
-        return this.emitTempExpr(`_tl_box_bool(FS_remove(${s(0)}))`, lines, indent);
-      case "IO_eprintln":
-      case "eprintln":
-        lines.push(`${indent}IO_eprintln(${s(0)});`);
-        return "NULL";
-      case "IO_readLine":
-        return this.emitTempExpr("(void*)IO_readLine()", lines, indent);
-      case "IO_prompt":
-        return this.emitTempExpr(`(void*)IO_prompt(${s(0)})`, lines, indent);
-      case "IO_readAll":
-        return this.emitTempExpr("(void*)IO_readAll()", lines, indent);
-      // Network & HTTP
-      case "Net_connect":
-        return this.emitTempExpr(`_tl_box_double(Net_connect(${s(0)}, ${d(1)}))`, lines, indent);
-      case "Net_listen":
-        return this.emitTempExpr(`_tl_box_double(Net_listen(${d(0)}))`, lines, indent);
-      case "Net_accept":
-        return this.emitTempExpr(`_tl_box_double(Net_accept(${d(0)}))`, lines, indent);
-      case "Net_send":
-        return this.emitTempExpr(`_tl_box_double(Net_send(${d(0)}, ${s(1)}))`, lines, indent);
-      case "Net_recv":
-        return this.emitTempExpr(`(void*)Net_recv(${d(0)}, ${d(1)})`, lines, indent);
-      case "Net_recvAll":
-        return this.emitTempExpr(`(void*)Net_recvAll(${d(0)}, ${d(1)})`, lines, indent);
-      case "Net_close":
-        lines.push(`${indent}Net_close(${d(0)});`);
-        return "NULL";
-      case "Net_localPort":
-        return this.emitTempExpr(`_tl_box_double(Net_localPort(${d(0)}))`, lines, indent);
-      case "Net_setTimeout":
-        return this.emitTempExpr(`_tl_box_bool(Net_setTimeout(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Net_resolve":
-        return this.emitTempExpr(`(void*)Net_resolve(${s(0)})`, lines, indent);
-      case "Net_lastError":
-        return this.emitTempExpr("(void*)Net_lastError()", lines, indent);
-      case "Net_parseUrl":
-        return this.emitTempExpr(`Net_parseUrl(${s(0)})`, lines, indent);
-      case "HTTP_get":
-        return this.emitTempExpr(`HTTP_get(${s(0)})`, lines, indent);
-      case "HTTP_post":
-        return this.emitTempExpr(`HTTP_post(${s(0)}, ${s(1)})`, lines, indent);
-      case "HTTP_request":
-        return this.emitTempExpr(`HTTP_request(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
-      case "HTTP_readRequest":
-        return this.emitTempExpr(`HTTP_readRequest(${d(0)})`, lines, indent);
-      case "HTTP_writeResponse":
-        return this.emitTempExpr(`_tl_box_bool(HTTP_writeResponse(${d(0)}, ${d(1)}, ${s(2)}, ${s(3)}))`, lines, indent);
-      case "HTTP_urlEncode":
-        return this.emitTempExpr(`(void*)HTTP_urlEncode(${s(0)})`, lines, indent);
-      case "HTTP_urlDecode":
-        return this.emitTempExpr(`(void*)HTTP_urlDecode(${s(0)})`, lines, indent);
-      case "HTTP_response":
-        return this.emitTempExpr(`HTTP_response(${d(0)}, ${s(1)}, ${s(2)})`, lines, indent);
-      case "HTTP_text":
-        return this.emitTempExpr(`HTTP_text(${d(0)}, ${s(1)})`, lines, indent);
-      case "HTTP_json":
-        return this.emitTempExpr(`HTTP_json(${d(0)}, ${s(1)})`, lines, indent);
-      case "HTTP_fetch":
-        return this.emitTempExpr(`HTTP_fetch(${s(0)})`, lines, indent);
-      case "HTTP_fetchWith":
-        return this.emitTempExpr(`HTTP_fetchWith(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
-      case "HTTP_serve":
-        lines.push(`${indent}HTTP_serve(${d(0)}, ${g(1)});`);
-        return "NULL";
-      case "HTTP_serveAsync":
-        return this.emitTempExpr(`HTTP_serveAsync(${d(0)}, ${g(1)})`, lines, indent);
-      case "HTTP_stopServer":
-        lines.push(`${indent}HTTP_stopServer(${g(0)});`);
-        return "NULL";
-      case "HTTP_serverPort":
-        return this.emitTempExpr(`_tl_box_double(HTTP_serverPort(${g(0)}))`, lines, indent);
-      // Async / Thread / Channel / Sync
-      case "Async_spawn":
-        return this.emitTempExpr(`Async_spawn(${g(0)})`, lines, indent);
-      case "Async_resolve":
-        return this.emitTempExpr(`Async_resolve(${g(0)})`, lines, indent);
-      case "Async_await":
-        return this.emitTempExpr(`Async_await(${g(0)})`, lines, indent);
-      case "Async_blockOn":
-        return this.emitTempExpr(`Async_blockOn(${g(0)})`, lines, indent);
-      case "Async_all":
-        return this.emitTempExpr(`Async_all(${g(0)})`, lines, indent);
-      case "Async_race":
-        return this.emitTempExpr(`Async_race(${g(0)})`, lines, indent);
-      case "Async_sleep":
-        return this.emitTempExpr(`Async_sleep(${d(0)})`, lines, indent);
-      case "Async_yieldNow":
-        return this.emitTempExpr("Async_yieldNow()", lines, indent);
-      case "Thread_spawn":
-        return this.emitTempExpr(`Thread_spawn(${g(0)})`, lines, indent);
-      case "Thread_join":
-        return this.emitTempExpr(`Thread_join(${g(0)})`, lines, indent);
-      case "Thread_cpuCount":
-        return this.emitTempExpr("_tl_box_double(Thread_cpuCount())", lines, indent);
-      case "Thread_currentId":
-        return this.emitTempExpr("_tl_box_double(Thread_currentId())", lines, indent);
-      case "Thread_yieldNow":
-        lines.push(`${indent}Thread_yieldNow();`);
-        return "NULL";
-      case "Channel_unbounded":
-        return this.emitTempExpr("Channel_unbounded()", lines, indent);
-      case "Channel_bounded":
-        return this.emitTempExpr(`Channel_bounded(${d(0)})`, lines, indent);
-      case "Channel_send":
-        return this.emitTempExpr(`_tl_box_bool(Channel_send(${g(0)}, ${g(1)}))`, lines, indent);
-      case "Channel_recv":
-        return this.emitTempExpr(`Channel_recv(${g(0)})`, lines, indent);
-      case "Channel_tryRecv":
-        return this.emitTempExpr(`Channel_tryRecv(${g(0)})`, lines, indent);
-      case "Channel_close":
-        lines.push(`${indent}Channel_close(${g(0)});`);
-        return "NULL";
-      case "Channel_isClosed":
-        return this.emitTempExpr(`_tl_box_bool(Channel_isClosed(${g(0)}))`, lines, indent);
-      case "Channel_len":
-        return this.emitTempExpr(`_tl_box_double(Channel_len(${g(0)}))`, lines, indent);
-      case "Sync_newMutex":
-        return this.emitTempExpr(`Sync_newMutex(${g(0)})`, lines, indent);
-      case "Sync_withLock":
-        return this.emitTempExpr(`Sync_withLock(${g(0)}, ${g(1)})`, lines, indent);
-      case "Sync_get":
-        return this.emitTempExpr(`Sync_get(${g(0)})`, lines, indent);
-      case "Sync_set":
-        lines.push(`${indent}Sync_set(${g(0)}, ${g(1)});`);
-        return "NULL";
-      case "Sync_update":
-        return this.emitTempExpr(`Sync_update(${g(0)}, ${g(1)})`, lines, indent);
-      case "Sync_newAtomic":
-        return this.emitTempExpr(`Sync_newAtomic(${d(0)})`, lines, indent);
-      case "Sync_load":
-        return this.emitTempExpr(`_tl_box_double(Sync_load(${g(0)}))`, lines, indent);
-      case "Sync_store":
-        lines.push(`${indent}Sync_store(${g(0)}, ${d(1)});`);
-        return "NULL";
-      case "Sync_add":
-        return this.emitTempExpr(`_tl_box_double(Sync_add(${g(0)}, ${d(1)}))`, lines, indent);
-      case "Sync_compareAndSwap":
-        return this.emitTempExpr(`_tl_box_bool(Sync_compareAndSwap(${g(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
-      // Path stdlib helpers
-      case "Path_join":
-        return this.emitTempExpr(`(void*)Path_join(${s(0)}, ${s(1)})`, lines, indent);
-      case "Path_joinAll":
-        return this.emitTempExpr(`(void*)Path_joinAll(${g(0)})`, lines, indent);
-      case "Path_normalize":
-        return this.emitTempExpr(`(void*)Path_normalize(${s(0)})`, lines, indent);
-      case "Path_dirname":
-        return this.emitTempExpr(`(void*)Path_dirname(${s(0)})`, lines, indent);
-      case "Path_basename":
-        return this.emitTempExpr(`(void*)Path_basename(${s(0)})`, lines, indent);
-      case "Path_extname":
-        return this.emitTempExpr(`(void*)Path_extname(${s(0)})`, lines, indent);
-      case "Path_stem":
-        return this.emitTempExpr(`(void*)Path_stem(${s(0)})`, lines, indent);
-      case "Path_withExt":
-        return this.emitTempExpr(`(void*)Path_withExt(${s(0)}, ${s(1)})`, lines, indent);
-      case "Path_isAbsolute":
-        return this.emitTempExpr(`_tl_box_bool(Path_isAbsolute(${s(0)}))`, lines, indent);
-      case "Path_split":
-        return this.emitTempExpr(`Path_split(${s(0)})`, lines, indent);
-      // Base64 stdlib helpers
-      case "Base64_encode":
-        return this.emitTempExpr(`(void*)Base64_encode(${s(0)})`, lines, indent);
-      case "Base64_decode":
-        return this.emitTempExpr(`(void*)Base64_decode(${s(0)})`, lines, indent);
-      case "Base64_encodeUrl":
-        return this.emitTempExpr(`(void*)Base64_encodeUrl(${s(0)})`, lines, indent);
-      case "Base64_decodeUrl":
-        return this.emitTempExpr(`(void*)Base64_decodeUrl(${s(0)})`, lines, indent);
-      case "Base64_isValid":
-        return this.emitTempExpr(`_tl_box_bool(Base64_isValid(${s(0)}))`, lines, indent);
-      // URL stdlib helpers
-      case "URL_parse":
-        return this.emitTempExpr(`URL_parse(${s(0)})`, lines, indent);
-      case "URL_format":
-        return this.emitTempExpr(`(void*)URL_format(${g(0)})`, lines, indent);
-      case "URL_encode":
-        return this.emitTempExpr(`(void*)URL_encode(${s(0)})`, lines, indent);
-      case "URL_decode":
-        return this.emitTempExpr(`(void*)URL_decode(${s(0)})`, lines, indent);
-      case "URL_parseQuery":
-        return this.emitTempExpr(`URL_parseQuery(${s(0)})`, lines, indent);
-      case "URL_buildQuery":
-        return this.emitTempExpr(`(void*)URL_buildQuery(${g(0)})`, lines, indent);
-      case "URL_getParam":
-        return this.emitTempExpr(`(void*)URL_getParam(${s(0)}, ${s(1)})`, lines, indent);
-      case "URL_hasParam":
-        return this.emitTempExpr(`_tl_box_bool(URL_hasParam(${s(0)}, ${s(1)}))`, lines, indent);
-      case "URL_isValid":
-        return this.emitTempExpr(`_tl_box_bool(URL_isValid(${s(0)}))`, lines, indent);
-      // Time stdlib helpers
-      case "Time_now":
-        return this.emitTempExpr("_tl_box_double(Time_now())", lines, indent);
-      case "Time_nowSeconds":
-        return this.emitTempExpr("_tl_box_double(Time_nowSeconds())", lines, indent);
-      case "Time_fromParts":
-        return this.emitTempExpr(`_tl_box_double(Time_fromParts(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
-      case "Time_year":
-        return this.emitTempExpr(`_tl_box_double(Time_year(${d(0)}))`, lines, indent);
-      case "Time_month":
-        return this.emitTempExpr(`_tl_box_double(Time_month(${d(0)}))`, lines, indent);
-      case "Time_day":
-        return this.emitTempExpr(`_tl_box_double(Time_day(${d(0)}))`, lines, indent);
-      case "Time_hours":
-        return this.emitTempExpr(`_tl_box_double(Time_hours(${d(0)}))`, lines, indent);
-      case "Time_minutes":
-        return this.emitTempExpr(`_tl_box_double(Time_minutes(${d(0)}))`, lines, indent);
-      case "Time_seconds":
-        return this.emitTempExpr(`_tl_box_double(Time_seconds(${d(0)}))`, lines, indent);
-      case "Time_weekday":
-        return this.emitTempExpr(`_tl_box_double(Time_weekday(${d(0)}))`, lines, indent);
-      case "Time_formatIso":
-        return this.emitTempExpr(`(void*)Time_formatIso(${d(0)})`, lines, indent);
-      case "Time_parseIso":
-        return this.emitTempExpr(`_tl_box_double(Time_parseIso(${s(0)}))`, lines, indent);
-      case "Time_addSeconds":
-        return this.emitTempExpr(`_tl_box_double(Time_addSeconds(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Time_addMinutes":
-        return this.emitTempExpr(`_tl_box_double(Time_addMinutes(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Time_addHours":
-        return this.emitTempExpr(`_tl_box_double(Time_addHours(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Time_addDays":
-        return this.emitTempExpr(`_tl_box_double(Time_addDays(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Time_diffMs":
-        return this.emitTempExpr(`_tl_box_double(Time_diffMs(${d(0)}, ${d(1)}))`, lines, indent);
-      case "Time_sleep":
-        lines.push(`${indent}Time_sleep(${d(0)});`);
-        return "NULL";
-      default:
-        return "NULL";
-    }
-  }
-  compileCon(name, args, env, lines, indent) {
-    if (name === "Record") {
-      const rec = this.nextTemp("rec");
-      lines.push(`${indent}void* ${rec} = _tl_record_new();`);
-      for (let i = 0; i + 1 < args.length; i += 2) {
-        const k = this.compileExpr(args[i], env, lines, indent);
-        const v = this.compileExpr(args[i + 1], env, lines, indent);
-        lines.push(`${indent}_tl_record_set(${rec}, _tl_any_to_string(${k}), ${v});`);
-      }
-      return rec;
-    }
-    if (name.startsWith("Tuple") || name === "Array" || name === "List") {
-      const compiled2 = args.map((a) => this.compileExpr(a, env, lines, indent));
-      const argStr2 = compiled2.length > 0 ? `, ${compiled2.join(", ")}` : "";
-      return this.emitTempExpr(`_tl_array_new(${compiled2.length}${argStr2})`, lines, indent);
-    }
-    const info = this.adtCtors.get(name);
-    const tag = info ? info.tagIndex : 0;
-    const compiled = args.map((a) => this.compileExpr(a, env, lines, indent));
-    const argStr = compiled.length > 0 ? `, ${compiled.join(", ")}` : "";
-    return this.emitTempExpr(`_tl_adt_new_named(${tag}, ${this.cStringLiteral(name)}, ${compiled.length}${argStr})`, lines, indent);
-  }
-  compileCase(scrutinee, arms, env, lines, indent) {
-    const scr = this.compileExpr(scrutinee, env, lines, indent);
-    const res = this.nextTemp("match_res");
-    const matched = this.nextTemp("matched");
-    lines.push(`${indent}void* ${res} = NULL;`);
-    lines.push(`${indent}bool ${matched} = false;`);
-    for (const arm of arms) {
-      const armEnv = new Map(env);
-      const inner = `${indent}  `;
-      const conds = [];
-      const bindLines = [];
-      const pat = this.armToPattern(arm);
-      this.compilePattern(pat, scr, armEnv, conds, bindLines);
-      lines.push(`${indent}if (!${matched}) {`);
-      const condExpr = conds.length > 0 ? conds.join(" && ") : "true";
-      lines.push(`${inner}if (${condExpr}) {`);
-      for (const bl of bindLines) lines.push(`${inner}  ${bl}`);
-      let guardOk = "true";
-      if (arm.guard) {
-        const gVal = this.compileExpr(arm.guard, armEnv, lines, `${inner}  `);
-        guardOk = `_tl_unbox_bool(${gVal})`;
-      }
-      lines.push(`${inner}  if (${guardOk}) {`);
-      const bodyLines = [];
-      const armRes = this.compileExpr(arm.body, armEnv, bodyLines, `${inner}    `);
-      for (const bl of bodyLines) lines.push(bl);
-      lines.push(`${inner}    ${res} = ${armRes};`);
-      lines.push(`${inner}    ${matched} = true;`);
-      lines.push(`${inner}  }`);
-      lines.push(`${inner}}`);
-      lines.push(`${indent}}`);
-    }
-    lines.push(`${indent}(void)${matched};`);
-    return res;
-  }
-  armToPattern(arm) {
-    if (arm.patternTree) return arm.patternTree;
-    if (arm.patternKind === "wildcard" || arm.constructorName === "_") {
-      return { kind: "wildcard" };
-    }
-    if (arm.patternKind === "literal") {
-      return { kind: "literal", value: arm.literalValue ?? null };
-    }
-    if (arm.patternKind === "var" && arm.boundVars.length === 1) {
-      return { kind: "var", name: arm.boundVars[0] };
-    }
-    if (arm.patternKind === "record" && arm.recordFields) {
-      return { kind: "record", fields: arm.recordFields };
-    }
-    if (arm.patternKind === "tuple") {
-      return { kind: "tuple", elements: arm.boundVars.map((v) => ({ kind: "var", name: v })) };
-    }
-    return {
-      kind: "ctor",
-      name: arm.constructorName,
-      args: arm.boundVars.map((v) => ({ kind: "var", name: v }))
-    };
-  }
-  compilePattern(pat, target, env, conds, bindLines) {
-    switch (pat.kind) {
-      case "wildcard":
-        return;
-      case "var": {
-        if (pat.name === "_") return;
-        const v = this.nextTemp("pv");
-        bindLines.push(`void* ${v} = ${target};`);
-        bindLines.push(`(void)${v};`);
-        env.set(pat.name, { cName: v, isCell: false });
-        return;
-      }
-      case "literal": {
-        if (pat.value === null) {
-          conds.push(`(${target} == NULL)`);
-        } else if (typeof pat.value === "boolean") {
-          conds.push(`_tl_eq_any(${target}, _tl_box_bool(${pat.value ? "true" : "false"}))`);
-        } else if (typeof pat.value === "number") {
-          conds.push(`_tl_eq_any(${target}, _tl_box_double(${Number.isInteger(pat.value) ? `${pat.value}.0` : pat.value}))`);
-        } else {
-          conds.push(`_tl_eq_any(${target}, (void*)${this.cStringLiteral(pat.value)})`);
+      generate(program) {
+        this.tempCounter = 0;
+        this.lambdaCounter = 0;
+        this.fnCNameMap.clear();
+        this.fnArityMap.clear();
+        this.fnWrapperMap.clear();
+        this.globalCNameMap.clear();
+        this.externSigs.clear();
+        this.adtCtors.clear();
+        this.helperProtos = [];
+        this.helperDefs = [];
+        this.inMain = false;
+        this.switchFallFlagStack = [];
+        if (program.adtConstructors) {
+          for (const [k, v] of Object.entries(program.adtConstructors)) {
+            this.adtCtors.set(k, v);
+          }
         }
-        return;
-      }
-      case "ctor": {
-        const info = this.adtCtors.get(pat.name);
-        if (info) {
-          conds.push(`(_tl_adt_tag(${target}) == ${info.tagIndex})`);
+        for (const ext of program.externDecls || []) {
+          this.externSigs.set(ext.name, this.buildExternSig(ext));
         }
-        for (let i = 0; i < pat.args.length; i++) {
-          this.compilePattern(pat.args[i], `_tl_adt_field(${target}, ${i})`, env, conds, bindLines);
+        const usedFnNames = /* @__PURE__ */ new Set();
+        for (const decl of program.decls) {
+          const base = `tl_fn_${this.sanitize(decl.name)}`;
+          let candidate = base;
+          let idx = 1;
+          while (usedFnNames.has(candidate)) {
+            candidate = `${base}_${idx++}`;
+          }
+          usedFnNames.add(candidate);
+          this.fnCNameMap.set(decl.name, candidate);
+          this.fnArityMap.set(decl.name, decl.params.length);
         }
-        return;
-      }
-      case "tuple": {
-        conds.push(`((int64_t)len(${target}) == ${pat.elements.length})`);
-        for (let i = 0; i < pat.elements.length; i++) {
-          this.compilePattern(pat.elements[i], `_tl_index_get(${target}, _tl_box_double(${i}.0))`, env, conds, bindLines);
+        const declFreeVars = /* @__PURE__ */ new Set();
+        for (const decl of program.decls) {
+          const bound = new Set(decl.params.map((p) => p.name));
+          for (const fv of this.collectFreeVars(decl.body, bound)) {
+            declFreeVars.add(fv);
+          }
         }
-        return;
+        const usedGlobalNames = /* @__PURE__ */ new Set();
+        const registerGlobal = (name) => {
+          if (!declFreeVars.has(name) || this.globalCNameMap.has(name)) return;
+          const base = `tl_g_${this.sanitize(name)}`;
+          let candidate = base;
+          let idx = 1;
+          while (usedGlobalNames.has(candidate)) {
+            candidate = `${base}_${idx++}`;
+          }
+          usedGlobalNames.add(candidate);
+          this.globalCNameMap.set(name, candidate);
+        };
+        for (const g of program.globalNames || []) registerGlobal(g);
+        let scan = program.mainExpr;
+        while (scan && scan.kind === "e_let") {
+          if (scan.isGlobal) registerGlobal(scan.name);
+          scan = scan.body;
+        }
+        const userProtos = [];
+        const userDefs = [];
+        for (const decl of program.decls) {
+          const cName = this.fnCNameMap.get(decl.name);
+          const params = decl.params.map((_, i) => `void* _p${i}`);
+          userProtos.push(`static TL_MAYBE_UNUSED void* ${cName}(${params.length > 0 ? params.join(", ") : "void"});`);
+        }
+        for (const decl of program.decls) {
+          userDefs.push(this.compileDecl(decl));
+        }
+        const mainBody = this.compileMain(program.mainExpr);
+        const out = [
+          "/* ============================================================================",
+          " * Generated by TypeLang Core-to-C11 Code Generator",
+          " * Strict ISO C11 backed by runtime/tl_llvm_runtime.{h,c}",
+          " * ============================================================================ */",
+          "#include <stdbool.h>",
+          "#include <stddef.h>",
+          "#include <stdint.h>",
+          "#include <stdio.h>",
+          "#include <stdlib.h>",
+          "#include <string.h>",
+          "#include <math.h>",
+          '#include "tl_llvm_runtime.h"',
+          "",
+          "#if defined(__GNUC__) || defined(__clang__)",
+          "#define TL_MAYBE_UNUSED __attribute__((unused))",
+          "#else",
+          "#define TL_MAYBE_UNUSED",
+          "#endif",
+          ""
+        ];
+        const emittedExterns = /* @__PURE__ */ new Set();
+        const externLines = [];
+        for (const sig of this.externSigs.values()) {
+          if (BUILTIN_C_SYMBOLS.has(sig.cSymbol) || emittedExterns.has(sig.cSymbol)) continue;
+          emittedExterns.add(sig.cSymbol);
+          const pList = sig.paramTypes.length > 0 ? sig.paramTypes.join(", ") : "void";
+          externLines.push(`extern ${sig.retType} ${sig.cSymbol}(${pList});`);
+        }
+        if (externLines.length > 0) {
+          out.push("/* Extern C FFI Declarations */");
+          out.push(...externLines);
+          out.push("");
+        }
+        if (this.globalCNameMap.size > 0) {
+          out.push("/* Top-level globals */");
+          for (const [, cGlob] of this.globalCNameMap) {
+            out.push(`static void* ${cGlob} = NULL;`);
+          }
+          out.push("");
+        }
+        if (userProtos.length > 0) {
+          out.push("/* Forward declarations */");
+          out.push(...userProtos);
+          out.push("");
+        }
+        if (this.helperProtos.length > 0) {
+          out.push("/* Lambda & closure wrappers */");
+          out.push(...this.helperProtos);
+          out.push("");
+        }
+        if (this.helperDefs.length > 0) {
+          out.push(...this.helperDefs);
+          out.push("");
+        }
+        if (userDefs.length > 0) {
+          out.push(...userDefs);
+          out.push("");
+        }
+        out.push(mainBody);
+        out.push("");
+        return out.join("\n");
       }
-      case "record": {
-        for (const f of pat.fields) {
-          const expr = `_tl_record_get(${target}, ${this.cStringLiteral(f.name)})`;
-          if (f.subPattern) {
-            this.compilePattern(f.subPattern, expr, env, conds, bindLines);
+      compileDecl(decl) {
+        this.inMain = false;
+        const cName = this.fnCNameMap.get(decl.name);
+        const paramNames = decl.params.map((_, i) => `_p${i}`);
+        const sig = `static TL_MAYBE_UNUSED void* ${cName}(${paramNames.length > 0 ? paramNames.map((p) => `void* ${p}`).join(", ") : "void"})`;
+        const bodyLines = [];
+        const env = /* @__PURE__ */ new Map();
+        const captured = this.collectCapturedVars(decl.body);
+        const assigned = this.collectAssignedVars(decl.body);
+        for (let i = 0; i < decl.params.length; i++) {
+          const pName = decl.params[i].name;
+          const rawParam = paramNames[i];
+          if (captured.has(pName) && assigned.has(pName)) {
+            const cellVar = this.nextTemp("cell");
+            bodyLines.push(`  void* ${cellVar} = _tl_cell_new(${rawParam});`);
+            env.set(pName, { cName: cellVar, isCell: true });
           } else {
-            const v = this.nextTemp("pf");
-            bindLines.push(`void* ${v} = ${expr};`);
-            bindLines.push(`(void)${v};`);
-            env.set(f.bindName || f.name, { cName: v, isCell: false });
+            bodyLines.push(`  (void)${rawParam};`);
+            env.set(pName, { cName: rawParam, isCell: false });
           }
         }
-        return;
+        const res = this.compileExpr(decl.body, env, bodyLines, "  ");
+        bodyLines.push(`  return ${res};`);
+        return `${sig} {
+${bodyLines.join("\n")}
+}`;
       }
-      case "as": {
-        const v = this.nextTemp("pa");
-        bindLines.push(`void* ${v} = ${target};`);
-        bindLines.push(`(void)${v};`);
-        env.set(pat.name, { cName: v, isCell: false });
-        this.compilePattern(pat.inner, target, env, conds, bindLines);
-        return;
+      compileMain(mainExpr) {
+        this.inMain = true;
+        const lines = [];
+        lines.push("  tl_set_args(argc, argv);");
+        if (mainExpr) {
+          const res = this.compileExpr(mainExpr, /* @__PURE__ */ new Map(), lines, "  ");
+          lines.push(`  (void)${res};`);
+        }
+        lines.push("  return 0;");
+        return `int main(int argc, char** argv) {
+${lines.join("\n")}
+}`;
       }
-    }
-  }
-  compilePrim(op, args, env, lines, indent) {
-    switch (op) {
-      case "+":
-        return this.emitTempExpr(
-          `_tl_add_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "-":
-        return this.emitTempExpr(
-          `_tl_sub_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "*":
-        return this.emitTempExpr(
-          `_tl_mul_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "/":
-        return this.emitTempExpr(
-          `_tl_div_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "%":
-        return this.emitTempExpr(
-          `_tl_mod_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "**":
-        return this.emitTempExpr(
-          `_tl_pow_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "neg":
-        return this.emitTempExpr(`_tl_neg_any(${this.compileExpr(args[0], env, lines, indent)})`, lines, indent);
-      case "!":
-        return this.emitTempExpr(`_tl_box_bool(!_tl_unbox_bool(${this.compileExpr(args[0], env, lines, indent)}))`, lines, indent);
-      case "==":
-      case "===":
-        return this.emitTempExpr(
-          `_tl_eq_box(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "!=":
-      case "!==":
-        return this.emitTempExpr(
-          `_tl_neq_box(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "<":
-        return this.emitTempExpr(
-          `_tl_lt_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "<=":
-        return this.emitTempExpr(
-          `_tl_le_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case ">":
-        return this.emitTempExpr(
-          `_tl_gt_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case ">=":
-        return this.emitTempExpr(
-          `_tl_ge_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
-          lines,
-          indent
-        );
-      case "&&": {
-        const res = this.nextTemp("and");
-        const lhs = this.compileExpr(args[0], env, lines, indent);
-        lines.push(`${indent}void* ${res} = _tl_box_bool(false);`);
-        lines.push(`${indent}if (_tl_unbox_bool(${lhs})) {`);
-        const rhs = this.compileExpr(args[1], env, lines, `${indent}  `);
-        lines.push(`${indent}  ${res} = _tl_box_bool(_tl_unbox_bool(${rhs}));`);
-        lines.push(`${indent}}`);
-        return res;
-      }
-      case "||": {
-        const res = this.nextTemp("or");
-        const lhs = this.compileExpr(args[0], env, lines, indent);
-        lines.push(`${indent}void* ${res} = _tl_box_bool(true);`);
-        lines.push(`${indent}if (!_tl_unbox_bool(${lhs})) {`);
-        const rhs = this.compileExpr(args[1], env, lines, `${indent}  `);
-        lines.push(`${indent}  ${res} = _tl_box_bool(_tl_unbox_bool(${rhs}));`);
-        lines.push(`${indent}}`);
-        return res;
-      }
-      case "range":
-      case "range_inclusive": {
-        const s = this.compileExpr(args[0], env, lines, indent);
-        const e = this.compileExpr(args[1], env, lines, indent);
-        return this.emitTempExpr(
-          `_tl_range(_tl_unbox_double(${s}), _tl_unbox_double(${e}), ${op === "range_inclusive" ? "true" : "false"})`,
-          lines,
-          indent
-        );
-      }
-      case "assign": {
-        const target = args[0];
-        const rhs = this.compileExpr(args[1], env, lines, indent);
-        const targetName = target?.kind === "e_lit" && typeof target.value === "string" ? target.value : target?.kind === "e_var" ? target.name : null;
-        if (targetName) {
-          if (env.has(targetName)) {
-            const b = env.get(targetName);
-            if (b.isCell) {
-              lines.push(`${indent}_tl_cell_set(${b.cName}, ${rhs});`);
-            } else {
-              lines.push(`${indent}${b.cName} = ${rhs};`);
+      compileExpr(expr, env, lines, indent) {
+        switch (expr.kind) {
+          case "e_lit":
+            return this.emitLiteral(expr.value, lines, indent);
+          case "e_var": {
+            if (expr.name === "Math_PI") {
+              return this.emitTempExpr("_tl_box_double(3.14159265358979323846)", lines, indent);
             }
-          } else if (this.globalCNameMap.has(targetName)) {
-            lines.push(`${indent}${this.globalCNameMap.get(targetName)} = ${rhs};`);
+            if (expr.name === "Path_sep") {
+              return this.emitTempExpr('(void*)"/"', lines, indent);
+            }
+            if (expr.name in RAYLIB_COLOR_CONSTANTS) {
+              return this.emitTempExpr(`(void*)${this.cStringLiteral(RAYLIB_COLOR_CONSTANTS[expr.name])}`, lines, indent);
+            }
+            if (expr.name in RAYLIB_KEY_CONSTANTS) {
+              const kv = RAYLIB_KEY_CONSTANTS[expr.name];
+              return this.emitTempExpr(`_tl_box_double(${Number.isInteger(kv) ? `${kv}.0` : String(kv)})`, lines, indent);
+            }
+            if (env.has(expr.name)) {
+              const b = env.get(expr.name);
+              return b.isCell ? this.emitTempExpr(`_tl_cell_get(${b.cName})`, lines, indent) : b.cName;
+            }
+            if (this.globalCNameMap.has(expr.name)) {
+              return this.globalCNameMap.get(expr.name);
+            }
+            if (this.fnCNameMap.has(expr.name)) {
+              return this.ensureFnClosureWrapper(expr.name, lines, indent);
+            }
+            if (this.externSigs.has(expr.name)) {
+              return this.ensureExternClosureWrapper(this.externSigs.get(expr.name), lines, indent);
+            }
+            if (this.adtCtors.has(expr.name)) {
+              const info = this.adtCtors.get(expr.name);
+              if (info.arity === 0) {
+                return this.emitTempExpr(`_tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, 0)`, lines, indent);
+              }
+              return this.ensureCtorClosureWrapper(info, lines, indent);
+            }
+            const builtinWrap = this.ensureBuiltinClosureWrapper(expr.name, lines, indent);
+            if (builtinWrap) {
+              return builtinWrap;
+            }
+            if (this.isZeroArgBuiltin(expr.name)) {
+              return this.emitBuiltinCall(expr.name, [], env, lines, indent);
+            }
+            return "NULL";
+          }
+          case "e_let": {
+            if (!expr.isGlobal && this.isLocalFnValue(expr.val)) {
+              const chain = [];
+              let cur = expr;
+              while (cur.kind === "e_let" && !cur.isGlobal && this.isLocalFnValue(cur.val)) {
+                chain.push({ name: cur.name, val: cur.val, isMut: cur.isMut });
+                cur = cur.body;
+              }
+              const chainNames = new Set(chain.map((b) => b.name));
+              const recNames = /* @__PURE__ */ new Set();
+              for (const b of chain) {
+                const fvs = this.collectFreeVars(b.val, /* @__PURE__ */ new Set());
+                for (const fv of fvs) {
+                  if (chainNames.has(fv)) recNames.add(fv);
+                }
+              }
+              if (recNames.size > 0) {
+                const nextEnv2 = new Map(env);
+                const preCells = /* @__PURE__ */ new Map();
+                for (const b of chain) {
+                  if (recNames.has(b.name)) {
+                    const cellVar = this.nextTemp("cell");
+                    lines.push(`${indent}void* ${cellVar} = _tl_cell_new(NULL);`);
+                    nextEnv2.set(b.name, { cName: cellVar, isCell: true });
+                    preCells.set(b.name, cellVar);
+                  }
+                }
+                const bodyAssigned = this.collectAssignedVars(cur);
+                const bodyCaptured = this.collectCapturedVars(cur);
+                for (const b of chain) {
+                  const compiledVal = this.compileExpr(b.val, nextEnv2, lines, indent);
+                  if (preCells.has(b.name)) {
+                    lines.push(`${indent}_tl_cell_set(${preCells.get(b.name)}, ${compiledVal});`);
+                  } else {
+                    const needCell2 = (Boolean(b.isMut) || bodyAssigned.has(b.name)) && bodyCaptured.has(b.name);
+                    if (needCell2) {
+                      const cellVar = this.nextTemp("cell");
+                      lines.push(`${indent}void* ${cellVar} = _tl_cell_new(${compiledVal});`);
+                      nextEnv2.set(b.name, { cName: cellVar, isCell: true });
+                    } else {
+                      const v = this.nextTemp("v");
+                      lines.push(`${indent}void* ${v} = ${compiledVal};`);
+                      lines.push(`${indent}(void)${v};`);
+                      nextEnv2.set(b.name, { cName: v, isCell: false });
+                    }
+                  }
+                }
+                return this.compileExpr(cur, nextEnv2, lines, indent);
+              }
+            }
+            const val = this.compileExpr(expr.val, env, lines, indent);
+            if (expr.isGlobal && this.globalCNameMap.has(expr.name)) {
+              const g = this.globalCNameMap.get(expr.name);
+              lines.push(`${indent}${g} = ${val};`);
+              return this.compileExpr(expr.body, env, lines, indent);
+            }
+            const needCell = (Boolean(expr.isMut) || this.collectAssignedVars(expr.body).has(expr.name)) && this.collectCapturedVars(expr.body).has(expr.name);
+            const nextEnv = new Map(env);
+            if (needCell) {
+              const cellVar = this.nextTemp("cell");
+              lines.push(`${indent}void* ${cellVar} = _tl_cell_new(${val});`);
+              nextEnv.set(expr.name, { cName: cellVar, isCell: true });
+            } else {
+              const v = this.nextTemp("v");
+              lines.push(`${indent}void* ${v} = ${val};`);
+              lines.push(`${indent}(void)${v};`);
+              nextEnv.set(expr.name, { cName: v, isCell: false });
+            }
+            return this.compileExpr(expr.body, nextEnv, lines, indent);
+          }
+          case "e_lam": {
+            return this.compileLambda(expr, env, lines, indent);
+          }
+          case "e_app": {
+            const { callee, args } = this.unrollApp(expr);
+            return this.compileCall(callee, args, env, lines, indent);
+          }
+          case "e_con": {
+            return this.compileCon(expr.name, expr.args, env, lines, indent);
+          }
+          case "e_case": {
+            return this.compileCase(expr.scrutinee, expr.arms, env, lines, indent);
+          }
+          case "e_prim": {
+            return this.compilePrim(expr.op, expr.args, env, lines, indent);
           }
         }
-        return rhs;
       }
-      case "field_get": {
-        const obj = this.compileExpr(args[0], env, lines, indent);
-        const key = this.compileExpr(args[1], env, lines, indent);
-        return this.emitTempExpr(`_tl_record_get(${obj}, _tl_any_to_string(${key}))`, lines, indent);
-      }
-      case "field_assign": {
-        const obj = this.compileExpr(args[0], env, lines, indent);
-        const key = this.compileExpr(args[1], env, lines, indent);
-        const val = this.compileExpr(args[2], env, lines, indent);
-        lines.push(`${indent}_tl_record_set(${obj}, _tl_any_to_string(${key}), ${val});`);
-        return val;
-      }
-      case "record_update": {
-        const base = this.compileExpr(args[0], env, lines, indent);
-        const copy = this.nextTemp("rec");
-        lines.push(`${indent}void* ${copy} = _tl_record_new();`);
-        lines.push(`${indent}_tl_record_copy(${copy}, ${base});`);
-        for (let i = 1; i + 1 < args.length; i += 2) {
-          const k = this.compileExpr(args[i], env, lines, indent);
-          const v = this.compileExpr(args[i + 1], env, lines, indent);
-          lines.push(`${indent}_tl_record_set(${copy}, _tl_any_to_string(${k}), ${v});`);
+      emitLiteral(value, lines, indent) {
+        if (value === null || value === void 0) return "NULL";
+        if (typeof value === "boolean") {
+          return this.emitTempExpr(`_tl_box_bool(${value ? "true" : "false"})`, lines, indent);
         }
-        return copy;
+        if (typeof value === "number") {
+          const lit = Number.isFinite(value) ? Number.isInteger(value) ? `${value}.0` : String(value) : Number.isNaN(value) ? "NAN" : value > 0 ? "INFINITY" : "-INFINITY";
+          return this.emitTempExpr(`_tl_box_double(${lit})`, lines, indent);
+        }
+        return this.emitTempExpr(`(void*)${this.cStringLiteral(value)}`, lines, indent);
       }
-      case "index": {
-        const target = this.compileExpr(args[0], env, lines, indent);
-        const idx = this.compileExpr(args[1], env, lines, indent);
-        return this.emitTempExpr(`_tl_index_get(${target}, ${idx})`, lines, indent);
+      compileLambda(expr, env, lines, indent) {
+        const params = [];
+        let cur = expr;
+        while (cur.kind === "e_lam") {
+          params.push(cur.param);
+          const stop = Boolean(cur.isGroupEnd);
+          cur = cur.body;
+          if (stop) break;
+        }
+        const body = cur;
+        const boundSet = new Set(params);
+        const freeSet = this.collectFreeVars(body, boundSet);
+        const captures = [];
+        for (const fv of freeSet) {
+          if (env.has(fv)) {
+            captures.push({ name: fv, binding: env.get(fv) });
+          }
+        }
+        const lamName = `_tl_lam_${this.lambdaCounter++}`;
+        const cParams = ["void* _env", ...params.map((_, i) => `void* _p${i}`)];
+        this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${lamName}(${cParams.join(", ")});`);
+        const lamLines = ["  (void)_env;"];
+        const lamEnv = /* @__PURE__ */ new Map();
+        for (let i = 0; i < captures.length; i++) {
+          const cap = captures[i];
+          const slotVar = this.nextTemp("cap");
+          lamLines.push(`  void* ${slotVar} = _tl_env_get(_env, ${i});`);
+          lamEnv.set(cap.name, { cName: slotVar, isCell: cap.binding.isCell });
+        }
+        const innerCaptured = this.collectCapturedVars(body);
+        const innerAssigned = this.collectAssignedVars(body);
+        for (let i = 0; i < params.length; i++) {
+          const pName = params[i];
+          const rawParam = `_p${i}`;
+          if (innerCaptured.has(pName) && innerAssigned.has(pName)) {
+            const cellVar = this.nextTemp("cell");
+            lamLines.push(`  void* ${cellVar} = _tl_cell_new(${rawParam});`);
+            lamEnv.set(pName, { cName: cellVar, isCell: true });
+          } else {
+            lamLines.push(`  (void)${rawParam};`);
+            lamEnv.set(pName, { cName: rawParam, isCell: false });
+          }
+        }
+        const savedInMain = this.inMain;
+        const savedStack = this.switchFallFlagStack;
+        this.inMain = false;
+        this.switchFallFlagStack = [];
+        const res = this.compileExpr(body, lamEnv, lamLines, "  ");
+        this.inMain = savedInMain;
+        this.switchFallFlagStack = savedStack;
+        lamLines.push(`  return ${res};`);
+        this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${lamName}(${cParams.join(", ")}) {
+${lamLines.join("\n")}
+}`);
+        if (captures.length === 0) {
+          return this.emitTempExpr(`_tl_make_closure((void*)${lamName}, NULL)`, lines, indent);
+        }
+        const envVar = this.nextTemp("env");
+        lines.push(`${indent}void* ${envVar} = _tl_env_alloc(${captures.length});`);
+        for (let i = 0; i < captures.length; i++) {
+          lines.push(`${indent}_tl_env_set(${envVar}, ${i}, ${captures[i].binding.cName});`);
+        }
+        return this.emitTempExpr(`_tl_make_closure((void*)${lamName}, ${envVar})`, lines, indent);
       }
-      case "index_assign": {
-        const target = this.compileExpr(args[0], env, lines, indent);
-        const idx = this.compileExpr(args[1], env, lines, indent);
-        const val = this.compileExpr(args[2], env, lines, indent);
-        lines.push(`${indent}_tl_index_set(${target}, ${idx}, ${val});`);
-        return val;
+      ensureFnClosureWrapper(fnName, lines, indent) {
+        if (!this.fnWrapperMap.has(fnName)) {
+          const cName = this.fnCNameMap.get(fnName);
+          const arity = this.fnArityMap.get(fnName) ?? 0;
+          const wrapName = `_tl_wrap_${cName}`;
+          const args = Array.from({ length: arity }, (_, i) => `_p${i}`);
+          const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
+          this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
+          this.helperDefs.push(
+            `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
+  (void)_env;
+  return ${cName}(${args.join(", ")});
+}`
+          );
+          this.fnWrapperMap.set(fnName, wrapName);
+        }
+        const wrap = this.fnWrapperMap.get(fnName);
+        return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
       }
-      case "make_method": {
-        const clos = this.compileExpr(args[0], env, lines, indent);
-        return this.emitTempExpr(`_tl_mark_method(${clos})`, lines, indent);
+      ensureCtorClosureWrapper(info, lines, indent) {
+        const key = `__ctor_${info.name}`;
+        if (!this.fnWrapperMap.has(key)) {
+          const wrapName = `_tl_ctor_${this.sanitize(info.name)}`;
+          const args = Array.from({ length: info.arity }, (_, i) => `_p${i}`);
+          const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
+          this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
+          const callArgs = args.length > 0 ? `, ${args.join(", ")}` : "";
+          this.helperDefs.push(
+            `static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
+  (void)_env;
+  return _tl_adt_new_named(${info.tagIndex}, ${this.cStringLiteral(info.name)}, ${info.arity}${callArgs});
+}`
+          );
+          this.fnWrapperMap.set(key, wrapName);
+        }
+        const wrap = this.fnWrapperMap.get(key);
+        return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
       }
-      case "method_call": {
-        const obj = this.compileExpr(args[0], env, lines, indent);
-        const methodName = args[1].kind === "e_lit" && typeof args[1].value === "string" ? args[1].value : "";
-        const callArgs = args.slice(2).map((a) => this.compileExpr(a, env, lines, indent));
-        const extra = callArgs.length > 0 ? `, ${callArgs.join(", ")}` : "";
-        return this.emitTempExpr(
-          `_tl_call_member(${obj}, ${this.cStringLiteral(methodName)}, ${callArgs.length}${extra})`,
-          lines,
-          indent
-        );
+      ensureExternClosureWrapper(sig, lines, indent) {
+        const key = `__extern_${sig.name}`;
+        if (!this.fnWrapperMap.has(key)) {
+          const wrapName = `_tl_ext_wrap_${this.sanitize(sig.name)}`;
+          const args = Array.from({ length: sig.paramTypes.length }, (_, i) => `_p${i}`);
+          const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
+          const marshaled = args.map((a, i) => this.marshalToExternArg(a, sig.paramTypes[i]));
+          const callExpr = `${sig.cSymbol}(${marshaled.join(", ")})`;
+          let body;
+          if (sig.retType === "void") {
+            body = `  (void)_env;
+  ${callExpr};
+  return NULL;`;
+          } else if (sig.retType === "double" || sig.retType === "float" || sig.retType === "int32_t" || sig.retType === "int64_t") {
+            body = `  (void)_env;
+  return _tl_box_double((double)(${callExpr}));`;
+          } else if (sig.retType === "bool") {
+            body = `  (void)_env;
+  return _tl_box_bool(${callExpr});`;
+          } else {
+            body = `  (void)_env;
+  return (void*)(${callExpr});`;
+          }
+          this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
+          this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
+${body}
+}`);
+          this.fnWrapperMap.set(key, wrapName);
+        }
+        const wrap = this.fnWrapperMap.get(key);
+        return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
       }
-      case "if": {
-        const res = this.nextTemp("if");
-        const cond = this.compileExpr(args[0], env, lines, indent);
-        lines.push(`${indent}void* ${res} = NULL;`);
-        lines.push(`${indent}if (_tl_unbox_bool(${cond})) {`);
-        const tVal = this.compileExpr(args[1], env, lines, `${indent}  `);
-        lines.push(`${indent}  ${res} = ${tVal};`);
-        lines.push(`${indent}} else {`);
-        const eVal = this.compileExpr(args[2] ?? { kind: "e_lit", value: null }, env, lines, `${indent}  `);
-        lines.push(`${indent}  ${res} = ${eVal};`);
-        lines.push(`${indent}}`);
-        return res;
+      ensureBuiltinClosureWrapper(name, lines, indent) {
+        const specs = {
+          IO_readLine: { params: [], call: () => "IO_readLine()", ret: "const char*" },
+          IO_readAll: { params: [], call: () => "IO_readAll()", ret: "const char*" },
+          IO_prompt: { params: ["const char*"], call: (a) => `IO_prompt(${a[0]})`, ret: "const char*" },
+          IO_eprintln: { params: ["const char*"], call: (a) => `IO_eprintln(${a[0]})`, ret: "void" },
+          String_trim: { params: ["const char*"], call: (a) => `String_trim(${a[0]})`, ret: "const char*" },
+          String_toUpperCase: { params: ["const char*"], call: (a) => `String_toUpperCase(${a[0]})`, ret: "const char*" },
+          String_toLowerCase: { params: ["const char*"], call: (a) => `String_toLowerCase(${a[0]})`, ret: "const char*" },
+          String_isEmpty: { params: ["const char*"], call: (a) => `String_isEmpty(${a[0]})`, ret: "bool" },
+          Math_abs: { params: ["double"], call: (a) => `Math_abs(${a[0]})`, ret: "double" },
+          Math_sqrt: { params: ["double"], call: (a) => `Math_sqrt(${a[0]})`, ret: "double" },
+          Math_floor: { params: ["double"], call: (a) => `Math_floor(${a[0]})`, ret: "double" },
+          Math_ceil: { params: ["double"], call: (a) => `Math_ceil(${a[0]})`, ret: "double" },
+          Math_round: { params: ["double"], call: (a) => `Math_round(${a[0]})`, ret: "double" },
+          Option_Some: { params: ["void*"], call: (a) => `Option_Some(${a[0]})`, ret: "void*" },
+          Result_Ok: { params: ["void*"], call: (a) => `Result_Ok(${a[0]})`, ret: "void*" },
+          Result_Err: { params: ["void*"], call: (a) => `Result_Err(${a[0]})`, ret: "void*" },
+          Either_Left: { params: ["void*"], call: (a) => `Either_Left(${a[0]})`, ret: "void*" },
+          Either_Right: { params: ["void*"], call: (a) => `Either_Right(${a[0]})`, ret: "void*" },
+          Either_fold: { params: ["void*", "void*", "void*"], call: (a) => `Either_fold(${a[0]}, ${a[1]}, ${a[2]})`, ret: "void*" },
+          Path_normalize: { params: ["const char*"], call: (a) => `Path_normalize(${a[0]})`, ret: "const char*" },
+          Path_dirname: { params: ["const char*"], call: (a) => `Path_dirname(${a[0]})`, ret: "const char*" },
+          Path_basename: { params: ["const char*"], call: (a) => `Path_basename(${a[0]})`, ret: "const char*" },
+          Path_extname: { params: ["const char*"], call: (a) => `Path_extname(${a[0]})`, ret: "const char*" },
+          Path_stem: { params: ["const char*"], call: (a) => `Path_stem(${a[0]})`, ret: "const char*" },
+          Path_isAbsolute: { params: ["const char*"], call: (a) => `Path_isAbsolute(${a[0]})`, ret: "bool" },
+          Path_split: { params: ["const char*"], call: (a) => `Path_split(${a[0]})`, ret: "void*" },
+          Path_joinAll: { params: ["void*"], call: (a) => `Path_joinAll(${a[0]})`, ret: "const char*" },
+          Path_join: { params: ["const char*", "const char*"], call: (a) => `Path_join(${a[0]}, ${a[1]})`, ret: "const char*" },
+          Path_withExt: { params: ["const char*", "const char*"], call: (a) => `Path_withExt(${a[0]}, ${a[1]})`, ret: "const char*" },
+          Base64_encode: { params: ["const char*"], call: (a) => `Base64_encode(${a[0]})`, ret: "const char*" },
+          Base64_decode: { params: ["const char*"], call: (a) => `Base64_decode(${a[0]})`, ret: "const char*" },
+          Base64_encodeUrl: { params: ["const char*"], call: (a) => `Base64_encodeUrl(${a[0]})`, ret: "const char*" },
+          Base64_decodeUrl: { params: ["const char*"], call: (a) => `Base64_decodeUrl(${a[0]})`, ret: "const char*" },
+          Base64_isValid: { params: ["const char*"], call: (a) => `Base64_isValid(${a[0]})`, ret: "bool" },
+          URL_parse: { params: ["const char*"], call: (a) => `URL_parse(${a[0]})`, ret: "void*" },
+          URL_format: { params: ["void*"], call: (a) => `URL_format(${a[0]})`, ret: "const char*" },
+          URL_encode: { params: ["const char*"], call: (a) => `URL_encode(${a[0]})`, ret: "const char*" },
+          URL_decode: { params: ["const char*"], call: (a) => `URL_decode(${a[0]})`, ret: "const char*" },
+          URL_parseQuery: { params: ["const char*"], call: (a) => `URL_parseQuery(${a[0]})`, ret: "void*" },
+          URL_buildQuery: { params: ["void*"], call: (a) => `URL_buildQuery(${a[0]})`, ret: "const char*" },
+          URL_getParam: { params: ["const char*", "const char*"], call: (a) => `URL_getParam(${a[0]}, ${a[1]})`, ret: "const char*" },
+          URL_hasParam: { params: ["const char*", "const char*"], call: (a) => `URL_hasParam(${a[0]}, ${a[1]})`, ret: "bool" },
+          URL_isValid: { params: ["const char*"], call: (a) => `URL_isValid(${a[0]})`, ret: "bool" },
+          Time_now: { params: [], call: () => "Time_now()", ret: "double" },
+          Time_nowSeconds: { params: [], call: () => "Time_nowSeconds()", ret: "double" },
+          Time_year: { params: ["double"], call: (a) => `Time_year(${a[0]})`, ret: "double" },
+          Time_month: { params: ["double"], call: (a) => `Time_month(${a[0]})`, ret: "double" },
+          Time_day: { params: ["double"], call: (a) => `Time_day(${a[0]})`, ret: "double" },
+          Time_hours: { params: ["double"], call: (a) => `Time_hours(${a[0]})`, ret: "double" },
+          Time_minutes: { params: ["double"], call: (a) => `Time_minutes(${a[0]})`, ret: "double" },
+          Time_seconds: { params: ["double"], call: (a) => `Time_seconds(${a[0]})`, ret: "double" },
+          Time_weekday: { params: ["double"], call: (a) => `Time_weekday(${a[0]})`, ret: "double" },
+          Time_formatIso: { params: ["double"], call: (a) => `Time_formatIso(${a[0]})`, ret: "const char*" },
+          Time_parseIso: { params: ["const char*"], call: (a) => `Time_parseIso(${a[0]})`, ret: "double" }
+        };
+        const spec = specs[name];
+        if (!spec) return null;
+        const key = `__builtin_${name}`;
+        if (!this.fnWrapperMap.has(key)) {
+          const wrapName = `_tl_bi_wrap_${this.sanitize(name)}`;
+          const args = Array.from({ length: spec.params.length }, (_, i) => `_p${i}`);
+          const cParams = ["void* _env", ...args.map((a) => `void* ${a}`)];
+          const marshaled = args.map(
+            (a, i) => spec.params[i] === "void*" ? a : this.marshalToExternArg(a, spec.params[i])
+          );
+          const callExpr = spec.call(marshaled);
+          let body;
+          if (spec.ret === "void") {
+            body = `  (void)_env;
+  ${callExpr};
+  return NULL;`;
+          } else if (spec.ret === "double") {
+            body = `  (void)_env;
+  return _tl_box_double((double)(${callExpr}));`;
+          } else if (spec.ret === "bool") {
+            body = `  (void)_env;
+  return _tl_box_bool(${callExpr});`;
+          } else {
+            body = `  (void)_env;
+  return (void*)(${callExpr});`;
+          }
+          this.helperProtos.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")});`);
+          this.helperDefs.push(`static TL_MAYBE_UNUSED void* ${wrapName}(${cParams.join(", ")}) {
+${body}
+}`);
+          this.fnWrapperMap.set(key, wrapName);
+        }
+        const wrap = this.fnWrapperMap.get(key);
+        return this.emitTempExpr(`_tl_make_closure((void*)${wrap}, NULL)`, lines, indent);
       }
-      case "switch": {
-        const res = this.nextTemp("sw");
-        const matched = this.nextTemp("swm");
-        const fall = this.nextTemp("fall");
-        const disc = this.compileExpr(args[0], env, lines, indent);
+      compileCall(callee, args, env, lines, indent) {
+        if (callee.kind === "e_var" && !env.has(callee.name) && !this.globalCNameMap.has(callee.name)) {
+          const name = callee.name;
+          if (this.fnCNameMap.has(name)) {
+            const arity = this.fnArityMap.get(name);
+            const cleanArgs2 = arity === 0 ? [] : args.slice(0, arity);
+            const compiled2 = [];
+            for (let i = 0; i < arity; i++) {
+              compiled2.push(cleanArgs2[i] ? this.compileExpr(cleanArgs2[i], env, lines, indent) : "NULL");
+            }
+            return this.emitTempExpr(`${this.fnCNameMap.get(name)}(${compiled2.join(", ")})`, lines, indent);
+          }
+          if (this.externSigs.has(name)) {
+            return this.compileExternCall(this.externSigs.get(name), args, env, lines, indent);
+          }
+          if (this.adtCtors.has(name)) {
+            return this.compileCon(name, args, env, lines, indent);
+          }
+          if (this.isBuiltinName(name)) {
+            return this.emitBuiltinCall(name, args, env, lines, indent);
+          }
+        }
+        const clos = this.compileExpr(callee, env, lines, indent);
+        const cleanArgs = args.length === 1 && args[0].kind === "e_lit" && args[0].value === null ? [] : args;
+        const compiled = cleanArgs.map((a) => this.compileExpr(a, env, lines, indent));
+        const callArgs = [clos, String(compiled.length), ...compiled].join(", ");
+        return this.emitTempExpr(`_tl_call_closure_p(${callArgs})`, lines, indent);
+      }
+      compileExternCall(sig, args, env, lines, indent) {
+        const cleanArgs = sig.paramTypes.length === 0 ? [] : args.filter((a) => !(args.length === 1 && a.kind === "e_lit" && a.value === null));
+        const marshaled = [];
+        for (let i = 0; i < sig.paramTypes.length; i++) {
+          const t = sig.paramTypes[i];
+          const v = cleanArgs[i] ? this.compileExpr(cleanArgs[i], env, lines, indent) : "NULL";
+          marshaled.push(this.marshalToExternArg(v, t));
+        }
+        const call = `${sig.cSymbol}(${marshaled.join(", ")})`;
+        if (sig.retType === "void") {
+          lines.push(`${indent}${call};`);
+          return "NULL";
+        }
+        if (sig.retType === "double" || sig.retType === "float" || sig.retType === "int32_t" || sig.retType === "int64_t") {
+          return this.emitTempExpr(`_tl_box_double((double)(${call}))`, lines, indent);
+        }
+        if (sig.retType === "bool") {
+          return this.emitTempExpr(`_tl_box_bool(${call})`, lines, indent);
+        }
+        return this.emitTempExpr(`(void*)(${call})`, lines, indent);
+      }
+      marshalToExternArg(val, target) {
+        switch (target) {
+          case "int32_t":
+            return `(int32_t)_tl_unbox_double(${val})`;
+          case "int64_t":
+            return `(int64_t)_tl_unbox_double(${val})`;
+          case "float":
+            return `(float)_tl_unbox_double(${val})`;
+          case "double":
+            return `_tl_unbox_double(${val})`;
+          case "bool":
+            return `_tl_unbox_bool(${val})`;
+          case "const char*":
+            return `(${val} ? (const char*)_tl_any_to_string(${val}) : "")`;
+          case "void":
+            return "NULL";
+        }
+      }
+      isZeroArgBuiltin(name) {
+        return name === "Math_random" || name === "random" || name === "time_now" || name === "Date_now" || name === "Node_now" || name === "tl_frame_begin" || name === "tl_frame_end" || name === "Option_None" || name === "Reader_ask" || name === "State_get" || name === "Ord_Less" || name === "Ord_Equal" || name === "Ord_Greater" || name === "Monoid_Sum_empty" || name === "Monoid_Product_empty" || name === "Monoid_String_empty" || name === "Monoid_Array_empty" || name === "Monoid_All_empty" || name === "Monoid_Any_empty" || name === "OS_args" || name === "OS_argCount" || name === "Net_lastError" || name === "Map_new" || name === "Set_new" || name === "Async_yieldNow" || name === "Thread_cpuCount" || name === "Thread_currentId" || name === "Thread_yieldNow" || name === "Channel_unbounded" || name === "Time_now" || name === "Time_nowSeconds" || name === "Raylib_closeWindow" || name === "Raylib_isWindowReady" || name === "Raylib_windowShouldClose" || name === "Raylib_getScreenWidth" || name === "Raylib_getScreenHeight" || name === "Raylib_getFrameTime" || name === "Raylib_getFPS" || name === "Raylib_getTime" || name === "Raylib_getCanvas" || name === "Raylib_getContext" || name === "Raylib_beginDrawing" || name === "Raylib_endDrawing" || name === "Raylib_endMode2D" || name === "Raylib_getKeyPressed" || name === "Raylib_getCharPressed" || name === "Raylib_getMouseX" || name === "Raylib_getMouseY" || name === "Raylib_getMouseDeltaX" || name === "Raylib_getMouseDeltaY" || name === "Raylib_getMouseWheelMove" || name === "ImGui_newFrame" || name === "ImGui_end" || name === "ImGui_render" || name === "ImGui_getTheme" || name === "ImGui_wantCaptureMouse" || name === "ImGui_wantCaptureKeyboard" || name === "ImGui_isItemHovered" || name === "ImGui_nextColumn" || name === "ImGui_separator";
+      }
+      isBuiltinName(name) {
+        return [
+          "println",
+          "print",
+          "to_string",
+          "concat",
+          "len",
+          "length",
+          "Array_len",
+          "Array_length",
+          "String_len",
+          "parse_int",
+          "parse_float",
+          "String_parseInt",
+          "String_parseFloat",
+          "time_now",
+          "Date_now",
+          "tl_frame_begin",
+          "tl_frame_end",
+          "Math_min",
+          "min",
+          "Math_max",
+          "max",
+          "Math_atan2",
+          "atan2",
+          "Math_log",
+          "log",
+          "Math_random",
+          "random",
+          "Math_sqrt",
+          "sqrt",
+          "Math_pow",
+          "pow",
+          "Math_abs",
+          "abs",
+          "Math_floor",
+          "floor",
+          "Math_ceil",
+          "ceil",
+          "Math_sin",
+          "sin",
+          "Math_cos",
+          "cos",
+          "Math_round",
+          "round",
+          "Math_bitwise_and",
+          "Math_bitwise_or",
+          "Math_bitwise_xor",
+          "Math_bitwise_not",
+          "Math_bitwise_shl",
+          "Math_bitwise_shr",
+          "map",
+          "filter",
+          "flatMap",
+          "Array_map",
+          "Array_filter",
+          "Array_reduce",
+          "Array_push",
+          "Array_pop",
+          "Array_slice",
+          "slice",
+          "Array_concat",
+          "Array_join",
+          "Array_reverse",
+          "Array_includes",
+          "Array_indexOf",
+          "Array_find",
+          "Array_some",
+          "Array_every",
+          "Array_flatMap",
+          "Array_sort",
+          "Array_range",
+          "String_concat",
+          "String_trim",
+          "String_toUpperCase",
+          "String_toUpper",
+          "String_toLowerCase",
+          "String_toLower",
+          "String_split",
+          "String_slice",
+          "String_substring",
+          "String_contains",
+          "String_startsWith",
+          "String_endsWith",
+          "String_indexOf",
+          "String_replace",
+          "String_charCodeAt",
+          "char_code",
+          "String_fromCharCode",
+          "from_char_code",
+          "String_repeat",
+          "String_padStart",
+          "String_padEnd",
+          "String_lastIndexOf",
+          "String_replaceAll",
+          "String_isEmpty",
+          // Monadic stdlib
+          "Option_Some",
+          "Option_pure",
+          "Option_of",
+          "Option_None",
+          "Option_isSome",
+          "Option_isNone",
+          "Option_getOrElse",
+          "Option_map",
+          "Option_flatMap",
+          "Option_filter",
+          "Option_flatten",
+          "Option_orElse",
+          "Option_fromNullable",
+          "Option_fold",
+          "Option_toResult",
+          "Result_Ok",
+          "Result_pure",
+          "Result_of",
+          "Result_Err",
+          "Result_isOk",
+          "Result_isErr",
+          "Result_getOrElse",
+          "Result_map",
+          "Result_mapError",
+          "Result_flatMap",
+          "Result_orElse",
+          "Result_fold",
+          "Result_toOption",
+          "Either_Left",
+          "Either_left",
+          "Either_Right",
+          "Either_right",
+          "Either_pure",
+          "Either_of",
+          "Either_isLeft",
+          "Either_isRight",
+          "Either_getOrElse",
+          "Either_map",
+          "Either_mapLeft",
+          "Either_flatMap",
+          "Either_swap",
+          "Either_fold",
+          "Reader_pure",
+          "Reader_of",
+          "Reader_ask",
+          "Reader_asks",
+          "Reader_run",
+          "Reader_map",
+          "Reader_flatMap",
+          "Writer_pure",
+          "Writer_of",
+          "Writer_tell",
+          "Writer_run",
+          "Writer_value",
+          "Writer_log",
+          "Writer_map",
+          "Writer_flatMap",
+          "State_pure",
+          "State_of",
+          "State_get",
+          "State_set",
+          "State_modify",
+          "State_run",
+          "State_evalState",
+          "State_execState",
+          "State_map",
+          "State_flatMap",
+          "Task_pure",
+          "Task_of",
+          "Task_succeed",
+          "Task_delay",
+          "Task_run",
+          "Task_map",
+          "Task_flatMap",
+          "IO_pure",
+          "IO_of",
+          "IO_delay",
+          "IO_run",
+          "IO_map",
+          "IO_flatMap",
+          // Algebraic stdlib
+          "Setoid_equals",
+          "Setoid_notEquals",
+          "Ord_Less",
+          "Ord_Equal",
+          "Ord_Greater",
+          "Ord_compare",
+          "Ord_min",
+          "Ord_max",
+          "Ord_clamp",
+          "Ord_between",
+          "Ord_isLess",
+          "Ord_isGreater",
+          "Ord_isEqual",
+          "Semigroup_combine",
+          "SemiGroup_combine",
+          "Monoid_combine",
+          "Semigroup_concatAll",
+          "Semigroup_combineAll",
+          "SemiGroup_concatAll",
+          "SemiGroup_combineAll",
+          "Monoid_concatAll",
+          "Monoid_empty",
+          "Monoid_Sum_empty",
+          "Monoid_Sum_combine",
+          "Monoid_Product_empty",
+          "Monoid_Product_combine",
+          "Monoid_String_empty",
+          "Monoid_String_combine",
+          "Monoid_Array_empty",
+          "Monoid_Array_combine",
+          "Monoid_All_empty",
+          "Monoid_All_combine",
+          "Monoid_Any_empty",
+          "Monoid_Any_combine",
+          "Group_invert",
+          "Group_subtract",
+          "Functor_map",
+          "Contravariant_cmap",
+          "Contravariant_contramap",
+          "Applicative_pure",
+          "Applicative_ap",
+          "Applicative_lift2",
+          "Validation_Valid",
+          "Validation_pure",
+          "Validation_Invalid",
+          "Validation_isValid",
+          "Validation_isInvalid",
+          "Validation_accumulate",
+          "Validation_getOrElse",
+          "Bifunctor_bimap",
+          "Foldable_foldLeft",
+          // Node HTTP server simulation
+          "Node_createApp",
+          "Node_get",
+          "Node_post",
+          "Node_use",
+          "Node_listen",
+          "Node_send",
+          "Node_json",
+          "Node_status",
+          "Node_now",
+          // Map / Set / JSON / OS / FS / IO
+          "Map_new",
+          "Map_set",
+          "Map_get",
+          "Map_has",
+          "Map_delete",
+          "Map_keys",
+          "Map_values",
+          "Map_entries",
+          "Map_size",
+          "Map_clear",
+          "Set_new",
+          "Set_add",
+          "Set_has",
+          "Set_delete",
+          "Set_values",
+          "Set_size",
+          "Set_clear",
+          "JSON_parse",
+          "JSON_stringify",
+          "OS_args",
+          "args",
+          "OS_argCount",
+          "arg_count",
+          "OS_env",
+          "OS_exit",
+          "exit",
+          "OS_sleep",
+          "FS_readFile",
+          "read_file",
+          "FS_writeFile",
+          "write_file",
+          "FS_exists",
+          "FS_readDir",
+          "FS_mkdir",
+          "FS_remove",
+          "IO_eprintln",
+          "eprintln",
+          "IO_readLine",
+          "IO_prompt",
+          "IO_readAll",
+          // Net / HTTP
+          "Net_connect",
+          "Net_listen",
+          "Net_accept",
+          "Net_send",
+          "Net_recv",
+          "Net_recvAll",
+          "Net_close",
+          "Net_localPort",
+          "Net_setTimeout",
+          "Net_resolve",
+          "Net_lastError",
+          "Net_parseUrl",
+          "HTTP_get",
+          "HTTP_post",
+          "HTTP_request",
+          "HTTP_readRequest",
+          "HTTP_writeResponse",
+          "HTTP_urlEncode",
+          "HTTP_urlDecode",
+          "HTTP_response",
+          "HTTP_text",
+          "HTTP_json",
+          "HTTP_fetch",
+          "HTTP_fetchWith",
+          "HTTP_serve",
+          "HTTP_serveAsync",
+          "HTTP_stopServer",
+          "HTTP_serverPort",
+          // Async / Thread / Channel / Sync
+          "Async_spawn",
+          "Async_resolve",
+          "Async_await",
+          "Async_blockOn",
+          "Async_all",
+          "Async_race",
+          "Async_sleep",
+          "Async_yieldNow",
+          "Thread_spawn",
+          "Thread_join",
+          "Thread_cpuCount",
+          "Thread_currentId",
+          "Thread_yieldNow",
+          "Channel_unbounded",
+          "Channel_bounded",
+          "Channel_send",
+          "Channel_recv",
+          "Channel_tryRecv",
+          "Channel_close",
+          "Channel_isClosed",
+          "Channel_len",
+          "Sync_newMutex",
+          "Sync_withLock",
+          "Sync_get",
+          "Sync_set",
+          "Sync_update",
+          "Sync_newAtomic",
+          "Sync_load",
+          "Sync_store",
+          "Sync_add",
+          "Sync_compareAndSwap",
+          // Path / Base64 / URL / Time
+          "Path_join",
+          "Path_joinAll",
+          "Path_normalize",
+          "Path_dirname",
+          "Path_basename",
+          "Path_extname",
+          "Path_stem",
+          "Path_withExt",
+          "Path_isAbsolute",
+          "Path_split",
+          "Base64_encode",
+          "Base64_decode",
+          "Base64_encodeUrl",
+          "Base64_decodeUrl",
+          "Base64_isValid",
+          "URL_parse",
+          "URL_format",
+          "URL_encode",
+          "URL_decode",
+          "URL_parseQuery",
+          "URL_buildQuery",
+          "URL_getParam",
+          "URL_hasParam",
+          "URL_isValid",
+          "Time_now",
+          "Time_nowSeconds",
+          "Time_fromParts",
+          "Time_year",
+          "Time_month",
+          "Time_day",
+          "Time_hours",
+          "Time_minutes",
+          "Time_seconds",
+          "Time_weekday",
+          "Time_formatIso",
+          "Time_parseIso",
+          "Time_addSeconds",
+          "Time_addMinutes",
+          "Time_addHours",
+          "Time_addDays",
+          "Time_diffMs",
+          "Time_sleep",
+          // Raylib & ImGui
+          "Raylib_color",
+          "Raylib_rgb",
+          "Raylib_hexColor",
+          "Raylib_fade",
+          "Raylib_initWindow",
+          "Raylib_closeWindow",
+          "Raylib_isWindowReady",
+          "Raylib_windowShouldClose",
+          "Raylib_setTargetFPS",
+          "Raylib_getScreenWidth",
+          "Raylib_getScreenHeight",
+          "Raylib_getFrameTime",
+          "Raylib_getFPS",
+          "Raylib_getTime",
+          "Raylib_getCanvas",
+          "Raylib_getContext",
+          "Raylib_beginDrawing",
+          "Raylib_endDrawing",
+          "Raylib_clearBackground",
+          "Raylib_runLoop",
+          "Raylib_beginMode2D",
+          "Raylib_endMode2D",
+          "Raylib_drawPixel",
+          "Raylib_drawLine",
+          "Raylib_drawLineEx",
+          "Raylib_drawRectangle",
+          "Raylib_drawRectangleLines",
+          "Raylib_drawRectangleRounded",
+          "Raylib_drawRectangleRoundedLines",
+          "Raylib_drawRectangleGradientV",
+          "Raylib_drawRectangleGradientH",
+          "Raylib_drawCircle",
+          "Raylib_drawCircleLines",
+          "Raylib_drawCircleGradient",
+          "Raylib_drawEllipse",
+          "Raylib_drawRing",
+          "Raylib_drawTriangle",
+          "Raylib_drawTriangleLines",
+          "Raylib_drawPoly",
+          "Raylib_drawPolyLines",
+          "Raylib_drawGrid",
+          "Raylib_drawText",
+          "Raylib_drawTextEx",
+          "Raylib_measureText",
+          "Raylib_drawFPS",
+          "Raylib_isKeyDown",
+          "Raylib_isKeyPressed",
+          "Raylib_isKeyReleased",
+          "Raylib_getKeyPressed",
+          "Raylib_getCharPressed",
+          "Raylib_isMouseButtonDown",
+          "Raylib_isMouseButtonPressed",
+          "Raylib_isMouseButtonReleased",
+          "Raylib_getMouseX",
+          "Raylib_getMouseY",
+          "Raylib_getMouseDeltaX",
+          "Raylib_getMouseDeltaY",
+          "Raylib_getMouseWheelMove",
+          "Raylib_checkCollisionRecs",
+          "Raylib_checkCollisionCircles",
+          "Raylib_checkCollisionCircleRec",
+          "Raylib_checkCollisionPointRec",
+          "Raylib_checkCollisionPointCircle",
+          "Raylib_playSound",
+          "ImGui_init",
+          "ImGui_newFrame",
+          "ImGui_begin",
+          "ImGui_end",
+          "ImGui_render",
+          "ImGui_runLoop",
+          "ImGui_setTheme",
+          "ImGui_getTheme",
+          "ImGui_wantCaptureMouse",
+          "ImGui_wantCaptureKeyboard",
+          "ImGui_isItemHovered",
+          "ImGui_sameLine",
+          "ImGui_spacing",
+          "ImGui_indent",
+          "ImGui_unindent",
+          "ImGui_columns",
+          "ImGui_nextColumn",
+          "ImGui_separator",
+          "ImGui_text",
+          "ImGui_textColored",
+          "ImGui_textDisabled",
+          "ImGui_textWrapped",
+          "ImGui_bulletText",
+          "ImGui_labelText",
+          "ImGui_progressBar",
+          "ImGui_button",
+          "ImGui_smallButton",
+          "ImGui_coloredButton",
+          "ImGui_checkbox",
+          "ImGui_radioButton",
+          "ImGui_sliderFloat",
+          "ImGui_sliderInt",
+          "ImGui_dragFloat",
+          "ImGui_inputText",
+          "ImGui_combo",
+          "ImGui_colorEdit",
+          "ImGui_collapsingHeader",
+          "ImGui_tabBar",
+          "ImGui_plotLines",
+          "ImGui_plotHistogram"
+        ].includes(name);
+      }
+      emitBuiltinCall(name, args, env, lines, indent) {
+        const clean = args.length === 1 && args[0].kind === "e_lit" && args[0].value === null ? [] : args;
+        const a = clean.map((x) => this.compileExpr(x, env, lines, indent));
+        const g = (i) => a[i] ?? "NULL";
+        const d = (i) => `_tl_unbox_double(${g(i)})`;
+        const dd = (i, defVal) => i < a.length ? d(i) : Number.isInteger(defVal) ? `${defVal}.0` : String(defVal);
+        const b = (i) => `_tl_unbox_bool(${g(i)})`;
+        const bd = (i, defVal) => i < a.length ? b(i) : defVal ? "true" : "false";
+        const s = (i) => `_tl_any_to_string(${g(i)})`;
+        const sd = (i, defVal) => i < a.length ? s(i) : this.cStringLiteral(defVal);
+        switch (name) {
+          case "println":
+            return this.emitTempExpr(`_tl_println(${g(0)})`, lines, indent);
+          case "print":
+            return this.emitTempExpr(`_tl_print(${g(0)})`, lines, indent);
+          case "to_string":
+            return this.emitTempExpr(`_tl_to_string_any(${g(0)})`, lines, indent);
+          case "concat":
+          case "String_concat":
+            return this.emitTempExpr(`(void*)concat(${s(0)}, ${s(1)})`, lines, indent);
+          case "len":
+          case "length":
+          case "Array_len":
+          case "Array_length":
+          case "String_len":
+            return this.emitTempExpr(`_tl_box_double(len(${g(0)}))`, lines, indent);
+          case "parse_int":
+          case "String_parseInt":
+            return this.emitTempExpr(`_tl_box_double(parse_int(${s(0)}))`, lines, indent);
+          case "parse_float":
+          case "String_parseFloat":
+            return this.emitTempExpr(`_tl_box_double(parse_float(${s(0)}))`, lines, indent);
+          case "time_now":
+          case "Date_now":
+            return this.emitTempExpr(`_tl_box_double(time_now())`, lines, indent);
+          case "tl_frame_begin":
+            lines.push(`${indent}tl_frame_begin();`);
+            return "NULL";
+          case "tl_frame_end":
+            lines.push(`${indent}tl_frame_end();`);
+            return "NULL";
+          case "Math_min":
+          case "min":
+            return this.emitTempExpr(`_tl_box_double(Math_min(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_max":
+          case "max":
+            return this.emitTempExpr(`_tl_box_double(Math_max(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_atan2":
+          case "atan2":
+            return this.emitTempExpr(`_tl_box_double(Math_atan2(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_log":
+          case "log":
+            return this.emitTempExpr(`_tl_box_double(Math_log(${d(0)}))`, lines, indent);
+          case "Math_random":
+          case "random":
+            return this.emitTempExpr(`_tl_box_double(Math_random())`, lines, indent);
+          case "Math_sqrt":
+          case "sqrt":
+            return this.emitTempExpr(`_tl_box_double(Math_sqrt(${d(0)}))`, lines, indent);
+          case "Math_pow":
+          case "pow":
+            return this.emitTempExpr(`_tl_box_double(Math_pow(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_abs":
+          case "abs":
+            return this.emitTempExpr(`_tl_box_double(Math_abs(${d(0)}))`, lines, indent);
+          case "Math_floor":
+          case "floor":
+            return this.emitTempExpr(`_tl_box_double(Math_floor(${d(0)}))`, lines, indent);
+          case "Math_ceil":
+          case "ceil":
+            return this.emitTempExpr(`_tl_box_double(Math_ceil(${d(0)}))`, lines, indent);
+          case "Math_sin":
+          case "sin":
+            return this.emitTempExpr(`_tl_box_double(Math_sin(${d(0)}))`, lines, indent);
+          case "Math_cos":
+          case "cos":
+            return this.emitTempExpr(`_tl_box_double(Math_cos(${d(0)}))`, lines, indent);
+          case "Math_round":
+          case "round":
+            return this.emitTempExpr(`_tl_box_double(Math_round(${d(0)}))`, lines, indent);
+          case "Math_bitwise_and":
+            return this.emitTempExpr(`_tl_box_double(Math_bitwise_and(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_bitwise_or":
+            return this.emitTempExpr(`_tl_box_double(Math_bitwise_or(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_bitwise_xor":
+            return this.emitTempExpr(`_tl_box_double(Math_bitwise_xor(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_bitwise_not":
+            return this.emitTempExpr(`_tl_box_double(Math_bitwise_not(${d(0)}))`, lines, indent);
+          case "Math_bitwise_shl":
+            return this.emitTempExpr(`_tl_box_double(Math_bitwise_shl(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_bitwise_shr":
+            return this.emitTempExpr(`_tl_box_double(Math_bitwise_shr(${d(0)}, ${d(1)}))`, lines, indent);
+          case "map":
+          case "Array_map":
+            return this.emitTempExpr(`Array_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "filter":
+          case "Array_filter":
+            return this.emitTempExpr(`Array_filter(${g(0)}, ${g(1)})`, lines, indent);
+          case "flatMap":
+            return this.emitTempExpr(`flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Array_reduce":
+            return this.emitTempExpr(`Array_reduce(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Array_push":
+            return this.emitTempExpr(`Array_push(${g(0)}, ${g(1)})`, lines, indent);
+          case "Array_pop":
+            return this.emitTempExpr(`Array_pop(${g(0)})`, lines, indent);
+          case "Array_concat":
+            return this.emitTempExpr(`Array_concat(${g(0)}, ${g(1)})`, lines, indent);
+          case "Array_slice":
+          case "slice": {
+            const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
+            return this.emitTempExpr(`Array_slice(${g(0)}, ${d(1)}, ${end})`, lines, indent);
+          }
+          case "Array_join": {
+            const delim = a.length >= 2 ? s(1) : '""';
+            return this.emitTempExpr(`(void*)Array_join(${g(0)}, ${delim})`, lines, indent);
+          }
+          case "Array_reverse":
+            return this.emitTempExpr(`Array_reverse(${g(0)})`, lines, indent);
+          case "Array_includes":
+            return this.emitTempExpr(`_tl_box_bool(Array_includes(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Array_indexOf":
+            return this.emitTempExpr(`_tl_box_double(Array_indexOf(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Array_find":
+            return this.emitTempExpr(`Array_find(${g(0)}, ${g(1)})`, lines, indent);
+          case "Array_some":
+            return this.emitTempExpr(`_tl_box_bool(Array_some(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Array_every":
+            return this.emitTempExpr(`_tl_box_bool(Array_every(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Array_flatMap":
+            return this.emitTempExpr(`Array_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Array_sort":
+            return this.emitTempExpr(`Array_sort(${g(0)})`, lines, indent);
+          case "Array_range":
+            return this.emitTempExpr(`Array_range(${d(0)}, ${d(1)})`, lines, indent);
+          case "String_trim":
+            return this.emitTempExpr(`(void*)String_trim(${s(0)})`, lines, indent);
+          case "String_toUpperCase":
+          case "String_toUpper":
+            return this.emitTempExpr(`(void*)String_toUpperCase(${s(0)})`, lines, indent);
+          case "String_toLowerCase":
+          case "String_toLower":
+            return this.emitTempExpr(`(void*)String_toLowerCase(${s(0)})`, lines, indent);
+          case "String_split":
+            return this.emitTempExpr(`String_split(${s(0)}, ${s(1)})`, lines, indent);
+          case "String_slice": {
+            const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
+            return this.emitTempExpr(`(void*)String_slice(${s(0)}, ${d(1)}, ${end})`, lines, indent);
+          }
+          case "String_substring": {
+            const end = a.length >= 3 ? d(2) : `len(${g(0)})`;
+            return this.emitTempExpr(`(void*)String_substring(${s(0)}, ${d(1)}, ${end})`, lines, indent);
+          }
+          case "String_contains":
+            return this.emitTempExpr(`_tl_box_bool(String_contains(${s(0)}, ${s(1)}))`, lines, indent);
+          case "String_startsWith":
+            return this.emitTempExpr(`_tl_box_bool(String_startsWith(${s(0)}, ${s(1)}))`, lines, indent);
+          case "String_endsWith":
+            return this.emitTempExpr(`_tl_box_bool(String_endsWith(${s(0)}, ${s(1)}))`, lines, indent);
+          case "String_indexOf":
+            return this.emitTempExpr(`_tl_box_double(String_indexOf(${s(0)}, ${s(1)}))`, lines, indent);
+          case "String_lastIndexOf":
+            return this.emitTempExpr(`_tl_box_double(String_lastIndexOf(${s(0)}, ${s(1)}))`, lines, indent);
+          case "String_replace":
+            return this.emitTempExpr(`(void*)String_replace(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+          case "String_replaceAll":
+            return this.emitTempExpr(`(void*)String_replaceAll(${s(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+          case "String_isEmpty":
+            return this.emitTempExpr(`_tl_box_bool(String_isEmpty(${s(0)}))`, lines, indent);
+          case "String_repeat":
+            return this.emitTempExpr(`(void*)String_repeat(${s(0)}, ${d(1)})`, lines, indent);
+          case "String_padStart":
+            return this.emitTempExpr(`(void*)String_padStart(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
+          case "String_padEnd":
+            return this.emitTempExpr(`(void*)String_padEnd(${s(0)}, ${d(1)}, ${s(2)})`, lines, indent);
+          case "String_charCodeAt":
+          case "char_code": {
+            const idx = a.length >= 2 ? d(1) : "0.0";
+            return this.emitTempExpr(`_tl_box_double(String_charCodeAt(${s(0)}, ${idx}))`, lines, indent);
+          }
+          case "String_fromCharCode":
+          case "from_char_code":
+            return this.emitTempExpr(`(void*)String_fromCharCode(${d(0)})`, lines, indent);
+          // Option
+          case "Option_Some":
+          case "Option_pure":
+          case "Option_of":
+            return this.emitTempExpr(`Option_Some(${g(0)})`, lines, indent);
+          case "Option_None":
+            return this.emitTempExpr("Option_None()", lines, indent);
+          case "Option_isSome":
+            return this.emitTempExpr(`Option_isSome(${g(0)})`, lines, indent);
+          case "Option_isNone":
+            return this.emitTempExpr(`Option_isNone(${g(0)})`, lines, indent);
+          case "Option_getOrElse":
+            return this.emitTempExpr(`Option_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+          case "Option_map":
+            return this.emitTempExpr(`Option_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Option_flatMap":
+            return this.emitTempExpr(`Option_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Option_filter":
+            return this.emitTempExpr(`Option_filter(${g(0)}, ${g(1)})`, lines, indent);
+          case "Option_flatten":
+            return this.emitTempExpr(`Option_flatten(${g(0)})`, lines, indent);
+          case "Option_orElse":
+            return this.emitTempExpr(`Option_orElse(${g(0)}, ${g(1)})`, lines, indent);
+          case "Option_fromNullable":
+            return this.emitTempExpr(`Option_fromNullable(${g(0)})`, lines, indent);
+          case "Option_fold":
+            return this.emitTempExpr(`Option_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Option_toResult":
+            return this.emitTempExpr(`Option_toResult(${g(0)}, ${g(1)})`, lines, indent);
+          // Result
+          case "Result_Ok":
+          case "Result_pure":
+          case "Result_of":
+            return this.emitTempExpr(`Result_Ok(${g(0)})`, lines, indent);
+          case "Result_Err":
+            return this.emitTempExpr(`Result_Err(${g(0)})`, lines, indent);
+          case "Result_isOk":
+            return this.emitTempExpr(`Result_isOk(${g(0)})`, lines, indent);
+          case "Result_isErr":
+            return this.emitTempExpr(`Result_isErr(${g(0)})`, lines, indent);
+          case "Result_getOrElse":
+            return this.emitTempExpr(`Result_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+          case "Result_map":
+            return this.emitTempExpr(`Result_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Result_mapError":
+            return this.emitTempExpr(`Result_mapError(${g(0)}, ${g(1)})`, lines, indent);
+          case "Result_flatMap":
+            return this.emitTempExpr(`Result_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Result_orElse":
+            return this.emitTempExpr(`Result_orElse(${g(0)}, ${g(1)})`, lines, indent);
+          case "Result_fold":
+            return this.emitTempExpr(`Result_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Result_toOption":
+            return this.emitTempExpr(`Result_toOption(${g(0)})`, lines, indent);
+          // Either
+          case "Either_Left":
+          case "Either_left":
+            return this.emitTempExpr(`Either_Left(${g(0)})`, lines, indent);
+          case "Either_Right":
+          case "Either_right":
+          case "Either_pure":
+          case "Either_of":
+            return this.emitTempExpr(`Either_Right(${g(0)})`, lines, indent);
+          case "Either_isLeft":
+            return this.emitTempExpr(`Either_isLeft(${g(0)})`, lines, indent);
+          case "Either_isRight":
+            return this.emitTempExpr(`Either_isRight(${g(0)})`, lines, indent);
+          case "Either_getOrElse":
+            return this.emitTempExpr(`Either_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+          case "Either_map":
+            return this.emitTempExpr(`Either_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Either_mapLeft":
+            return this.emitTempExpr(`Either_mapLeft(${g(0)}, ${g(1)})`, lines, indent);
+          case "Either_flatMap":
+            return this.emitTempExpr(`Either_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Either_swap":
+            return this.emitTempExpr(`Either_swap(${g(0)})`, lines, indent);
+          case "Either_fold":
+            return this.emitTempExpr(`Either_fold(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          // Reader
+          case "Reader_pure":
+          case "Reader_of":
+            return this.emitTempExpr(`Reader_pure(${g(0)})`, lines, indent);
+          case "Reader_ask":
+            return this.emitTempExpr("Reader_ask()", lines, indent);
+          case "Reader_asks":
+            return this.emitTempExpr(`Reader_asks(${g(0)})`, lines, indent);
+          case "Reader_run":
+            return this.emitTempExpr(`Reader_run(${g(0)}, ${g(1)})`, lines, indent);
+          case "Reader_map":
+            return this.emitTempExpr(`Reader_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Reader_flatMap":
+            return this.emitTempExpr(`Reader_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          // Writer
+          case "Writer_pure":
+          case "Writer_of":
+            return this.emitTempExpr(`Writer_pure(${g(0)})`, lines, indent);
+          case "Writer_tell":
+            return this.emitTempExpr(`Writer_tell(${g(0)})`, lines, indent);
+          case "Writer_run":
+            return this.emitTempExpr(`Writer_run(${g(0)})`, lines, indent);
+          case "Writer_value":
+            return this.emitTempExpr(`Writer_value(${g(0)})`, lines, indent);
+          case "Writer_log":
+            return this.emitTempExpr(`Writer_log(${g(0)})`, lines, indent);
+          case "Writer_map":
+            return this.emitTempExpr(`Writer_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Writer_flatMap":
+            return this.emitTempExpr(`Writer_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          // State
+          case "State_pure":
+          case "State_of":
+            return this.emitTempExpr(`State_pure(${g(0)})`, lines, indent);
+          case "State_get":
+            return this.emitTempExpr("State_get()", lines, indent);
+          case "State_set":
+            return this.emitTempExpr(`State_set(${g(0)})`, lines, indent);
+          case "State_modify":
+            return this.emitTempExpr(`State_modify(${g(0)})`, lines, indent);
+          case "State_run":
+            return this.emitTempExpr(`State_run(${g(0)}, ${g(1)})`, lines, indent);
+          case "State_evalState":
+            return this.emitTempExpr(`State_evalState(${g(0)}, ${g(1)})`, lines, indent);
+          case "State_execState":
+            return this.emitTempExpr(`State_execState(${g(0)}, ${g(1)})`, lines, indent);
+          case "State_map":
+            return this.emitTempExpr(`State_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "State_flatMap":
+            return this.emitTempExpr(`State_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          // Task / IO
+          case "Task_pure":
+          case "Task_of":
+          case "Task_succeed":
+          case "IO_pure":
+          case "IO_of":
+            return this.emitTempExpr(`Task_pure(${g(0)})`, lines, indent);
+          case "Task_delay":
+          case "IO_delay":
+            return this.emitTempExpr(`Task_delay(${g(0)})`, lines, indent);
+          case "Task_run":
+          case "IO_run":
+            return this.emitTempExpr(`Task_run(${g(0)})`, lines, indent);
+          case "Task_map":
+          case "IO_map":
+            return this.emitTempExpr(`Task_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Task_flatMap":
+          case "IO_flatMap":
+            return this.emitTempExpr(`Task_flatMap(${g(0)}, ${g(1)})`, lines, indent);
+          // Setoid & Ord
+          case "Setoid_equals":
+            return this.emitTempExpr(`Setoid_equals(${g(0)}, ${g(1)})`, lines, indent);
+          case "Setoid_notEquals":
+            return this.emitTempExpr(`Setoid_notEquals(${g(0)}, ${g(1)})`, lines, indent);
+          case "Ord_Less":
+            return this.emitTempExpr('_tl_adt_new_named(0, "Less", 0)', lines, indent);
+          case "Ord_Equal":
+            return this.emitTempExpr('_tl_adt_new_named(1, "Equal", 0)', lines, indent);
+          case "Ord_Greater":
+            return this.emitTempExpr('_tl_adt_new_named(2, "Greater", 0)', lines, indent);
+          case "Ord_compare":
+            return this.emitTempExpr(`Ord_compare(${g(0)}, ${g(1)})`, lines, indent);
+          case "Ord_min":
+            return this.emitTempExpr(`Ord_min(${g(0)}, ${g(1)})`, lines, indent);
+          case "Ord_max":
+            return this.emitTempExpr(`Ord_max(${g(0)}, ${g(1)})`, lines, indent);
+          case "Ord_clamp":
+            return this.emitTempExpr(`Ord_clamp(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Ord_between":
+            return this.emitTempExpr(`Ord_between(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Ord_isLess":
+            return this.emitTempExpr(`Ord_isLess(${g(0)}, ${g(1)})`, lines, indent);
+          case "Ord_isGreater":
+            return this.emitTempExpr(`Ord_isGreater(${g(0)}, ${g(1)})`, lines, indent);
+          case "Ord_isEqual":
+            return this.emitTempExpr(`Ord_isEqual(${g(0)}, ${g(1)})`, lines, indent);
+          // Semigroup, Monoid & Group
+          case "Semigroup_combine":
+          case "SemiGroup_combine":
+          case "Monoid_combine":
+            return this.emitTempExpr(`Semigroup_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Semigroup_concatAll":
+          case "Semigroup_combineAll":
+          case "SemiGroup_concatAll":
+          case "SemiGroup_combineAll":
+            return this.emitTempExpr(`Semigroup_concatAll(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_concatAll":
+            return this.emitTempExpr(`Monoid_concatAll(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_empty":
+            return this.emitTempExpr(`Monoid_empty(${g(0)})`, lines, indent);
+          case "Monoid_Sum_empty":
+            return this.emitTempExpr("_tl_box_double(0.0)", lines, indent);
+          case "Monoid_Sum_combine":
+            return this.emitTempExpr(`Monoid_Sum_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_Product_empty":
+            return this.emitTempExpr("_tl_box_double(1.0)", lines, indent);
+          case "Monoid_Product_combine":
+            return this.emitTempExpr(`Monoid_Product_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_String_empty":
+            return this.emitTempExpr('(void*)""', lines, indent);
+          case "Monoid_String_combine":
+            return this.emitTempExpr(`Monoid_String_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_Array_empty":
+            return this.emitTempExpr("_tl_array_new(0)", lines, indent);
+          case "Monoid_Array_combine":
+            return this.emitTempExpr(`Monoid_Array_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_All_empty":
+            return this.emitTempExpr("_tl_box_bool(true)", lines, indent);
+          case "Monoid_All_combine":
+            return this.emitTempExpr(`Monoid_All_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Monoid_Any_empty":
+            return this.emitTempExpr("_tl_box_bool(false)", lines, indent);
+          case "Monoid_Any_combine":
+            return this.emitTempExpr(`Monoid_Any_combine(${g(0)}, ${g(1)})`, lines, indent);
+          case "Group_invert":
+            return this.emitTempExpr(`Group_invert(${g(0)})`, lines, indent);
+          case "Group_subtract":
+            return this.emitTempExpr(`Group_subtract(${g(0)}, ${g(1)})`, lines, indent);
+          // Functor, Contravariant, Applicative, Validation, Bifunctor, Foldable
+          case "Functor_map":
+            return this.emitTempExpr(`Functor_map(${g(0)}, ${g(1)})`, lines, indent);
+          case "Contravariant_cmap":
+          case "Contravariant_contramap":
+            return this.emitTempExpr(`Contravariant_contramap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Applicative_pure":
+            return this.emitTempExpr(`Option_Some(${g(0)})`, lines, indent);
+          case "Applicative_ap":
+            return this.emitTempExpr(`Applicative_ap(${g(0)}, ${g(1)})`, lines, indent);
+          case "Applicative_lift2":
+            return this.emitTempExpr(`Applicative_lift2(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Validation_Valid":
+          case "Validation_pure":
+            return this.emitTempExpr(`Validation_Valid(${g(0)})`, lines, indent);
+          case "Validation_Invalid":
+            return this.emitTempExpr(`Validation_Invalid(${g(0)})`, lines, indent);
+          case "Validation_isValid":
+            return this.emitTempExpr(`Validation_isValid(${g(0)})`, lines, indent);
+          case "Validation_isInvalid":
+            return this.emitTempExpr(`Validation_isInvalid(${g(0)})`, lines, indent);
+          case "Validation_accumulate":
+            return this.emitTempExpr(`Validation_accumulate(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Validation_getOrElse":
+            return this.emitTempExpr(`Validation_getOrElse(${g(0)}, ${g(1)})`, lines, indent);
+          case "Bifunctor_bimap":
+            return this.emitTempExpr(`Bifunctor_bimap(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Foldable_foldLeft":
+            return this.emitTempExpr(`Foldable_foldLeft(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          // Node HTTP simulation
+          case "Node_createApp":
+            return this.emitTempExpr("Node_createApp()", lines, indent);
+          case "Node_get":
+            return this.emitTempExpr(`Node_get(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Node_post":
+            return this.emitTempExpr(`Node_post(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Node_use":
+            return this.emitTempExpr(`Node_use(${g(0)}, ${g(1)})`, lines, indent);
+          case "Node_listen":
+            return this.emitTempExpr(`Node_listen(${g(0)}, ${g(1)}, ${g(2)})`, lines, indent);
+          case "Node_send":
+            return this.emitTempExpr(`Node_send(${g(0)}, ${g(1)})`, lines, indent);
+          case "Node_json":
+            return this.emitTempExpr(`Node_json(${g(0)}, ${g(1)})`, lines, indent);
+          case "Node_status":
+            return this.emitTempExpr(`Node_status(${g(0)}, ${g(1)})`, lines, indent);
+          case "Node_now":
+            return this.emitTempExpr("Node_now()", lines, indent);
+          // Map / Set / JSON
+          case "Map_new":
+            return this.emitTempExpr("Map_new()", lines, indent);
+          case "Map_set":
+            return this.emitTempExpr(`Map_set(${g(0)}, ${s(1)}, ${g(2)})`, lines, indent);
+          case "Map_get":
+            return this.emitTempExpr(`Map_get(${g(0)}, ${s(1)})`, lines, indent);
+          case "Map_has":
+            return this.emitTempExpr(`_tl_box_bool(Map_has(${g(0)}, ${s(1)}))`, lines, indent);
+          case "Map_delete":
+            return this.emitTempExpr(`_tl_box_bool(Map_delete(${g(0)}, ${s(1)}))`, lines, indent);
+          case "Map_keys":
+            return this.emitTempExpr(`Map_keys(${g(0)})`, lines, indent);
+          case "Map_values":
+            return this.emitTempExpr(`Map_values(${g(0)})`, lines, indent);
+          case "Map_entries":
+            return this.emitTempExpr(`Map_entries(${g(0)})`, lines, indent);
+          case "Map_size":
+            return this.emitTempExpr(`_tl_box_double(Map_size(${g(0)}))`, lines, indent);
+          case "Map_clear":
+            lines.push(`${indent}Map_clear(${g(0)});`);
+            return "NULL";
+          case "Set_new":
+            return this.emitTempExpr("Set_new()", lines, indent);
+          case "Set_add":
+            return this.emitTempExpr(`Set_add(${g(0)}, ${g(1)})`, lines, indent);
+          case "Set_has":
+            return this.emitTempExpr(`_tl_box_bool(Set_has(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Set_delete":
+            return this.emitTempExpr(`_tl_box_bool(Set_delete(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Set_values":
+            return this.emitTempExpr(`Set_values(${g(0)})`, lines, indent);
+          case "Set_size":
+            return this.emitTempExpr(`_tl_box_double(Set_size(${g(0)}))`, lines, indent);
+          case "Set_clear":
+            lines.push(`${indent}Set_clear(${g(0)});`);
+            return "NULL";
+          case "JSON_parse":
+            return this.emitTempExpr(`JSON_parse(${s(0)})`, lines, indent);
+          case "JSON_stringify":
+            return this.emitTempExpr(`(void*)JSON_stringify(${g(0)})`, lines, indent);
+          // OS / FS / IO
+          case "OS_args":
+          case "args":
+            return this.emitTempExpr("OS_args()", lines, indent);
+          case "OS_argCount":
+          case "arg_count":
+            return this.emitTempExpr("_tl_box_double(OS_argCount())", lines, indent);
+          case "OS_env":
+            return this.emitTempExpr(`(void*)OS_env(${s(0)})`, lines, indent);
+          case "OS_exit":
+          case "exit":
+            lines.push(`${indent}OS_exit(${d(0)});`);
+            return "NULL";
+          case "OS_sleep":
+            lines.push(`${indent}OS_sleep(${d(0)});`);
+            return "NULL";
+          case "FS_readFile":
+          case "read_file":
+            return this.emitTempExpr(`(void*)FS_readFile(${s(0)})`, lines, indent);
+          case "FS_writeFile":
+          case "write_file":
+            lines.push(`${indent}FS_writeFile(${s(0)}, ${s(1)});`);
+            return "NULL";
+          case "FS_exists":
+            return this.emitTempExpr(`_tl_box_bool(FS_exists(${s(0)}))`, lines, indent);
+          case "FS_readDir":
+            return this.emitTempExpr(`FS_readDir(${s(0)})`, lines, indent);
+          case "FS_mkdir":
+            return this.emitTempExpr(`_tl_box_bool(FS_mkdir(${s(0)}))`, lines, indent);
+          case "FS_remove":
+            return this.emitTempExpr(`_tl_box_bool(FS_remove(${s(0)}))`, lines, indent);
+          case "IO_eprintln":
+          case "eprintln":
+            lines.push(`${indent}IO_eprintln(${s(0)});`);
+            return "NULL";
+          case "IO_readLine":
+            return this.emitTempExpr("(void*)IO_readLine()", lines, indent);
+          case "IO_prompt":
+            return this.emitTempExpr(`(void*)IO_prompt(${s(0)})`, lines, indent);
+          case "IO_readAll":
+            return this.emitTempExpr("(void*)IO_readAll()", lines, indent);
+          // Network & HTTP
+          case "Net_connect":
+            return this.emitTempExpr(`_tl_box_double(Net_connect(${s(0)}, ${d(1)}))`, lines, indent);
+          case "Net_listen":
+            return this.emitTempExpr(`_tl_box_double(Net_listen(${d(0)}))`, lines, indent);
+          case "Net_accept":
+            return this.emitTempExpr(`_tl_box_double(Net_accept(${d(0)}))`, lines, indent);
+          case "Net_send":
+            return this.emitTempExpr(`_tl_box_double(Net_send(${d(0)}, ${s(1)}))`, lines, indent);
+          case "Net_recv":
+            return this.emitTempExpr(`(void*)Net_recv(${d(0)}, ${d(1)})`, lines, indent);
+          case "Net_recvAll":
+            return this.emitTempExpr(`(void*)Net_recvAll(${d(0)}, ${d(1)})`, lines, indent);
+          case "Net_close":
+            lines.push(`${indent}Net_close(${d(0)});`);
+            return "NULL";
+          case "Net_localPort":
+            return this.emitTempExpr(`_tl_box_double(Net_localPort(${d(0)}))`, lines, indent);
+          case "Net_setTimeout":
+            return this.emitTempExpr(`_tl_box_bool(Net_setTimeout(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Net_resolve":
+            return this.emitTempExpr(`(void*)Net_resolve(${s(0)})`, lines, indent);
+          case "Net_lastError":
+            return this.emitTempExpr("(void*)Net_lastError()", lines, indent);
+          case "Net_parseUrl":
+            return this.emitTempExpr(`Net_parseUrl(${s(0)})`, lines, indent);
+          case "HTTP_get":
+            return this.emitTempExpr(`HTTP_get(${s(0)})`, lines, indent);
+          case "HTTP_post":
+            return this.emitTempExpr(`HTTP_post(${s(0)}, ${s(1)})`, lines, indent);
+          case "HTTP_request":
+            return this.emitTempExpr(`HTTP_request(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
+          case "HTTP_readRequest":
+            return this.emitTempExpr(`HTTP_readRequest(${d(0)})`, lines, indent);
+          case "HTTP_writeResponse":
+            return this.emitTempExpr(`_tl_box_bool(HTTP_writeResponse(${d(0)}, ${d(1)}, ${s(2)}, ${s(3)}))`, lines, indent);
+          case "HTTP_urlEncode":
+            return this.emitTempExpr(`(void*)HTTP_urlEncode(${s(0)})`, lines, indent);
+          case "HTTP_urlDecode":
+            return this.emitTempExpr(`(void*)HTTP_urlDecode(${s(0)})`, lines, indent);
+          case "HTTP_response":
+            return this.emitTempExpr(`HTTP_response(${d(0)}, ${s(1)}, ${s(2)})`, lines, indent);
+          case "HTTP_text":
+            return this.emitTempExpr(`HTTP_text(${d(0)}, ${s(1)})`, lines, indent);
+          case "HTTP_json":
+            return this.emitTempExpr(`HTTP_json(${d(0)}, ${s(1)})`, lines, indent);
+          case "HTTP_fetch":
+            return this.emitTempExpr(`HTTP_fetch(${s(0)})`, lines, indent);
+          case "HTTP_fetchWith":
+            return this.emitTempExpr(`HTTP_fetchWith(${s(0)}, ${s(1)}, ${g(2)}, ${s(3)})`, lines, indent);
+          case "HTTP_serve":
+            lines.push(`${indent}HTTP_serve(${d(0)}, ${g(1)});`);
+            return "NULL";
+          case "HTTP_serveAsync":
+            return this.emitTempExpr(`HTTP_serveAsync(${d(0)}, ${g(1)})`, lines, indent);
+          case "HTTP_stopServer":
+            lines.push(`${indent}HTTP_stopServer(${g(0)});`);
+            return "NULL";
+          case "HTTP_serverPort":
+            return this.emitTempExpr(`_tl_box_double(HTTP_serverPort(${g(0)}))`, lines, indent);
+          // Async / Thread / Channel / Sync
+          case "Async_spawn":
+            return this.emitTempExpr(`Async_spawn(${g(0)})`, lines, indent);
+          case "Async_resolve":
+            return this.emitTempExpr(`Async_resolve(${g(0)})`, lines, indent);
+          case "Async_await":
+            return this.emitTempExpr(`Async_await(${g(0)})`, lines, indent);
+          case "Async_blockOn":
+            return this.emitTempExpr(`Async_blockOn(${g(0)})`, lines, indent);
+          case "Async_all":
+            return this.emitTempExpr(`Async_all(${g(0)})`, lines, indent);
+          case "Async_race":
+            return this.emitTempExpr(`Async_race(${g(0)})`, lines, indent);
+          case "Async_sleep":
+            return this.emitTempExpr(`Async_sleep(${d(0)})`, lines, indent);
+          case "Async_yieldNow":
+            return this.emitTempExpr("Async_yieldNow()", lines, indent);
+          case "Thread_spawn":
+            return this.emitTempExpr(`Thread_spawn(${g(0)})`, lines, indent);
+          case "Thread_join":
+            return this.emitTempExpr(`Thread_join(${g(0)})`, lines, indent);
+          case "Thread_cpuCount":
+            return this.emitTempExpr("_tl_box_double(Thread_cpuCount())", lines, indent);
+          case "Thread_currentId":
+            return this.emitTempExpr("_tl_box_double(Thread_currentId())", lines, indent);
+          case "Thread_yieldNow":
+            lines.push(`${indent}Thread_yieldNow();`);
+            return "NULL";
+          case "Channel_unbounded":
+            return this.emitTempExpr("Channel_unbounded()", lines, indent);
+          case "Channel_bounded":
+            return this.emitTempExpr(`Channel_bounded(${d(0)})`, lines, indent);
+          case "Channel_send":
+            return this.emitTempExpr(`_tl_box_bool(Channel_send(${g(0)}, ${g(1)}))`, lines, indent);
+          case "Channel_recv":
+            return this.emitTempExpr(`Channel_recv(${g(0)})`, lines, indent);
+          case "Channel_tryRecv":
+            return this.emitTempExpr(`Channel_tryRecv(${g(0)})`, lines, indent);
+          case "Channel_close":
+            lines.push(`${indent}Channel_close(${g(0)});`);
+            return "NULL";
+          case "Channel_isClosed":
+            return this.emitTempExpr(`_tl_box_bool(Channel_isClosed(${g(0)}))`, lines, indent);
+          case "Channel_len":
+            return this.emitTempExpr(`_tl_box_double(Channel_len(${g(0)}))`, lines, indent);
+          case "Sync_newMutex":
+            return this.emitTempExpr(`Sync_newMutex(${g(0)})`, lines, indent);
+          case "Sync_withLock":
+            return this.emitTempExpr(`Sync_withLock(${g(0)}, ${g(1)})`, lines, indent);
+          case "Sync_get":
+            return this.emitTempExpr(`Sync_get(${g(0)})`, lines, indent);
+          case "Sync_set":
+            lines.push(`${indent}Sync_set(${g(0)}, ${g(1)});`);
+            return "NULL";
+          case "Sync_update":
+            return this.emitTempExpr(`Sync_update(${g(0)}, ${g(1)})`, lines, indent);
+          case "Sync_newAtomic":
+            return this.emitTempExpr(`Sync_newAtomic(${d(0)})`, lines, indent);
+          case "Sync_load":
+            return this.emitTempExpr(`_tl_box_double(Sync_load(${g(0)}))`, lines, indent);
+          case "Sync_store":
+            lines.push(`${indent}Sync_store(${g(0)}, ${d(1)});`);
+            return "NULL";
+          case "Sync_add":
+            return this.emitTempExpr(`_tl_box_double(Sync_add(${g(0)}, ${d(1)}))`, lines, indent);
+          case "Sync_compareAndSwap":
+            return this.emitTempExpr(`_tl_box_bool(Sync_compareAndSwap(${g(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+          // Path stdlib helpers
+          case "Path_join":
+            return this.emitTempExpr(`(void*)Path_join(${s(0)}, ${s(1)})`, lines, indent);
+          case "Path_joinAll":
+            return this.emitTempExpr(`(void*)Path_joinAll(${g(0)})`, lines, indent);
+          case "Path_normalize":
+            return this.emitTempExpr(`(void*)Path_normalize(${s(0)})`, lines, indent);
+          case "Path_dirname":
+            return this.emitTempExpr(`(void*)Path_dirname(${s(0)})`, lines, indent);
+          case "Path_basename":
+            return this.emitTempExpr(`(void*)Path_basename(${s(0)})`, lines, indent);
+          case "Path_extname":
+            return this.emitTempExpr(`(void*)Path_extname(${s(0)})`, lines, indent);
+          case "Path_stem":
+            return this.emitTempExpr(`(void*)Path_stem(${s(0)})`, lines, indent);
+          case "Path_withExt":
+            return this.emitTempExpr(`(void*)Path_withExt(${s(0)}, ${s(1)})`, lines, indent);
+          case "Path_isAbsolute":
+            return this.emitTempExpr(`_tl_box_bool(Path_isAbsolute(${s(0)}))`, lines, indent);
+          case "Path_split":
+            return this.emitTempExpr(`Path_split(${s(0)})`, lines, indent);
+          // Base64 stdlib helpers
+          case "Base64_encode":
+            return this.emitTempExpr(`(void*)Base64_encode(${s(0)})`, lines, indent);
+          case "Base64_decode":
+            return this.emitTempExpr(`(void*)Base64_decode(${s(0)})`, lines, indent);
+          case "Base64_encodeUrl":
+            return this.emitTempExpr(`(void*)Base64_encodeUrl(${s(0)})`, lines, indent);
+          case "Base64_decodeUrl":
+            return this.emitTempExpr(`(void*)Base64_decodeUrl(${s(0)})`, lines, indent);
+          case "Base64_isValid":
+            return this.emitTempExpr(`_tl_box_bool(Base64_isValid(${s(0)}))`, lines, indent);
+          // URL stdlib helpers
+          case "URL_parse":
+            return this.emitTempExpr(`URL_parse(${s(0)})`, lines, indent);
+          case "URL_format":
+            return this.emitTempExpr(`(void*)URL_format(${g(0)})`, lines, indent);
+          case "URL_encode":
+            return this.emitTempExpr(`(void*)URL_encode(${s(0)})`, lines, indent);
+          case "URL_decode":
+            return this.emitTempExpr(`(void*)URL_decode(${s(0)})`, lines, indent);
+          case "URL_parseQuery":
+            return this.emitTempExpr(`URL_parseQuery(${s(0)})`, lines, indent);
+          case "URL_buildQuery":
+            return this.emitTempExpr(`(void*)URL_buildQuery(${g(0)})`, lines, indent);
+          case "URL_getParam":
+            return this.emitTempExpr(`(void*)URL_getParam(${s(0)}, ${s(1)})`, lines, indent);
+          case "URL_hasParam":
+            return this.emitTempExpr(`_tl_box_bool(URL_hasParam(${s(0)}, ${s(1)}))`, lines, indent);
+          case "URL_isValid":
+            return this.emitTempExpr(`_tl_box_bool(URL_isValid(${s(0)}))`, lines, indent);
+          // Time stdlib helpers
+          case "Time_now":
+            return this.emitTempExpr("_tl_box_double(Time_now())", lines, indent);
+          case "Time_nowSeconds":
+            return this.emitTempExpr("_tl_box_double(Time_nowSeconds())", lines, indent);
+          case "Time_fromParts":
+            return this.emitTempExpr(`_tl_box_double(Time_fromParts(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+          case "Time_year":
+            return this.emitTempExpr(`_tl_box_double(Time_year(${d(0)}))`, lines, indent);
+          case "Time_month":
+            return this.emitTempExpr(`_tl_box_double(Time_month(${d(0)}))`, lines, indent);
+          case "Time_day":
+            return this.emitTempExpr(`_tl_box_double(Time_day(${d(0)}))`, lines, indent);
+          case "Time_hours":
+            return this.emitTempExpr(`_tl_box_double(Time_hours(${d(0)}))`, lines, indent);
+          case "Time_minutes":
+            return this.emitTempExpr(`_tl_box_double(Time_minutes(${d(0)}))`, lines, indent);
+          case "Time_seconds":
+            return this.emitTempExpr(`_tl_box_double(Time_seconds(${d(0)}))`, lines, indent);
+          case "Time_weekday":
+            return this.emitTempExpr(`_tl_box_double(Time_weekday(${d(0)}))`, lines, indent);
+          case "Time_formatIso":
+            return this.emitTempExpr(`(void*)Time_formatIso(${d(0)})`, lines, indent);
+          case "Time_parseIso":
+            return this.emitTempExpr(`_tl_box_double(Time_parseIso(${s(0)}))`, lines, indent);
+          case "Time_addSeconds":
+            return this.emitTempExpr(`_tl_box_double(Time_addSeconds(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Time_addMinutes":
+            return this.emitTempExpr(`_tl_box_double(Time_addMinutes(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Time_addHours":
+            return this.emitTempExpr(`_tl_box_double(Time_addHours(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Time_addDays":
+            return this.emitTempExpr(`_tl_box_double(Time_addDays(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Time_diffMs":
+            return this.emitTempExpr(`_tl_box_double(Time_diffMs(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Time_sleep":
+            lines.push(`${indent}Time_sleep(${d(0)});`);
+            return "NULL";
+          // Raylib stdlib helpers
+          case "Raylib_color":
+            return this.emitTempExpr(`(void*)Raylib_color(${d(0)}, ${d(1)}, ${d(2)}, ${dd(3, 255)})`, lines, indent);
+          case "Raylib_rgb":
+            return this.emitTempExpr(`(void*)Raylib_rgb(${d(0)}, ${d(1)}, ${d(2)})`, lines, indent);
+          case "Raylib_hexColor":
+            return this.emitTempExpr(`(void*)Raylib_hexColor(${sd(0, "#ffffff")})`, lines, indent);
+          case "Raylib_fade":
+            return this.emitTempExpr(`(void*)Raylib_fade(${sd(0, "#ffffff")}, ${dd(1, 1)})`, lines, indent);
+          case "Raylib_initWindow":
+            lines.push(`${indent}Raylib_initWindow(${dd(0, 800)}, ${dd(1, 450)}, ${sd(2, "TypeLang Raylib")});`);
+            return "NULL";
+          case "Raylib_closeWindow":
+            lines.push(`${indent}Raylib_closeWindow();`);
+            return "NULL";
+          case "Raylib_isWindowReady":
+            return this.emitTempExpr("_tl_box_bool(Raylib_isWindowReady())", lines, indent);
+          case "Raylib_windowShouldClose":
+            return this.emitTempExpr("_tl_box_bool(Raylib_windowShouldClose())", lines, indent);
+          case "Raylib_setTargetFPS":
+            lines.push(`${indent}Raylib_setTargetFPS(${dd(0, 60)});`);
+            return "NULL";
+          case "Raylib_getScreenWidth":
+            return this.emitTempExpr("_tl_box_double(Raylib_getScreenWidth())", lines, indent);
+          case "Raylib_getScreenHeight":
+            return this.emitTempExpr("_tl_box_double(Raylib_getScreenHeight())", lines, indent);
+          case "Raylib_getFrameTime":
+            return this.emitTempExpr("_tl_box_double(Raylib_getFrameTime())", lines, indent);
+          case "Raylib_getFPS":
+            return this.emitTempExpr("_tl_box_double(Raylib_getFPS())", lines, indent);
+          case "Raylib_getTime":
+            return this.emitTempExpr("_tl_box_double(Raylib_getTime())", lines, indent);
+          case "Raylib_getCanvas":
+            return this.emitTempExpr("Raylib_getCanvas()", lines, indent);
+          case "Raylib_getContext":
+            return this.emitTempExpr("Raylib_getContext()", lines, indent);
+          case "Raylib_beginDrawing":
+            lines.push(`${indent}Raylib_beginDrawing();`);
+            return "NULL";
+          case "Raylib_endDrawing":
+            lines.push(`${indent}Raylib_endDrawing();`);
+            return "NULL";
+          case "Raylib_clearBackground":
+            lines.push(`${indent}Raylib_clearBackground(${sd(0, "#0f172a")});`);
+            return "NULL";
+          case "Raylib_runLoop":
+            lines.push(`${indent}Raylib_runLoop(${g(0)});`);
+            return "NULL";
+          case "Raylib_beginMode2D":
+            lines.push(`${indent}Raylib_beginMode2D(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${dd(5, 1)});`);
+            return "NULL";
+          case "Raylib_endMode2D":
+            lines.push(`${indent}Raylib_endMode2D();`);
+            return "NULL";
+          case "Raylib_drawPixel":
+            lines.push(`${indent}Raylib_drawPixel(${d(0)}, ${d(1)}, ${sd(2, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawLine":
+            lines.push(`${indent}Raylib_drawLine(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawLineEx":
+            lines.push(`${indent}Raylib_drawLineEx(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawRectangle":
+            lines.push(`${indent}Raylib_drawRectangle(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawRectangleLines":
+            lines.push(`${indent}Raylib_drawRectangleLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawRectangleRounded":
+            lines.push(`${indent}Raylib_drawRectangleRounded(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawRectangleRoundedLines":
+            lines.push(`${indent}Raylib_drawRectangleRoundedLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawRectangleGradientV":
+            lines.push(`${indent}Raylib_drawRectangleGradientV(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, "#ffffff")}, ${sd(5, "#000000")});`);
+            return "NULL";
+          case "Raylib_drawRectangleGradientH":
+            lines.push(`${indent}Raylib_drawRectangleGradientH(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, "#ffffff")}, ${sd(5, "#000000")});`);
+            return "NULL";
+          case "Raylib_drawCircle":
+            lines.push(`${indent}Raylib_drawCircle(${d(0)}, ${d(1)}, ${d(2)}, ${sd(3, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawCircleLines":
+            lines.push(`${indent}Raylib_drawCircleLines(${d(0)}, ${d(1)}, ${d(2)}, ${sd(3, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawCircleGradient":
+            lines.push(`${indent}Raylib_drawCircleGradient(${d(0)}, ${d(1)}, ${d(2)}, ${sd(3, "#ffffff")}, ${sd(4, "rgba(0,0,0,0)")});`);
+            return "NULL";
+          case "Raylib_drawEllipse":
+            lines.push(`${indent}Raylib_drawEllipse(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawRing":
+            lines.push(`${indent}Raylib_drawRing(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawTriangle":
+            lines.push(`${indent}Raylib_drawTriangle(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawTriangleLines":
+            lines.push(`${indent}Raylib_drawTriangleLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawPoly":
+            lines.push(`${indent}Raylib_drawPoly(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawPolyLines":
+            lines.push(`${indent}Raylib_drawPolyLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawGrid":
+            lines.push(`${indent}Raylib_drawGrid(${dd(0, 20)}, ${dd(1, 32)}, ${sd(2, "rgba(148,163,184,0.14)")});`);
+            return "NULL";
+          case "Raylib_drawText":
+            lines.push(`${indent}Raylib_drawText(${sd(0, "")}, ${d(1)}, ${d(2)}, ${dd(3, 14)}, ${sd(4, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_drawTextEx":
+            lines.push(`${indent}Raylib_drawTextEx(${sd(0, "")}, ${d(1)}, ${d(2)}, ${dd(3, 14)}, ${sd(4, "Inter")}, ${sd(5, "#ffffff")});`);
+            return "NULL";
+          case "Raylib_measureText":
+            return this.emitTempExpr(`_tl_box_double(Raylib_measureText(${sd(0, "")}, ${dd(1, 14)}))`, lines, indent);
+          case "Raylib_drawFPS":
+            lines.push(`${indent}Raylib_drawFPS(${d(0)}, ${d(1)});`);
+            return "NULL";
+          case "Raylib_isKeyDown":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_isKeyDown(${d(0)}))`, lines, indent);
+          case "Raylib_isKeyPressed":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_isKeyPressed(${d(0)}))`, lines, indent);
+          case "Raylib_isKeyReleased":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_isKeyReleased(${d(0)}))`, lines, indent);
+          case "Raylib_getKeyPressed":
+            return this.emitTempExpr("_tl_box_double(Raylib_getKeyPressed())", lines, indent);
+          case "Raylib_getCharPressed":
+            return this.emitTempExpr("(void*)Raylib_getCharPressed()", lines, indent);
+          case "Raylib_isMouseButtonDown":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_isMouseButtonDown(${d(0)}))`, lines, indent);
+          case "Raylib_isMouseButtonPressed":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_isMouseButtonPressed(${d(0)}))`, lines, indent);
+          case "Raylib_isMouseButtonReleased":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_isMouseButtonReleased(${d(0)}))`, lines, indent);
+          case "Raylib_getMouseX":
+            return this.emitTempExpr("_tl_box_double(Raylib_getMouseX())", lines, indent);
+          case "Raylib_getMouseY":
+            return this.emitTempExpr("_tl_box_double(Raylib_getMouseY())", lines, indent);
+          case "Raylib_getMouseDeltaX":
+            return this.emitTempExpr("_tl_box_double(Raylib_getMouseDeltaX())", lines, indent);
+          case "Raylib_getMouseDeltaY":
+            return this.emitTempExpr("_tl_box_double(Raylib_getMouseDeltaY())", lines, indent);
+          case "Raylib_getMouseWheelMove":
+            return this.emitTempExpr("_tl_box_double(Raylib_getMouseWheelMove())", lines, indent);
+          case "Raylib_checkCollisionRecs":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionRecs(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${d(6)}, ${d(7)}))`, lines, indent);
+          case "Raylib_checkCollisionCircles":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionCircles(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+          case "Raylib_checkCollisionCircleRec":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionCircleRec(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${d(6)}))`, lines, indent);
+          case "Raylib_checkCollisionPointRec":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionPointRec(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+          case "Raylib_checkCollisionPointCircle":
+            return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionPointCircle(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}))`, lines, indent);
+          case "Raylib_playSound":
+            lines.push(`${indent}Raylib_playSound(${dd(0, 440)}, ${dd(1, 0.08)}, ${sd(2, "sine")}, ${dd(3, 0.08)});`);
+            return "NULL";
+          // ImGui stdlib helpers
+          case "ImGui_init":
+            lines.push(`${indent}ImGui_init(${dd(0, 800)}, ${dd(1, 500)}, ${sd(2, "TypeLang ImGui")});`);
+            return "NULL";
+          case "ImGui_newFrame":
+            lines.push(`${indent}ImGui_newFrame();`);
+            return "NULL";
+          case "ImGui_begin":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_begin(${sd(0, "Window")}, ${dd(1, 20)}, ${dd(2, 20)}, ${dd(3, 260)}, ${dd(4, 260)}))`, lines, indent);
+          case "ImGui_end":
+            lines.push(`${indent}ImGui_end();`);
+            return "NULL";
+          case "ImGui_render":
+            lines.push(`${indent}ImGui_render();`);
+            return "NULL";
+          case "ImGui_runLoop":
+            lines.push(`${indent}ImGui_runLoop(${g(0)});`);
+            return "NULL";
+          case "ImGui_setTheme":
+            lines.push(`${indent}ImGui_setTheme(${sd(0, "indigo")});`);
+            return "NULL";
+          case "ImGui_getTheme":
+            return this.emitTempExpr("(void*)ImGui_getTheme()", lines, indent);
+          case "ImGui_wantCaptureMouse":
+            return this.emitTempExpr("_tl_box_bool(ImGui_wantCaptureMouse())", lines, indent);
+          case "ImGui_wantCaptureKeyboard":
+            return this.emitTempExpr("_tl_box_bool(ImGui_wantCaptureKeyboard())", lines, indent);
+          case "ImGui_isItemHovered":
+            return this.emitTempExpr("_tl_box_bool(ImGui_isItemHovered())", lines, indent);
+          case "ImGui_sameLine":
+            lines.push(`${indent}ImGui_sameLine(${dd(0, 8)});`);
+            return "NULL";
+          case "ImGui_spacing":
+            lines.push(`${indent}ImGui_spacing(${dd(0, 6)});`);
+            return "NULL";
+          case "ImGui_indent":
+            lines.push(`${indent}ImGui_indent(${dd(0, 14)});`);
+            return "NULL";
+          case "ImGui_unindent":
+            lines.push(`${indent}ImGui_unindent(${dd(0, 14)});`);
+            return "NULL";
+          case "ImGui_columns":
+            lines.push(`${indent}ImGui_columns(${dd(0, 1)});`);
+            return "NULL";
+          case "ImGui_nextColumn":
+            lines.push(`${indent}ImGui_nextColumn();`);
+            return "NULL";
+          case "ImGui_separator":
+            lines.push(`${indent}ImGui_separator();`);
+            return "NULL";
+          case "ImGui_text":
+            lines.push(`${indent}ImGui_text(${sd(0, "")});`);
+            return "NULL";
+          case "ImGui_textColored":
+            lines.push(`${indent}ImGui_textColored(${sd(0, "")}, ${sd(1, "#ffffff")});`);
+            return "NULL";
+          case "ImGui_textDisabled":
+            lines.push(`${indent}ImGui_textDisabled(${sd(0, "")});`);
+            return "NULL";
+          case "ImGui_textWrapped":
+            lines.push(`${indent}ImGui_textWrapped(${sd(0, "")});`);
+            return "NULL";
+          case "ImGui_bulletText":
+            lines.push(`${indent}ImGui_bulletText(${sd(0, "")});`);
+            return "NULL";
+          case "ImGui_labelText":
+            lines.push(`${indent}ImGui_labelText(${sd(0, "")}, ${sd(1, "")});`);
+            return "NULL";
+          case "ImGui_progressBar":
+            lines.push(`${indent}ImGui_progressBar(${d(0)}, ${sd(1, "")});`);
+            return "NULL";
+          case "ImGui_button":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_button(${sd(0, "")}))`, lines, indent);
+          case "ImGui_smallButton":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_smallButton(${sd(0, "")}))`, lines, indent);
+          case "ImGui_coloredButton":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_coloredButton(${sd(0, "")}, ${sd(1, "#6366f1")}))`, lines, indent);
+          case "ImGui_checkbox":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_checkbox(${sd(0, "")}, ${bd(1, false)}))`, lines, indent);
+          case "ImGui_radioButton":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_radioButton(${sd(0, "")}, ${bd(1, false)}))`, lines, indent);
+          case "ImGui_sliderFloat":
+            return this.emitTempExpr(`_tl_box_double(ImGui_sliderFloat(${sd(0, "")}, ${d(1)}, ${d(2)}, ${dd(3, 100)}))`, lines, indent);
+          case "ImGui_sliderInt":
+            return this.emitTempExpr(`_tl_box_double(ImGui_sliderInt(${sd(0, "")}, ${d(1)}, ${d(2)}, ${dd(3, 100)}))`, lines, indent);
+          case "ImGui_dragFloat":
+            return this.emitTempExpr(`_tl_box_double(ImGui_dragFloat(${sd(0, "")}, ${d(1)}, ${dd(2, 0.1)}, ${dd(3, -1e9)}, ${dd(4, 1e9)}))`, lines, indent);
+          case "ImGui_inputText":
+            return this.emitTempExpr(`(void*)ImGui_inputText(${sd(0, "")}, ${sd(1, "")})`, lines, indent);
+          case "ImGui_combo":
+            return this.emitTempExpr(`_tl_box_double(ImGui_combo(${sd(0, "")}, ${d(1)}, ${g(2)}))`, lines, indent);
+          case "ImGui_colorEdit":
+            return this.emitTempExpr(`(void*)ImGui_colorEdit(${sd(0, "")}, ${sd(1, "#ffffff")})`, lines, indent);
+          case "ImGui_collapsingHeader":
+            return this.emitTempExpr(`_tl_box_bool(ImGui_collapsingHeader(${sd(0, "")}, ${bd(1, false)}))`, lines, indent);
+          case "ImGui_tabBar":
+            return this.emitTempExpr(`_tl_box_double(ImGui_tabBar(${sd(0, "")}, ${g(1)}, ${d(2)}))`, lines, indent);
+          case "ImGui_plotLines":
+            lines.push(`${indent}ImGui_plotLines(${sd(0, "")}, ${g(1)}, ${d(2)}, ${dd(3, 1)}, ${dd(4, 48)});`);
+            return "NULL";
+          case "ImGui_plotHistogram":
+            lines.push(`${indent}ImGui_plotHistogram(${sd(0, "")}, ${g(1)}, ${d(2)}, ${dd(3, 1)}, ${dd(4, 48)});`);
+            return "NULL";
+          default:
+            return "NULL";
+        }
+      }
+      compileCon(name, args, env, lines, indent) {
+        if (name === "Record") {
+          const rec = this.nextTemp("rec");
+          lines.push(`${indent}void* ${rec} = _tl_record_new();`);
+          for (let i = 0; i + 1 < args.length; i += 2) {
+            const k = this.compileExpr(args[i], env, lines, indent);
+            const v = this.compileExpr(args[i + 1], env, lines, indent);
+            lines.push(`${indent}_tl_record_set(${rec}, _tl_any_to_string(${k}), ${v});`);
+          }
+          return rec;
+        }
+        if (name.startsWith("Tuple") || name === "Array" || name === "List") {
+          const compiled2 = args.map((a) => this.compileExpr(a, env, lines, indent));
+          const argStr2 = compiled2.length > 0 ? `, ${compiled2.join(", ")}` : "";
+          return this.emitTempExpr(`_tl_array_new(${compiled2.length}${argStr2})`, lines, indent);
+        }
+        const info = this.adtCtors.get(name);
+        const tag = info ? info.tagIndex : 0;
+        const compiled = args.map((a) => this.compileExpr(a, env, lines, indent));
+        const argStr = compiled.length > 0 ? `, ${compiled.join(", ")}` : "";
+        return this.emitTempExpr(`_tl_adt_new_named(${tag}, ${this.cStringLiteral(name)}, ${compiled.length}${argStr})`, lines, indent);
+      }
+      compileCase(scrutinee, arms, env, lines, indent) {
+        const scr = this.compileExpr(scrutinee, env, lines, indent);
+        const res = this.nextTemp("match_res");
+        const matched = this.nextTemp("matched");
         lines.push(`${indent}void* ${res} = NULL;`);
         lines.push(`${indent}bool ${matched} = false;`);
-        lines.push(`${indent}bool ${fall} = false;`);
-        const numCases = args[1]?.kind === "e_lit" && typeof args[1].value === "number" ? args[1].value : 0;
-        let cursor = 2;
-        for (let i = 0; i < numCases; i++) {
-          const numValsExpr = args[cursor];
-          const numVals = numValsExpr?.kind === "e_lit" && typeof numValsExpr.value === "number" ? numValsExpr.value : 0;
-          cursor++;
-          const vals = args.slice(cursor, cursor + numVals);
-          cursor += numVals;
-          const body = args[cursor++];
-          const hit = this.nextTemp("hit");
-          lines.push(`${indent}if (!${matched} || ${fall}) {`);
-          lines.push(`${indent}  bool ${hit} = ${fall};`);
-          lines.push(`${indent}  if (!${hit}) {`);
-          const cConds = vals.map((v) => `_tl_eq_any(${disc}, ${this.compileExpr(v, env, lines, `${indent}    `)})`);
-          lines.push(`${indent}    if (${cConds.length > 0 ? cConds.join(" || ") : "false"}) ${hit} = true;`);
-          lines.push(`${indent}  }`);
-          lines.push(`${indent}  if (${hit}) {`);
-          lines.push(`${indent}    ${fall} = false;`);
-          lines.push(`${indent}    ${matched} = true;`);
-          lines.push(`${indent}    do {`);
-          this.switchFallFlagStack.push(fall);
-          const bVal = this.compileExpr(body, env, lines, `${indent}      `);
-          this.switchFallFlagStack.pop();
-          lines.push(`${indent}      ${res} = ${bVal};`);
-          lines.push(`${indent}    } while (0);`);
-          lines.push(`${indent}  }`);
-          lines.push(`${indent}}`);
-        }
-        if (cursor < args.length) {
-          lines.push(`${indent}if (!${matched} || ${fall}) {`);
-          lines.push(`${indent}  ${fall} = false;`);
-          lines.push(`${indent}  do {`);
-          this.switchFallFlagStack.push(fall);
-          const dVal = this.compileExpr(args[cursor], env, lines, `${indent}    `);
-          this.switchFallFlagStack.pop();
-          lines.push(`${indent}    ${res} = ${dVal};`);
-          lines.push(`${indent}  } while (0);`);
+        for (const arm of arms) {
+          const armEnv = new Map(env);
+          const inner = `${indent}  `;
+          const conds = [];
+          const bindLines = [];
+          const pat = this.armToPattern(arm);
+          this.compilePattern(pat, scr, armEnv, conds, bindLines);
+          lines.push(`${indent}if (!${matched}) {`);
+          const condExpr = conds.length > 0 ? conds.join(" && ") : "true";
+          lines.push(`${inner}if (${condExpr}) {`);
+          for (const bl of bindLines) lines.push(`${inner}  ${bl}`);
+          let guardOk = "true";
+          if (arm.guard) {
+            const gVal = this.compileExpr(arm.guard, armEnv, lines, `${inner}  `);
+            guardOk = `_tl_unbox_bool(${gVal})`;
+          }
+          lines.push(`${inner}  if (${guardOk}) {`);
+          const bodyLines = [];
+          const armRes = this.compileExpr(arm.body, armEnv, bodyLines, `${inner}    `);
+          for (const bl of bodyLines) lines.push(bl);
+          lines.push(`${inner}    ${res} = ${armRes};`);
+          lines.push(`${inner}    ${matched} = true;`);
+          lines.push(`${inner}  }`);
+          lines.push(`${inner}}`);
           lines.push(`${indent}}`);
         }
         lines.push(`${indent}(void)${matched};`);
-        lines.push(`${indent}(void)${fall};`);
         return res;
       }
-      case "while": {
-        lines.push(`${indent}while (true) {`);
-        const cond = this.compileExpr(args[0], env, lines, `${indent}  `);
-        lines.push(`${indent}  if (!_tl_unbox_bool(${cond})) break;`);
-        this.switchFallFlagStack.push(null);
-        const bodyVal = this.compileExpr(args[1], env, lines, `${indent}  `);
-        this.switchFallFlagStack.pop();
-        lines.push(`${indent}  (void)${bodyVal};`);
-        lines.push(`${indent}}`);
-        return "NULL";
-      }
-      case "for": {
-        const firstFlag = this.nextTemp("ff");
-        lines.push(`${indent}bool ${firstFlag} = false;`);
-        lines.push(`${indent}while (true) {`);
-        lines.push(`${indent}  if (${firstFlag}) {`);
-        const upd = this.compileExpr(args[1], env, lines, `${indent}    `);
-        lines.push(`${indent}    (void)${upd};`);
-        lines.push(`${indent}  }`);
-        lines.push(`${indent}  ${firstFlag} = true;`);
-        const cond = this.compileExpr(args[0], env, lines, `${indent}  `);
-        lines.push(`${indent}  if (!_tl_unbox_bool(${cond})) break;`);
-        this.switchFallFlagStack.push(null);
-        const bodyVal = this.compileExpr(args[2], env, lines, `${indent}  `);
-        this.switchFallFlagStack.pop();
-        lines.push(`${indent}  (void)${bodyVal};`);
-        lines.push(`${indent}}`);
-        return "NULL";
-      }
-      case "break": {
-        const swFall = this.switchFallFlagStack.length > 0 ? this.switchFallFlagStack[this.switchFallFlagStack.length - 1] : null;
-        if (swFall) {
-          lines.push(`${indent}${swFall} = false; break;`);
-        } else {
-          lines.push(`${indent}break;`);
+      armToPattern(arm) {
+        if (arm.patternTree) return arm.patternTree;
+        if (arm.patternKind === "wildcard" || arm.constructorName === "_") {
+          return { kind: "wildcard" };
         }
-        return "NULL";
-      }
-      case "continue": {
-        const swFall = this.switchFallFlagStack.length > 0 ? this.switchFallFlagStack[this.switchFallFlagStack.length - 1] : null;
-        if (swFall) {
-          lines.push(`${indent}${swFall} = true; break;`);
-        } else {
-          lines.push(`${indent}continue;`);
+        if (arm.patternKind === "literal") {
+          return { kind: "literal", value: arm.literalValue ?? null };
         }
-        return "NULL";
-      }
-      case "return": {
-        const rv = this.compileExpr(args[0] ?? { kind: "e_lit", value: null }, env, lines, indent);
-        if (this.inMain) {
-          lines.push(`${indent}return (int)_tl_unbox_double(${rv});`);
-        } else {
-          lines.push(`${indent}return ${rv};`);
+        if (arm.patternKind === "var" && arm.boundVars.length === 1) {
+          return { kind: "var", name: arm.boundVars[0] };
         }
-        return "NULL";
-      }
-      default:
-        return "NULL";
-    }
-  }
-  buildExternSig(ext) {
-    return {
-      name: ext.name,
-      cSymbol: ext.cSymbol || ext.name,
-      retType: this.coreTypeToExternC(ext.returnType),
-      paramTypes: (ext.params || []).map((p) => this.coreTypeToExternC(p.type))
-    };
-  }
-  coreTypeToExternC(ct) {
-    if (!ct) return "const char*";
-    if (ct.kind === "t_primitive" || ct.kind === "t_var" || ct.kind === "t_con" && (!ct.args || ct.args.length === 0)) {
-      switch (ct.name) {
-        case "void":
-        case "unit":
-        case "null":
-          return "void";
-        case "boolean":
-        case "bool":
-          return "bool";
-        case "i32":
-        case "int":
-          return "int32_t";
-        case "i64":
-        case "long":
-          return "int64_t";
-        case "f32":
-        case "float":
-          return "float";
-        case "f64":
-        case "double":
-        case "number":
-          return "double";
-        case "string":
-          return "const char*";
-        default:
-          return "const char*";
-      }
-    }
-    return "const char*";
-  }
-  isLocalFnValue(expr) {
-    if (expr.kind === "e_lam") return true;
-    return expr.kind === "e_prim" && expr.op === "make_method" && expr.args[0]?.kind === "e_lam";
-  }
-  unrollApp(expr) {
-    const args = [];
-    let cur = expr;
-    while (cur.kind === "e_app") {
-      args.unshift(cur.arg);
-      cur = cur.fn;
-      if (cur.kind === "e_app" && cur.isCallEnd) break;
-    }
-    return { callee: cur, args };
-  }
-  collectFreeVars(expr, bound, out = /* @__PURE__ */ new Set()) {
-    switch (expr.kind) {
-      case "e_var":
-        if (!bound.has(expr.name)) out.add(expr.name);
-        break;
-      case "e_lam": {
-        const inner = new Set(bound);
-        inner.add(expr.param);
-        this.collectFreeVars(expr.body, inner, out);
-        break;
-      }
-      case "e_let": {
-        this.collectFreeVars(expr.val, bound, out);
-        const inner = new Set(bound);
-        inner.add(expr.name);
-        this.collectFreeVars(expr.body, inner, out);
-        break;
-      }
-      case "e_app":
-        this.collectFreeVars(expr.fn, bound, out);
-        this.collectFreeVars(expr.arg, bound, out);
-        break;
-      case "e_con":
-        for (const a of expr.args) this.collectFreeVars(a, bound, out);
-        break;
-      case "e_prim":
-        if (expr.op === "assign" && expr.args[0]?.kind === "e_lit" && typeof expr.args[0].value === "string") {
-          if (!bound.has(expr.args[0].value)) out.add(expr.args[0].value);
+        if (arm.patternKind === "record" && arm.recordFields) {
+          return { kind: "record", fields: arm.recordFields };
         }
-        for (const a of expr.args) this.collectFreeVars(a, bound, out);
-        break;
-      case "e_case":
-        this.collectFreeVars(expr.scrutinee, bound, out);
-        for (const arm of expr.arms) {
-          const inner = new Set(bound);
-          for (const v of arm.boundVars) inner.add(v);
-          if (arm.patternTree) this.collectPatternVars(arm.patternTree, inner);
-          if (arm.guard) this.collectFreeVars(arm.guard, inner, out);
-          this.collectFreeVars(arm.body, inner, out);
+        if (arm.patternKind === "tuple") {
+          return { kind: "tuple", elements: arm.boundVars.map((v) => ({ kind: "var", name: v })) };
         }
-        break;
-      case "e_lit":
-        break;
-    }
-    return out;
-  }
-  collectCapturedVars(expr, out = /* @__PURE__ */ new Set()) {
-    switch (expr.kind) {
-      case "e_lam": {
-        const free = this.collectFreeVars(expr.body, /* @__PURE__ */ new Set([expr.param]));
-        for (const fv of free) out.add(fv);
-        this.collectCapturedVars(expr.body, out);
-        break;
+        return {
+          kind: "ctor",
+          name: arm.constructorName,
+          args: arm.boundVars.map((v) => ({ kind: "var", name: v }))
+        };
       }
-      case "e_let":
-        this.collectCapturedVars(expr.val, out);
-        this.collectCapturedVars(expr.body, out);
-        break;
-      case "e_app":
-        this.collectCapturedVars(expr.fn, out);
-        this.collectCapturedVars(expr.arg, out);
-        break;
-      case "e_con":
-      case "e_prim":
-        for (const a of expr.args) this.collectCapturedVars(a, out);
-        break;
-      case "e_case":
-        this.collectCapturedVars(expr.scrutinee, out);
-        for (const arm of expr.arms) {
-          if (arm.guard) this.collectCapturedVars(arm.guard, out);
-          this.collectCapturedVars(arm.body, out);
-        }
-        break;
-      default:
-        break;
-    }
-    return out;
-  }
-  collectAssignedVars(expr, out = /* @__PURE__ */ new Set()) {
-    switch (expr.kind) {
-      case "e_prim":
-        if (expr.op === "assign") {
-          const target = expr.args[0];
-          if (target?.kind === "e_lit" && typeof target.value === "string") {
-            out.add(target.value);
-          } else if (target?.kind === "e_var") {
-            out.add(target.name);
+      compilePattern(pat, target, env, conds, bindLines) {
+        switch (pat.kind) {
+          case "wildcard":
+            return;
+          case "var": {
+            if (pat.name === "_") return;
+            const v = this.nextTemp("pv");
+            bindLines.push(`void* ${v} = ${target};`);
+            bindLines.push(`(void)${v};`);
+            env.set(pat.name, { cName: v, isCell: false });
+            return;
+          }
+          case "literal": {
+            if (pat.value === null) {
+              conds.push(`(${target} == NULL)`);
+            } else if (typeof pat.value === "boolean") {
+              conds.push(`_tl_eq_any(${target}, _tl_box_bool(${pat.value ? "true" : "false"}))`);
+            } else if (typeof pat.value === "number") {
+              conds.push(`_tl_eq_any(${target}, _tl_box_double(${Number.isInteger(pat.value) ? `${pat.value}.0` : pat.value}))`);
+            } else {
+              conds.push(`_tl_eq_any(${target}, (void*)${this.cStringLiteral(pat.value)})`);
+            }
+            return;
+          }
+          case "ctor": {
+            const info = this.adtCtors.get(pat.name);
+            if (info) {
+              conds.push(`(_tl_adt_tag(${target}) == ${info.tagIndex})`);
+            }
+            for (let i = 0; i < pat.args.length; i++) {
+              this.compilePattern(pat.args[i], `_tl_adt_field(${target}, ${i})`, env, conds, bindLines);
+            }
+            return;
+          }
+          case "tuple": {
+            conds.push(`((int64_t)len(${target}) == ${pat.elements.length})`);
+            for (let i = 0; i < pat.elements.length; i++) {
+              this.compilePattern(pat.elements[i], `_tl_index_get(${target}, _tl_box_double(${i}.0))`, env, conds, bindLines);
+            }
+            return;
+          }
+          case "record": {
+            for (const f of pat.fields) {
+              const expr = `_tl_record_get(${target}, ${this.cStringLiteral(f.name)})`;
+              if (f.subPattern) {
+                this.compilePattern(f.subPattern, expr, env, conds, bindLines);
+              } else {
+                const v = this.nextTemp("pf");
+                bindLines.push(`void* ${v} = ${expr};`);
+                bindLines.push(`(void)${v};`);
+                env.set(f.bindName || f.name, { cName: v, isCell: false });
+              }
+            }
+            return;
+          }
+          case "as": {
+            const v = this.nextTemp("pa");
+            bindLines.push(`void* ${v} = ${target};`);
+            bindLines.push(`(void)${v};`);
+            env.set(pat.name, { cName: v, isCell: false });
+            this.compilePattern(pat.inner, target, env, conds, bindLines);
+            return;
           }
         }
-        for (const a of expr.args) this.collectAssignedVars(a, out);
-        break;
-      case "e_let":
-        this.collectAssignedVars(expr.val, out);
-        this.collectAssignedVars(expr.body, out);
-        break;
-      case "e_lam":
-        this.collectAssignedVars(expr.body, out);
-        break;
-      case "e_app":
-        this.collectAssignedVars(expr.fn, out);
-        this.collectAssignedVars(expr.arg, out);
-        break;
-      case "e_con":
-        for (const a of expr.args) this.collectAssignedVars(a, out);
-        break;
-      case "e_case":
-        this.collectAssignedVars(expr.scrutinee, out);
-        for (const arm of expr.arms) {
-          if (arm.guard) this.collectAssignedVars(arm.guard, out);
-          this.collectAssignedVars(arm.body, out);
-        }
-        break;
-      default:
-        break;
-    }
-    return out;
-  }
-  collectPatternVars(pat, out) {
-    switch (pat.kind) {
-      case "var":
-        out.add(pat.name);
-        break;
-      case "as":
-        out.add(pat.name);
-        this.collectPatternVars(pat.inner, out);
-        break;
-      case "ctor":
-        for (const a of pat.args) this.collectPatternVars(a, out);
-        break;
-      case "tuple":
-        for (const e of pat.elements) this.collectPatternVars(e, out);
-        break;
-      case "record":
-        for (const f of pat.fields) {
-          if (f.subPattern) this.collectPatternVars(f.subPattern, out);
-          else out.add(f.bindName || f.name);
-        }
-        break;
-      default:
-        break;
-    }
-  }
-  emitTempExpr(cExpr, lines, indent) {
-    const t = this.nextTemp("t");
-    lines.push(`${indent}void* ${t} = ${cExpr};`);
-    return t;
-  }
-  nextTemp(prefix) {
-    return `_${prefix}_${this.tempCounter++}`;
-  }
-  sanitize(name) {
-    return name.replace(/[^a-zA-Z0-9_]/g, "_");
-  }
-  cStringLiteral(s) {
-    let out = '"';
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (ch === "\\") out += "\\\\";
-      else if (ch === '"') out += '\\"';
-      else if (ch === "\n") out += "\\n";
-      else if (ch === "\r") out += "\\r";
-      else if (ch === "	") out += "\\t";
-      else if (ch.charCodeAt(0) < 32) {
-        out += `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`;
-      } else {
-        out += ch;
       }
-    }
-    return `${out}"`;
+      compilePrim(op, args, env, lines, indent) {
+        switch (op) {
+          case "+":
+            return this.emitTempExpr(
+              `_tl_add_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "-":
+            return this.emitTempExpr(
+              `_tl_sub_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "*":
+            return this.emitTempExpr(
+              `_tl_mul_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "/":
+            return this.emitTempExpr(
+              `_tl_div_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "%":
+            return this.emitTempExpr(
+              `_tl_mod_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "**":
+            return this.emitTempExpr(
+              `_tl_pow_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "neg":
+            return this.emitTempExpr(`_tl_neg_any(${this.compileExpr(args[0], env, lines, indent)})`, lines, indent);
+          case "!":
+            return this.emitTempExpr(`_tl_box_bool(!_tl_unbox_bool(${this.compileExpr(args[0], env, lines, indent)}))`, lines, indent);
+          case "==":
+          case "===":
+            return this.emitTempExpr(
+              `_tl_eq_box(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "!=":
+          case "!==":
+            return this.emitTempExpr(
+              `_tl_neq_box(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "<":
+            return this.emitTempExpr(
+              `_tl_lt_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "<=":
+            return this.emitTempExpr(
+              `_tl_le_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case ">":
+            return this.emitTempExpr(
+              `_tl_gt_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case ">=":
+            return this.emitTempExpr(
+              `_tl_ge_any(${this.compileExpr(args[0], env, lines, indent)}, ${this.compileExpr(args[1], env, lines, indent)})`,
+              lines,
+              indent
+            );
+          case "&&": {
+            const res = this.nextTemp("and");
+            const lhs = this.compileExpr(args[0], env, lines, indent);
+            lines.push(`${indent}void* ${res} = _tl_box_bool(false);`);
+            lines.push(`${indent}if (_tl_unbox_bool(${lhs})) {`);
+            const rhs = this.compileExpr(args[1], env, lines, `${indent}  `);
+            lines.push(`${indent}  ${res} = _tl_box_bool(_tl_unbox_bool(${rhs}));`);
+            lines.push(`${indent}}`);
+            return res;
+          }
+          case "||": {
+            const res = this.nextTemp("or");
+            const lhs = this.compileExpr(args[0], env, lines, indent);
+            lines.push(`${indent}void* ${res} = _tl_box_bool(true);`);
+            lines.push(`${indent}if (!_tl_unbox_bool(${lhs})) {`);
+            const rhs = this.compileExpr(args[1], env, lines, `${indent}  `);
+            lines.push(`${indent}  ${res} = _tl_box_bool(_tl_unbox_bool(${rhs}));`);
+            lines.push(`${indent}}`);
+            return res;
+          }
+          case "range":
+          case "range_inclusive": {
+            const s = this.compileExpr(args[0], env, lines, indent);
+            const e = this.compileExpr(args[1], env, lines, indent);
+            return this.emitTempExpr(
+              `_tl_range(_tl_unbox_double(${s}), _tl_unbox_double(${e}), ${op === "range_inclusive" ? "true" : "false"})`,
+              lines,
+              indent
+            );
+          }
+          case "assign": {
+            const target = args[0];
+            const rhs = this.compileExpr(args[1], env, lines, indent);
+            const targetName = target?.kind === "e_lit" && typeof target.value === "string" ? target.value : target?.kind === "e_var" ? target.name : null;
+            if (targetName) {
+              if (env.has(targetName)) {
+                const b = env.get(targetName);
+                if (b.isCell) {
+                  lines.push(`${indent}_tl_cell_set(${b.cName}, ${rhs});`);
+                } else {
+                  lines.push(`${indent}${b.cName} = ${rhs};`);
+                }
+              } else if (this.globalCNameMap.has(targetName)) {
+                lines.push(`${indent}${this.globalCNameMap.get(targetName)} = ${rhs};`);
+              }
+            }
+            return rhs;
+          }
+          case "field_get": {
+            const obj = this.compileExpr(args[0], env, lines, indent);
+            const key = this.compileExpr(args[1], env, lines, indent);
+            return this.emitTempExpr(`_tl_record_get(${obj}, _tl_any_to_string(${key}))`, lines, indent);
+          }
+          case "field_assign": {
+            const obj = this.compileExpr(args[0], env, lines, indent);
+            const key = this.compileExpr(args[1], env, lines, indent);
+            const val = this.compileExpr(args[2], env, lines, indent);
+            lines.push(`${indent}_tl_record_set(${obj}, _tl_any_to_string(${key}), ${val});`);
+            return val;
+          }
+          case "record_update": {
+            const base = this.compileExpr(args[0], env, lines, indent);
+            const copy = this.nextTemp("rec");
+            lines.push(`${indent}void* ${copy} = _tl_record_new();`);
+            lines.push(`${indent}_tl_record_copy(${copy}, ${base});`);
+            for (let i = 1; i + 1 < args.length; i += 2) {
+              const k = this.compileExpr(args[i], env, lines, indent);
+              const v = this.compileExpr(args[i + 1], env, lines, indent);
+              lines.push(`${indent}_tl_record_set(${copy}, _tl_any_to_string(${k}), ${v});`);
+            }
+            return copy;
+          }
+          case "index": {
+            const target = this.compileExpr(args[0], env, lines, indent);
+            const idx = this.compileExpr(args[1], env, lines, indent);
+            return this.emitTempExpr(`_tl_index_get(${target}, ${idx})`, lines, indent);
+          }
+          case "index_assign": {
+            const target = this.compileExpr(args[0], env, lines, indent);
+            const idx = this.compileExpr(args[1], env, lines, indent);
+            const val = this.compileExpr(args[2], env, lines, indent);
+            lines.push(`${indent}_tl_index_set(${target}, ${idx}, ${val});`);
+            return val;
+          }
+          case "make_method": {
+            const clos = this.compileExpr(args[0], env, lines, indent);
+            return this.emitTempExpr(`_tl_mark_method(${clos})`, lines, indent);
+          }
+          case "method_call": {
+            const obj = this.compileExpr(args[0], env, lines, indent);
+            const methodName = args[1].kind === "e_lit" && typeof args[1].value === "string" ? args[1].value : "";
+            const callArgs = args.slice(2).map((a) => this.compileExpr(a, env, lines, indent));
+            const extra = callArgs.length > 0 ? `, ${callArgs.join(", ")}` : "";
+            return this.emitTempExpr(
+              `_tl_call_member(${obj}, ${this.cStringLiteral(methodName)}, ${callArgs.length}${extra})`,
+              lines,
+              indent
+            );
+          }
+          case "if": {
+            const res = this.nextTemp("if");
+            const cond = this.compileExpr(args[0], env, lines, indent);
+            lines.push(`${indent}void* ${res} = NULL;`);
+            lines.push(`${indent}if (_tl_unbox_bool(${cond})) {`);
+            const tVal = this.compileExpr(args[1], env, lines, `${indent}  `);
+            lines.push(`${indent}  ${res} = ${tVal};`);
+            lines.push(`${indent}} else {`);
+            const eVal = this.compileExpr(args[2] ?? { kind: "e_lit", value: null }, env, lines, `${indent}  `);
+            lines.push(`${indent}  ${res} = ${eVal};`);
+            lines.push(`${indent}}`);
+            return res;
+          }
+          case "switch": {
+            const res = this.nextTemp("sw");
+            const matched = this.nextTemp("swm");
+            const fall = this.nextTemp("fall");
+            const disc = this.compileExpr(args[0], env, lines, indent);
+            lines.push(`${indent}void* ${res} = NULL;`);
+            lines.push(`${indent}bool ${matched} = false;`);
+            lines.push(`${indent}bool ${fall} = false;`);
+            const numCases = args[1]?.kind === "e_lit" && typeof args[1].value === "number" ? args[1].value : 0;
+            let cursor = 2;
+            for (let i = 0; i < numCases; i++) {
+              const numValsExpr = args[cursor];
+              const numVals = numValsExpr?.kind === "e_lit" && typeof numValsExpr.value === "number" ? numValsExpr.value : 0;
+              cursor++;
+              const vals = args.slice(cursor, cursor + numVals);
+              cursor += numVals;
+              const body = args[cursor++];
+              const hit = this.nextTemp("hit");
+              lines.push(`${indent}if (!${matched} || ${fall}) {`);
+              lines.push(`${indent}  bool ${hit} = ${fall};`);
+              lines.push(`${indent}  if (!${hit}) {`);
+              const cConds = vals.map((v) => `_tl_eq_any(${disc}, ${this.compileExpr(v, env, lines, `${indent}    `)})`);
+              lines.push(`${indent}    if (${cConds.length > 0 ? cConds.join(" || ") : "false"}) ${hit} = true;`);
+              lines.push(`${indent}  }`);
+              lines.push(`${indent}  if (${hit}) {`);
+              lines.push(`${indent}    ${fall} = false;`);
+              lines.push(`${indent}    ${matched} = true;`);
+              lines.push(`${indent}    do {`);
+              this.switchFallFlagStack.push(fall);
+              const bVal = this.compileExpr(body, env, lines, `${indent}      `);
+              this.switchFallFlagStack.pop();
+              lines.push(`${indent}      ${res} = ${bVal};`);
+              lines.push(`${indent}    } while (0);`);
+              lines.push(`${indent}  }`);
+              lines.push(`${indent}}`);
+            }
+            if (cursor < args.length) {
+              lines.push(`${indent}if (!${matched} || ${fall}) {`);
+              lines.push(`${indent}  ${fall} = false;`);
+              lines.push(`${indent}  do {`);
+              this.switchFallFlagStack.push(fall);
+              const dVal = this.compileExpr(args[cursor], env, lines, `${indent}    `);
+              this.switchFallFlagStack.pop();
+              lines.push(`${indent}    ${res} = ${dVal};`);
+              lines.push(`${indent}  } while (0);`);
+              lines.push(`${indent}}`);
+            }
+            lines.push(`${indent}(void)${matched};`);
+            lines.push(`${indent}(void)${fall};`);
+            return res;
+          }
+          case "while": {
+            lines.push(`${indent}while (true) {`);
+            const cond = this.compileExpr(args[0], env, lines, `${indent}  `);
+            lines.push(`${indent}  if (!_tl_unbox_bool(${cond})) break;`);
+            this.switchFallFlagStack.push(null);
+            const bodyVal = this.compileExpr(args[1], env, lines, `${indent}  `);
+            this.switchFallFlagStack.pop();
+            lines.push(`${indent}  (void)${bodyVal};`);
+            lines.push(`${indent}}`);
+            return "NULL";
+          }
+          case "for": {
+            const firstFlag = this.nextTemp("ff");
+            lines.push(`${indent}bool ${firstFlag} = false;`);
+            lines.push(`${indent}while (true) {`);
+            lines.push(`${indent}  if (${firstFlag}) {`);
+            const upd = this.compileExpr(args[1], env, lines, `${indent}    `);
+            lines.push(`${indent}    (void)${upd};`);
+            lines.push(`${indent}  }`);
+            lines.push(`${indent}  ${firstFlag} = true;`);
+            const cond = this.compileExpr(args[0], env, lines, `${indent}  `);
+            lines.push(`${indent}  if (!_tl_unbox_bool(${cond})) break;`);
+            this.switchFallFlagStack.push(null);
+            const bodyVal = this.compileExpr(args[2], env, lines, `${indent}  `);
+            this.switchFallFlagStack.pop();
+            lines.push(`${indent}  (void)${bodyVal};`);
+            lines.push(`${indent}}`);
+            return "NULL";
+          }
+          case "break": {
+            const swFall = this.switchFallFlagStack.length > 0 ? this.switchFallFlagStack[this.switchFallFlagStack.length - 1] : null;
+            if (swFall) {
+              lines.push(`${indent}${swFall} = false; break;`);
+            } else {
+              lines.push(`${indent}break;`);
+            }
+            return "NULL";
+          }
+          case "continue": {
+            const swFall = this.switchFallFlagStack.length > 0 ? this.switchFallFlagStack[this.switchFallFlagStack.length - 1] : null;
+            if (swFall) {
+              lines.push(`${indent}${swFall} = true; break;`);
+            } else {
+              lines.push(`${indent}continue;`);
+            }
+            return "NULL";
+          }
+          case "return": {
+            const rv = this.compileExpr(args[0] ?? { kind: "e_lit", value: null }, env, lines, indent);
+            if (this.inMain) {
+              lines.push(`${indent}return (int)_tl_unbox_double(${rv});`);
+            } else {
+              lines.push(`${indent}return ${rv};`);
+            }
+            return "NULL";
+          }
+          default:
+            return "NULL";
+        }
+      }
+      buildExternSig(ext) {
+        return {
+          name: ext.name,
+          cSymbol: ext.cSymbol || ext.name,
+          retType: this.coreTypeToExternC(ext.returnType),
+          paramTypes: (ext.params || []).map((p) => this.coreTypeToExternC(p.type))
+        };
+      }
+      coreTypeToExternC(ct) {
+        if (!ct) return "const char*";
+        if (ct.kind === "t_primitive" || ct.kind === "t_var" || ct.kind === "t_con" && (!ct.args || ct.args.length === 0)) {
+          switch (ct.name) {
+            case "void":
+            case "unit":
+            case "null":
+              return "void";
+            case "boolean":
+            case "bool":
+              return "bool";
+            case "i32":
+            case "int":
+              return "int32_t";
+            case "i64":
+            case "long":
+              return "int64_t";
+            case "f32":
+            case "float":
+              return "float";
+            case "f64":
+            case "double":
+            case "number":
+              return "double";
+            case "string":
+              return "const char*";
+            default:
+              return "const char*";
+          }
+        }
+        return "const char*";
+      }
+      isLocalFnValue(expr) {
+        if (expr.kind === "e_lam") return true;
+        return expr.kind === "e_prim" && expr.op === "make_method" && expr.args[0]?.kind === "e_lam";
+      }
+      unrollApp(expr) {
+        const args = [];
+        let cur = expr;
+        while (cur.kind === "e_app") {
+          args.unshift(cur.arg);
+          cur = cur.fn;
+          if (cur.kind === "e_app" && cur.isCallEnd) break;
+        }
+        return { callee: cur, args };
+      }
+      collectFreeVars(expr, bound, out = /* @__PURE__ */ new Set()) {
+        switch (expr.kind) {
+          case "e_var":
+            if (!bound.has(expr.name)) out.add(expr.name);
+            break;
+          case "e_lam": {
+            const inner = new Set(bound);
+            inner.add(expr.param);
+            this.collectFreeVars(expr.body, inner, out);
+            break;
+          }
+          case "e_let": {
+            this.collectFreeVars(expr.val, bound, out);
+            const inner = new Set(bound);
+            inner.add(expr.name);
+            this.collectFreeVars(expr.body, inner, out);
+            break;
+          }
+          case "e_app":
+            this.collectFreeVars(expr.fn, bound, out);
+            this.collectFreeVars(expr.arg, bound, out);
+            break;
+          case "e_con":
+            for (const a of expr.args) this.collectFreeVars(a, bound, out);
+            break;
+          case "e_prim":
+            if (expr.op === "assign" && expr.args[0]?.kind === "e_lit" && typeof expr.args[0].value === "string") {
+              if (!bound.has(expr.args[0].value)) out.add(expr.args[0].value);
+            }
+            for (const a of expr.args) this.collectFreeVars(a, bound, out);
+            break;
+          case "e_case":
+            this.collectFreeVars(expr.scrutinee, bound, out);
+            for (const arm of expr.arms) {
+              const inner = new Set(bound);
+              for (const v of arm.boundVars) inner.add(v);
+              if (arm.patternTree) this.collectPatternVars(arm.patternTree, inner);
+              if (arm.guard) this.collectFreeVars(arm.guard, inner, out);
+              this.collectFreeVars(arm.body, inner, out);
+            }
+            break;
+          case "e_lit":
+            break;
+        }
+        return out;
+      }
+      collectCapturedVars(expr, out = /* @__PURE__ */ new Set()) {
+        switch (expr.kind) {
+          case "e_lam": {
+            const free = this.collectFreeVars(expr.body, /* @__PURE__ */ new Set([expr.param]));
+            for (const fv of free) out.add(fv);
+            this.collectCapturedVars(expr.body, out);
+            break;
+          }
+          case "e_let":
+            this.collectCapturedVars(expr.val, out);
+            this.collectCapturedVars(expr.body, out);
+            break;
+          case "e_app":
+            this.collectCapturedVars(expr.fn, out);
+            this.collectCapturedVars(expr.arg, out);
+            break;
+          case "e_con":
+          case "e_prim":
+            for (const a of expr.args) this.collectCapturedVars(a, out);
+            break;
+          case "e_case":
+            this.collectCapturedVars(expr.scrutinee, out);
+            for (const arm of expr.arms) {
+              if (arm.guard) this.collectCapturedVars(arm.guard, out);
+              this.collectCapturedVars(arm.body, out);
+            }
+            break;
+          default:
+            break;
+        }
+        return out;
+      }
+      collectAssignedVars(expr, out = /* @__PURE__ */ new Set()) {
+        switch (expr.kind) {
+          case "e_prim":
+            if (expr.op === "assign") {
+              const target = expr.args[0];
+              if (target?.kind === "e_lit" && typeof target.value === "string") {
+                out.add(target.value);
+              } else if (target?.kind === "e_var") {
+                out.add(target.name);
+              }
+            }
+            for (const a of expr.args) this.collectAssignedVars(a, out);
+            break;
+          case "e_let":
+            this.collectAssignedVars(expr.val, out);
+            this.collectAssignedVars(expr.body, out);
+            break;
+          case "e_lam":
+            this.collectAssignedVars(expr.body, out);
+            break;
+          case "e_app":
+            this.collectAssignedVars(expr.fn, out);
+            this.collectAssignedVars(expr.arg, out);
+            break;
+          case "e_con":
+            for (const a of expr.args) this.collectAssignedVars(a, out);
+            break;
+          case "e_case":
+            this.collectAssignedVars(expr.scrutinee, out);
+            for (const arm of expr.arms) {
+              if (arm.guard) this.collectAssignedVars(arm.guard, out);
+              this.collectAssignedVars(arm.body, out);
+            }
+            break;
+          default:
+            break;
+        }
+        return out;
+      }
+      collectPatternVars(pat, out) {
+        switch (pat.kind) {
+          case "var":
+            out.add(pat.name);
+            break;
+          case "as":
+            out.add(pat.name);
+            this.collectPatternVars(pat.inner, out);
+            break;
+          case "ctor":
+            for (const a of pat.args) this.collectPatternVars(a, out);
+            break;
+          case "tuple":
+            for (const e of pat.elements) this.collectPatternVars(e, out);
+            break;
+          case "record":
+            for (const f of pat.fields) {
+              if (f.subPattern) this.collectPatternVars(f.subPattern, out);
+              else out.add(f.bindName || f.name);
+            }
+            break;
+          default:
+            break;
+        }
+      }
+      emitTempExpr(cExpr, lines, indent) {
+        const t = this.nextTemp("t");
+        lines.push(`${indent}void* ${t} = ${cExpr};`);
+        return t;
+      }
+      nextTemp(prefix) {
+        return `_${prefix}_${this.tempCounter++}`;
+      }
+      sanitize(name) {
+        return name.replace(/[^a-zA-Z0-9_]/g, "_");
+      }
+      cStringLiteral(s) {
+        let out = '"';
+        for (let i = 0; i < s.length; i++) {
+          const ch = s[i];
+          if (ch === "\\") out += "\\\\";
+          else if (ch === '"') out += '\\"';
+          else if (ch === "\n") out += "\\n";
+          else if (ch === "\r") out += "\\r";
+          else if (ch === "	") out += "\\t";
+          else if (ch.charCodeAt(0) < 32) {
+            out += `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`;
+          } else {
+            out += ch;
+          }
+        }
+        return `${out}"`;
+      }
+    };
   }
-};
-
-// src/lang/codegen_js.ts
-init_stdlibRegistry();
-init_stdlibDocs();
+});
 
 // src/lang/graphics_runtime_js.ts
 function getRaylibJSRuntimeLines() {
@@ -37922,6 +37822,10 @@ function getImGuiJSRuntimeLines() {
     ""
   ];
 }
+var init_graphics_runtime_js = __esm({
+  "src/lang/graphics_runtime_js.ts"() {
+  }
+});
 
 // src/lang/extra_runtime_js.ts
 function getPathJSRuntimeLines() {
@@ -38212,1713 +38116,1724 @@ function getTimeJSRuntimeLines() {
     ""
   ];
 }
+var init_extra_runtime_js = __esm({
+  "src/lang/extra_runtime_js.ts"() {
+  }
+});
 
 // src/lang/codegen_js.ts
-init_ast();
-init_net_bridge();
-var JS_RESERVED_WORDS = /* @__PURE__ */ new Set([
-  "break",
-  "case",
-  "catch",
-  "class",
-  "const",
-  "continue",
-  "debugger",
-  "default",
-  "delete",
-  "do",
-  "else",
-  "export",
-  "extends",
-  "finally",
-  "for",
-  "function",
-  "if",
-  "import",
-  "in",
-  "instanceof",
-  "new",
-  "return",
-  "super",
-  "switch",
-  "this",
-  "throw",
-  "try",
-  "typeof",
-  "var",
-  "void",
-  "while",
-  "with",
-  "yield",
-  "await",
-  "enum",
-  "implements",
-  "interface",
-  "package",
-  "private",
-  "protected",
-  "public",
-  "static",
-  "eval",
-  "arguments"
-]);
 function sanitizeIdent(name) {
   if (JS_RESERVED_WORDS.has(name)) {
     return `_${name}`;
   }
   return name;
 }
-var JSCodeGenerator = class _JSCodeGenerator {
-  constructor() {
-    this.tempVarCounter = 0;
-    this.indentLevel = 0;
-    this.localScopeVars = [];
-    this.includePrelude = true;
-    this.moduleExportKeys = /* @__PURE__ */ new Map();
-    this.asyncUserFns = /* @__PURE__ */ new Set();
-    this.importedAwaitAliases = /* @__PURE__ */ new Set();
-  }
-  freshVar(prefix = "_t") {
-    return `${prefix}$${++this.tempVarCounter}`;
-  }
-  indent() {
-    return "  ".repeat(this.indentLevel);
-  }
-  pushScope(vars = []) {
-    this.localScopeVars.push(new Set(vars));
-  }
-  popScope() {
-    this.localScopeVars.pop();
-  }
-  isLocalVar(name) {
-    for (let i = this.localScopeVars.length - 1; i >= 0; i--) {
-      if (this.localScopeVars[i].has(name)) return true;
-    }
-    return false;
-  }
-  addLocalVar(name) {
-    if (this.localScopeVars.length > 0) {
-      this.localScopeVars[this.localScopeVars.length - 1].add(name);
-    }
-  }
-  static {
-    this.AWAIT_STDLIB_METHODS = /* @__PURE__ */ new Set([
-      "Async.await",
-      "Async.blockOn",
-      "Thread.join",
-      "Channel.send",
-      "Channel.recv",
-      "HTTP.serve",
-      "HTTP.serveAsync",
-      "HTTP.stopServer"
+var JS_RESERVED_WORDS, JSCodeGenerator;
+var init_codegen_js = __esm({
+  "src/lang/codegen_js.ts"() {
+    init_stdlibRegistry();
+    init_stdlibDocs();
+    init_graphics_runtime_js();
+    init_extra_runtime_js();
+    init_ast();
+    init_net_bridge();
+    JS_RESERVED_WORDS = /* @__PURE__ */ new Set([
+      "break",
+      "case",
+      "catch",
+      "class",
+      "const",
+      "continue",
+      "debugger",
+      "default",
+      "delete",
+      "do",
+      "else",
+      "export",
+      "extends",
+      "finally",
+      "for",
+      "function",
+      "if",
+      "import",
+      "in",
+      "instanceof",
+      "new",
+      "return",
+      "super",
+      "switch",
+      "this",
+      "throw",
+      "try",
+      "typeof",
+      "var",
+      "void",
+      "while",
+      "with",
+      "yield",
+      "await",
+      "enum",
+      "implements",
+      "interface",
+      "package",
+      "private",
+      "protected",
+      "public",
+      "static",
+      "eval",
+      "arguments"
     ]);
-  }
-  collectImportedAwaitAliases(program) {
-    this.importedAwaitAliases.clear();
-    const walkStmts = (stmts) => {
-      for (const s of stmts) {
-        if (s.kind === "s_import" && s.modulePath.length === 1 && s.specifiers) {
-          const mod = s.modulePath[0];
-          for (const sp of s.specifiers) {
-            if (sp.isAll) {
-              for (const full of _JSCodeGenerator.AWAIT_STDLIB_METHODS) {
-                if (full.startsWith(`${mod}.`)) {
-                  this.importedAwaitAliases.add(full.slice(mod.length + 1));
+    JSCodeGenerator = class _JSCodeGenerator {
+      constructor() {
+        this.tempVarCounter = 0;
+        this.indentLevel = 0;
+        this.localScopeVars = [];
+        this.includePrelude = true;
+        this.moduleExportKeys = /* @__PURE__ */ new Map();
+        this.asyncUserFns = /* @__PURE__ */ new Set();
+        this.importedAwaitAliases = /* @__PURE__ */ new Set();
+      }
+      freshVar(prefix = "_t") {
+        return `${prefix}$${++this.tempVarCounter}`;
+      }
+      indent() {
+        return "  ".repeat(this.indentLevel);
+      }
+      pushScope(vars = []) {
+        this.localScopeVars.push(new Set(vars));
+      }
+      popScope() {
+        this.localScopeVars.pop();
+      }
+      isLocalVar(name) {
+        for (let i = this.localScopeVars.length - 1; i >= 0; i--) {
+          if (this.localScopeVars[i].has(name)) return true;
+        }
+        return false;
+      }
+      addLocalVar(name) {
+        if (this.localScopeVars.length > 0) {
+          this.localScopeVars[this.localScopeVars.length - 1].add(name);
+        }
+      }
+      static {
+        this.AWAIT_STDLIB_METHODS = /* @__PURE__ */ new Set([
+          "Async.await",
+          "Async.blockOn",
+          "Thread.join",
+          "Channel.send",
+          "Channel.recv",
+          "HTTP.serve",
+          "HTTP.serveAsync",
+          "HTTP.stopServer"
+        ]);
+      }
+      collectImportedAwaitAliases(program) {
+        this.importedAwaitAliases.clear();
+        const walkStmts = (stmts) => {
+          for (const s of stmts) {
+            if (s.kind === "s_import" && s.modulePath.length === 1 && s.specifiers) {
+              const mod = s.modulePath[0];
+              for (const sp of s.specifiers) {
+                if (sp.isAll) {
+                  for (const full of _JSCodeGenerator.AWAIT_STDLIB_METHODS) {
+                    if (full.startsWith(`${mod}.`)) {
+                      this.importedAwaitAliases.add(full.slice(mod.length + 1));
+                    }
+                  }
+                } else if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(`${mod}.${sp.name}`)) {
+                  this.importedAwaitAliases.add(sp.alias || sp.name);
                 }
               }
-            } else if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(`${mod}.${sp.name}`)) {
-              this.importedAwaitAliases.add(sp.alias || sp.name);
+            } else if (s.kind === "s_module") {
+              walkStmts(s.body);
             }
           }
-        } else if (s.kind === "s_module") {
-          walkStmts(s.body);
-        }
+        };
+        walkStmts(program.statements);
       }
-    };
-    walkStmts(program.statements);
-  }
-  isDirectAwaitCallExpr(expr) {
-    if (expr.kind === "e_method_call") {
-      if (expr.object.kind === "e_var" && (!expr.object.modulePath || expr.object.modulePath.length === 0)) {
-        const key = `${expr.object.name}.${expr.method}`;
-        if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
-      }
-      if (this.asyncUserFns.has(expr.method)) return true;
-      return false;
-    }
-    if (expr.kind === "e_call") {
-      const c = expr.callee;
-      if (c.kind === "e_var") {
-        if (c.modulePath && c.modulePath.length > 0) {
-          const key = `${c.modulePath[c.modulePath.length - 1]}.${c.name}`;
-          if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
-        } else {
-          if (this.importedAwaitAliases.has(c.name) || this.asyncUserFns.has(c.name)) return true;
-        }
-      } else if (c.kind === "e_field_access" && c.object.kind === "e_var") {
-        const key = `${c.object.name}.${c.field}`;
-        if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
-      }
-    }
-    return false;
-  }
-  nodeContainsAwait(node, crossFn = false) {
-    if (!node) return false;
-    const visitExpr = (e) => {
-      if (!e) return false;
-      switch (e.kind) {
-        case "e_literal":
-        case "e_var":
-        case "e_hole":
-        case "e_break":
-        case "e_continue":
+      isDirectAwaitCallExpr(expr) {
+        if (expr.kind === "e_method_call") {
+          if (expr.object.kind === "e_var" && (!expr.object.modulePath || expr.object.modulePath.length === 0)) {
+            const key = `${expr.object.name}.${expr.method}`;
+            if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+          }
+          if (this.asyncUserFns.has(expr.method)) return true;
           return false;
-        case "e_unary":
-          return visitExpr(e.expr);
-        case "e_binary":
-          return visitExpr(e.left) || visitExpr(e.right);
-        case "e_assign":
-          return visitExpr(e.target) || visitExpr(e.value);
-        case "e_return":
-          return visitExpr(e.value);
-        case "e_call": {
-          if (this.isDirectAwaitCallExpr(e)) return true;
-          if (e.callee.kind === "e_lambda" && e.callee.body && this.nodeContainsAwait(e.callee.body, false)) return true;
-          return visitExpr(e.callee) || e.args.some((a) => visitExpr(a));
         }
-        case "e_method_call": {
-          if (this.isDirectAwaitCallExpr(e)) return true;
-          return visitExpr(e.object) || e.args.some((a) => visitExpr(a));
+        if (expr.kind === "e_call") {
+          const c = expr.callee;
+          if (c.kind === "e_var") {
+            if (c.modulePath && c.modulePath.length > 0) {
+              const key = `${c.modulePath[c.modulePath.length - 1]}.${c.name}`;
+              if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+            } else {
+              if (this.importedAwaitAliases.has(c.name) || this.asyncUserFns.has(c.name)) return true;
+            }
+          } else if (c.kind === "e_field_access" && c.object.kind === "e_var") {
+            const key = `${c.object.name}.${c.field}`;
+            if (_JSCodeGenerator.AWAIT_STDLIB_METHODS.has(key)) return true;
+          }
         }
-        case "e_field_access":
-          return visitExpr(e.object);
-        case "e_index":
-          return visitExpr(e.target) || visitExpr(e.index);
-        case "e_record":
-          return e.fields.some((f) => visitExpr(f.value));
-        case "e_record_update":
-          return visitExpr(e.base) || e.updates.some((u) => visitExpr(u.value));
-        case "e_tuple":
-          return e.elements.some((el) => visitExpr(el));
-        case "e_lambda":
-          return crossFn ? visitExpr(e.body) : false;
-        case "e_if":
-          return visitExpr(e.cond) || visitExpr(e.thenExpr) || visitExpr(e.elseExpr);
-        case "e_block":
-          return e.statements.some((s) => visitStmt(s)) || visitExpr(e.result);
-        case "e_match":
-          return visitExpr(e.scrutinee) || e.arms.some((arm) => visitExpr(arm.guard) || visitExpr(arm.body));
-        case "e_switch":
-          return visitExpr(e.discriminant) || e.cases.some((c) => (c.values || []).some((v) => visitExpr(v)) || visitExpr(c.value) || visitExpr(c.body)) || visitExpr(e.defaultCase);
-        case "e_range":
-          return visitExpr(e.start) || visitExpr(e.end);
-        case "e_list_comp":
-          return visitExpr(e.iterable) || visitExpr(e.condition) || visitExpr(e.element);
-        case "e_for":
-          return (e.init ? e.init.kind.startsWith("e_") ? visitExpr(e.init) : visitStmt(e.init) : false) || visitExpr(e.cond) || visitExpr(e.update) || visitExpr(e.body);
-        case "e_while":
-          return visitExpr(e.cond) || visitExpr(e.body);
-        case "e_do":
-          return visitExpr(desugarDo(e));
-        case "e_where":
-          return e.bindings.some((s) => visitStmt(s)) || visitExpr(e.expr);
-        default:
-          return false;
+        return false;
       }
-    };
-    const visitStmt = (s) => {
-      switch (s.kind) {
-        case "s_let":
-          return visitExpr(s.init);
-        case "s_function":
-          if (!crossFn) return false;
-          return (s.whereBindings || []).some((w) => visitStmt(w)) || visitExpr(s.body);
-        case "s_expr":
-          return visitExpr(s.expr);
-        case "s_module":
-          return s.body.some((inner) => visitStmt(inner));
-        default:
-          return false;
+      nodeContainsAwait(node, crossFn = false) {
+        if (!node) return false;
+        const visitExpr = (e) => {
+          if (!e) return false;
+          switch (e.kind) {
+            case "e_literal":
+            case "e_var":
+            case "e_hole":
+            case "e_break":
+            case "e_continue":
+              return false;
+            case "e_unary":
+              return visitExpr(e.expr);
+            case "e_binary":
+              return visitExpr(e.left) || visitExpr(e.right);
+            case "e_assign":
+              return visitExpr(e.target) || visitExpr(e.value);
+            case "e_return":
+              return visitExpr(e.value);
+            case "e_call": {
+              if (this.isDirectAwaitCallExpr(e)) return true;
+              if (e.callee.kind === "e_lambda" && e.callee.body && this.nodeContainsAwait(e.callee.body, false)) return true;
+              return visitExpr(e.callee) || e.args.some((a) => visitExpr(a));
+            }
+            case "e_method_call": {
+              if (this.isDirectAwaitCallExpr(e)) return true;
+              return visitExpr(e.object) || e.args.some((a) => visitExpr(a));
+            }
+            case "e_field_access":
+              return visitExpr(e.object);
+            case "e_index":
+              return visitExpr(e.target) || visitExpr(e.index);
+            case "e_record":
+              return e.fields.some((f) => visitExpr(f.value));
+            case "e_record_update":
+              return visitExpr(e.base) || e.updates.some((u) => visitExpr(u.value));
+            case "e_tuple":
+              return e.elements.some((el) => visitExpr(el));
+            case "e_lambda":
+              return crossFn ? visitExpr(e.body) : false;
+            case "e_if":
+              return visitExpr(e.cond) || visitExpr(e.thenExpr) || visitExpr(e.elseExpr);
+            case "e_block":
+              return e.statements.some((s) => visitStmt(s)) || visitExpr(e.result);
+            case "e_match":
+              return visitExpr(e.scrutinee) || e.arms.some((arm) => visitExpr(arm.guard) || visitExpr(arm.body));
+            case "e_switch":
+              return visitExpr(e.discriminant) || e.cases.some((c) => (c.values || []).some((v) => visitExpr(v)) || visitExpr(c.value) || visitExpr(c.body)) || visitExpr(e.defaultCase);
+            case "e_range":
+              return visitExpr(e.start) || visitExpr(e.end);
+            case "e_list_comp":
+              return visitExpr(e.iterable) || visitExpr(e.condition) || visitExpr(e.element);
+            case "e_for":
+              return (e.init ? e.init.kind.startsWith("e_") ? visitExpr(e.init) : visitStmt(e.init) : false) || visitExpr(e.cond) || visitExpr(e.update) || visitExpr(e.body);
+            case "e_while":
+              return visitExpr(e.cond) || visitExpr(e.body);
+            case "e_do":
+              return visitExpr(desugarDo(e));
+            case "e_where":
+              return e.bindings.some((s) => visitStmt(s)) || visitExpr(e.expr);
+            default:
+              return false;
+          }
+        };
+        const visitStmt = (s) => {
+          switch (s.kind) {
+            case "s_let":
+              return visitExpr(s.init);
+            case "s_function":
+              if (!crossFn) return false;
+              return (s.whereBindings || []).some((w) => visitStmt(w)) || visitExpr(s.body);
+            case "s_expr":
+              return visitExpr(s.expr);
+            case "s_module":
+              return s.body.some((inner) => visitStmt(inner));
+            default:
+              return false;
+          }
+        };
+        if (node.kind.startsWith("s_")) return visitStmt(node);
+        return visitExpr(node);
       }
-    };
-    if (node.kind.startsWith("s_")) return visitStmt(node);
-    return visitExpr(node);
-  }
-  analyzeAsyncFunctions(program) {
-    this.asyncUserFns.clear();
-    this.collectImportedAwaitAliases(program);
-    const fnDefs = [];
-    const collectDefs = (stmts) => {
-      for (const s of stmts) {
-        if (s.kind === "s_function") {
-          fnDefs.push({ name: s.name, body: s.body, whereBindings: s.whereBindings });
-        } else if (s.kind === "s_let" && s.init.kind === "e_lambda") {
-          fnDefs.push({ name: s.name, body: s.init.body });
-        } else if (s.kind === "s_module") {
-          collectDefs(s.body);
+      analyzeAsyncFunctions(program) {
+        this.asyncUserFns.clear();
+        this.collectImportedAwaitAliases(program);
+        const fnDefs = [];
+        const collectDefs = (stmts) => {
+          for (const s of stmts) {
+            if (s.kind === "s_function") {
+              fnDefs.push({ name: s.name, body: s.body, whereBindings: s.whereBindings });
+            } else if (s.kind === "s_let" && s.init.kind === "e_lambda") {
+              fnDefs.push({ name: s.name, body: s.init.body });
+            } else if (s.kind === "s_module") {
+              collectDefs(s.body);
+            }
+          }
+        };
+        collectDefs(program.statements);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const fn of fnDefs) {
+            if (this.asyncUserFns.has(fn.name)) continue;
+            const hasAwait = (fn.whereBindings || []).some((w) => this.nodeContainsAwait(w, false)) || this.nodeContainsAwait(fn.body, false);
+            if (hasAwait) {
+              this.asyncUserFns.add(fn.name);
+              changed = true;
+            }
+          }
         }
       }
-    };
-    collectDefs(program.statements);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const fn of fnDefs) {
-        if (this.asyncUserFns.has(fn.name)) continue;
-        const hasAwait = (fn.whereBindings || []).some((w) => this.nodeContainsAwait(w, false)) || this.nodeContainsAwait(fn.body, false);
-        if (hasAwait) {
-          this.asyncUserFns.add(fn.name);
-          changed = true;
+      generate(program, options = { target: "browser", includePrelude: true }) {
+        this.tempVarCounter = 0;
+        this.indentLevel = 0;
+        this.localScopeVars = [];
+        this.moduleExportKeys.clear();
+        this.analyzeAsyncFunctions(program);
+        this.includePrelude = options.includePrelude !== false;
+        const lines = [];
+        if (this.includePrelude) {
+          lines.push(this.generatePrelude(options.target || "browser"));
+          lines.push("");
         }
-      }
-    }
-  }
-  generate(program, options = { target: "browser", includePrelude: true }) {
-    this.tempVarCounter = 0;
-    this.indentLevel = 0;
-    this.localScopeVars = [];
-    this.moduleExportKeys.clear();
-    this.analyzeAsyncFunctions(program);
-    this.includePrelude = options.includePrelude !== false;
-    const lines = [];
-    if (this.includePrelude) {
-      lines.push(this.generatePrelude(options.target || "browser"));
-      lines.push("");
-    }
-    const topLevelNeedsAsync = program.statements.some(
-      (stmt) => stmt.kind === "s_function" ? false : this.nodeContainsAwait(stmt, false)
-    );
-    this.pushScope();
-    const stmtLines = [];
-    for (const stmt of program.statements) {
-      if (topLevelNeedsAsync && stmt.kind !== "s_function") this.indentLevel++;
-      const stmtStr = this.generateStatement(stmt);
-      if (topLevelNeedsAsync && stmt.kind !== "s_function") this.indentLevel--;
-      if (stmtStr.trim()) {
-        stmtLines.push(stmtStr);
-      }
-    }
-    this.popScope();
-    if (topLevelNeedsAsync) {
-      const fnDecls = [];
-      const asyncBody = [];
-      void fnDecls;
-      void asyncBody;
-      lines.push("return (async () => {");
-      lines.push(...stmtLines.map((l) => l.startsWith("  ") ? l : `  ${l}`));
-      lines.push("})();");
-    } else {
-      lines.push(...stmtLines);
-    }
-    return lines.join("\n");
-  }
-  generatePrelude(target) {
-    const isNode = target === "node";
-    const header = isNode ? "// TypeLang Generated Server Backend (Node.js Target)" : "// TypeLang Generated Client Web App (ES2022 Target)";
-    const lines = [
-      header,
-      '"use strict";',
-      "",
-      "// Core Language Primitives",
-      "const $formatValue = (val, visited = new Set()) => {",
-      '  if (val === null || val === undefined) return "void";',
-      '  if (typeof val === "boolean" || typeof val === "number") return String(val);',
-      '  if (typeof val === "string") return val;',
-      '  if (typeof val === "function") return "<function>";',
-      '  if (typeof val === "object") {',
-      '    if (visited.has(val)) return "...";',
-      "    visited.add(val);",
-      "    if (val.$tag) {",
-      "      if (Array.isArray(val.$args)) {",
-      '        return val.$args.length === 0 ? val.$tag : `${val.$tag}(${val.$args.map(v => $formatValue(v, visited)).join(", ")})`;',
-      "      }",
-      '      const keys = Object.keys(val).filter(k => k !== "$tag" && k !== "$args");',
-      "      if (keys.length === 0) return val.$tag;",
-      '      return `${val.$tag}(${keys.map(k => $formatValue(val[k], visited)).join(", ")})`;',
-      "    }",
-      '    if (Array.isArray(val)) return `[${val.map(v => $formatValue(v, visited)).join(", ")}]`;',
-      '    const fields = Object.entries(val).filter(([k]) => typeof val[k] !== "function").map(([k, v]) => `${k}: ${$formatValue(v, visited)}`).join(", ");',
-      "    return `{ ${fields} }`;",
-      "  }",
-      "  return String(val);",
-      "};",
-      "const $tlMethod = (fn) => { fn.$tlMethod = true; return fn; };",
-      "const $callMethod = (obj, name, ...args) => {",
-      `  if (obj === null || obj === undefined) throw new Error("Runtime Error: Cannot call method '" + name + "' on " + obj);`,
-      "  const fn = obj[name];",
-      `  if (typeof fn !== "function") throw new Error("Runtime Error: Method '" + name + "' is not defined on target");`,
-      "  return fn.$tlMethod ? fn.call(obj, obj, ...args) : fn.apply(obj, args);",
-      "};",
-      "const $print = (v) => { console.log($formatValue(v)); return null; };",
-      "const $println = (v) => { console.log($formatValue(v)); return null; };",
-      "const $to_string = (v) => $formatValue(v);",
-      "const $concat = (a, b) => String(a) + String(b);",
-      "const $parse_int = (s) => parseInt(String(s), 10);",
-      "const $parse_float = (s) => parseFloat(String(s));",
-      "const $time_now = () => Date.now();",
-      "const $char_code = (s, idx = 0) => { const str = String(s); const i = Math.trunc(Number(idx)); return i >= 0 && i < str.length ? str.charCodeAt(i) : -1; };",
-      "const $from_char_code = (code) => String.fromCharCode(Math.trunc(Number(code)));",
-      'const $args = () => (typeof process !== "undefined" && Array.isArray(process.argv) ? process.argv.slice(2) : []);',
-      "const $arg_count = () => $args().length;",
-      'const $exit = (code) => { const c = Math.trunc(Number(code) || 0); if (typeof process !== "undefined" && typeof process.exit === "function") process.exit(c); return c; };',
-      "const $eprintln = (msg) => { console.error(String(msg)); return null; };",
-      "const $read_line = () => {",
-      '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
-      "  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) return String(g.__tlStdinQueue.shift());",
-      '  if (typeof g.__tlStdin === "string") { const idx = g.__tlStdin.indexOf("\\n"); if (idx < 0) { const s = g.__tlStdin.replace(/\\r$/, ""); g.__tlStdin = ""; return s; } const s = g.__tlStdin.slice(0, idx).replace(/\\r$/, ""); g.__tlStdin = g.__tlStdin.slice(idx + 1); return s; }',
-      "  const fs = $get_fs();",
-      '  if (!fs || typeof fs.readSync !== "function") return "";',
-      "  const buf = new Uint8Array(1);",
-      "  const bytes = [];",
-      "  while (true) {",
-      "    let n = 0;",
-      '    try { n = fs.readSync(0, buf, 0, 1, null); } catch (e) { if (e && e.code === "EINTR") continue; break; }',
-      "    if (n <= 0) break;",
-      "    if (buf[0] === 10) break;",
-      "    bytes.push(buf[0]);",
-      "  }",
-      "  if (bytes.length > 0 && bytes[bytes.length - 1] === 13) bytes.pop();",
-      '  return bytes.length === 0 ? "" : new TextDecoder("utf-8").decode(new Uint8Array(bytes));',
-      "};",
-      "const $io_prompt = (msg) => {",
-      '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
-      '  const text = String(msg ?? "");',
-      '  if (typeof g.__tlPrompt === "function") { const res = g.__tlPrompt(text); if (typeof res === "string") return res; }',
-      '  if (text.length > 0 && typeof process !== "undefined" && process.stdout && typeof process.stdout.write === "function") process.stdout.write(text);',
-      "  return $read_line();",
-      "};",
-      "const $read_all = () => {",
-      '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
-      '  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) { const s = g.__tlStdinQueue.map(String).join("\\n"); g.__tlStdinQueue.length = 0; return s; }',
-      '  if (typeof g.__tlStdin === "string") { const s = g.__tlStdin; g.__tlStdin = ""; return s; }',
-      "  const fs = $get_fs();",
-      '  if (!fs || typeof fs.readSync !== "function") return "";',
-      "  const chunk = new Uint8Array(4096);",
-      "  const parts = [];",
-      "  let total = 0;",
-      "  while (true) {",
-      "    let n = 0;",
-      '    try { n = fs.readSync(0, chunk, 0, chunk.length, null); } catch (e) { if (e && e.code === "EINTR") continue; break; }',
-      "    if (n <= 0) break;",
-      "    parts.push(chunk.slice(0, n));",
-      "    total += n;",
-      "  }",
-      '  if (total === 0) return "";',
-      "  const out = new Uint8Array(total);",
-      "  let off = 0;",
-      "  for (const p of parts) { out.set(p, off); off += p.length; }",
-      '  return new TextDecoder("utf-8").decode(out);',
-      "};",
-      'const $read_file = (p) => { try { const fs = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); if (fs && fs.existsSync(String(p))) return fs.readFileSync(String(p), "utf-8"); } catch {} return ""; };',
-      'const $write_file = (p, c) => { try { const fs = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); if (fs) fs.writeFileSync(String(p), String(c), "utf-8"); } catch {} return null; };',
-      'const $get_fs = () => { try { return typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); } catch { return null; } };',
-      'const $os_env = (k) => (typeof process !== "undefined" && process.env && typeof process.env[String(k)] === "string" ? process.env[String(k)] : "");',
-      "const $flatMap = (m, fn) => {",
-      "  if (Array.isArray(m)) return m.flatMap((x) => { const r = fn(x); return Array.isArray(r) ? r : [r]; });",
-      '  if (m && typeof m === "object") {',
-      '    if (m.$tag === "Some") return fn(m.val);',
-      '    if (m.$tag === "None") return m;',
-      '    if (m.$tag === "Ok") return fn(m.val);',
-      '    if (m.$tag === "Err") return m;',
-      '    if (m.$tag === "Right") return fn(m.right);',
-      '    if (m.$tag === "Left") return m;',
-      '    if (typeof m.flatMap === "function") return m.flatMap(fn);',
-      "  }",
-      '  return typeof fn === "function" ? fn(m) : m;',
-      "};",
-      "class __BreakSignal {}",
-      "class __ContinueSignal {}",
-      "class __ReturnSignal { constructor(v) { this.value = v; } }",
-      "",
-      "// Standard Library: Math Module",
-      "const $Math = {",
-      "  sqrt: Math.sqrt,",
-      "  abs: Math.abs,",
-      "  floor: Math.floor,",
-      "  ceil: Math.ceil,",
-      "  round: Math.round,",
-      "  min: Math.min,",
-      "  max: Math.max,",
-      "  pow: Math.pow,",
-      "  random: Math.random,",
-      "  cos: Math.cos,",
-      "  sin: Math.sin,",
-      "  atan2: Math.atan2,",
-      "  log: Math.log,",
-      "  bitwise_and: (a, b) => Number(a) & Number(b),",
-      "  bitwise_or: (a, b) => Number(a) | Number(b),",
-      "  bitwise_xor: (a, b) => Number(a) ^ Number(b),",
-      "  bitwise_not: (x) => ~Number(x),",
-      "  bitwise_shl: (a, b) => Number(a) << Number(b),",
-      "  bitwise_shr: (a, b) => Number(a) >> Number(b),",
-      "  PI: Math.PI",
-      "};",
-      "const Math$sqrt = $Math.sqrt, Math$abs = $Math.abs, Math$floor = $Math.floor, Math$ceil = $Math.ceil;",
-      "const Math$round = $Math.round, Math$min = $Math.min, Math$max = $Math.max, Math$pow = $Math.pow, Math$random = $Math.random;",
-      "const Math$cos = $Math.cos, Math$sin = $Math.sin, Math$atan2 = $Math.atan2, Math$log = $Math.log, Math$PI = $Math.PI;",
-      "const Math$bitwise_and = $Math.bitwise_and, Math$bitwise_or = $Math.bitwise_or, Math$bitwise_xor = $Math.bitwise_xor;",
-      "const Math$bitwise_not = $Math.bitwise_not, Math$bitwise_shl = $Math.bitwise_shl, Math$bitwise_shr = $Math.bitwise_shr;",
-      "",
-      "// Standard Library: Array Module",
-      "const $Array = {",
-      "  len: (arr) => Array.isArray(arr) ? arr.length : 0,",
-      '  map: (arr, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.map(fn) : [],',
-      '  filter: (arr, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.filter(fn) : [],',
-      '  reduce: (arr, init, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.reduce(fn, init) : init,',
-      "  push: (arr, elem) => Array.isArray(arr) ? [...arr, elem] : [elem],",
-      "  slice: (arr, start, end) => Array.isArray(arr) ? arr.slice(start, end) : [],",
-      "  concat: (a, b) => Array.isArray(a) && Array.isArray(b) ? a.concat(b) : [],",
-      '  join: (arr, sep) => Array.isArray(arr) ? arr.join(sep) : "",',
-      "  reverse: (arr) => Array.isArray(arr) ? [...arr].reverse() : [],",
-      "  includes: (arr, val) => Array.isArray(arr) ? arr.includes(val) : false,",
-      "  indexOf: (arr, val) => Array.isArray(arr) ? arr.indexOf(val) : -1,",
-      '  find: (arr, pred) => Array.isArray(arr) && typeof pred === "function" ? (arr.find((x) => Boolean(pred(x))) ?? null) : null,',
-      '  some: (arr, pred) => Array.isArray(arr) && typeof pred === "function" ? arr.some((x) => Boolean(pred(x))) : false,',
-      '  every: (arr, pred) => Array.isArray(arr) && typeof pred === "function" ? arr.every((x) => Boolean(pred(x))) : true,',
-      '  flatMap: (arr, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.flatMap((x) => { const r = fn(x); return Array.isArray(r) ? r : [r]; }) : [],',
-      '  sort: (arr) => Array.isArray(arr) ? [...arr].sort((a, b) => (typeof a === "number" && typeof b === "number") ? a - b : String(a).localeCompare(String(b))) : [],',
-      "  range: (start, end) => { const out = []; for (let i = Math.trunc(Number(start)); i < Math.trunc(Number(end)); i++) out.push(i); return out; }",
-      "};",
-      "const Array$len = $Array.len, Array$map = $Array.map, Array$filter = $Array.filter, Array$reduce = $Array.reduce;",
-      "const Array$push = $Array.push, Array$slice = $Array.slice, Array$concat = $Array.concat, Array$join = $Array.join;",
-      "const Array$reverse = $Array.reverse, Array$includes = $Array.includes, Array$indexOf = $Array.indexOf, Array$find = $Array.find;",
-      "const Array$some = $Array.some, Array$every = $Array.every, Array$flatMap = $Array.flatMap, Array$sort = $Array.sort, Array$range = $Array.range;",
-      "",
-      "// Standard Library: String Module",
-      "const $String = {",
-      "  len: (s) => String(s).length,",
-      "  slice: (s, start, end) => String(s).slice(start, end),",
-      "  substring: (s, start, end) => String(s).substring(start, end),",
-      "  split: (s, delim) => String(s).split(delim),",
-      "  contains: (s, sub) => String(s).includes(sub),",
-      "  startsWith: (s, prefix) => String(s).startsWith(String(prefix)),",
-      "  endsWith: (s, suffix) => String(s).endsWith(String(suffix)),",
-      "  indexOf: (s, sub) => String(s).indexOf(String(sub)),",
-      "  trim: (s) => String(s).trim(),",
-      "  toUpperCase: (s) => String(s).toUpperCase(),",
-      "  toLowerCase: (s) => String(s).toLowerCase(),",
-      "  concat: (a, b) => String(a) + String(b),",
-      "  replace: (s, search, rep) => String(s).replace(String(search), String(rep)),",
-      "  parseInt: (s) => Number.parseInt(String(s), 10),",
-      "  parseFloat: (s) => Number.parseFloat(String(s)),",
-      "  charCodeAt: $char_code,",
-      "  fromCharCode: $from_char_code,",
-      "  repeat: (s, n) => String(s).repeat(Math.max(0, Math.trunc(Number(n) || 0))),",
-      '  padStart: (s, n, p) => String(s).padStart(Math.trunc(Number(n) || 0), p ? String(p) : " "),',
-      '  padEnd: (s, n, p) => String(s).padEnd(Math.trunc(Number(n) || 0), p ? String(p) : " "),',
-      "  lastIndexOf: (s, sub) => String(s).lastIndexOf(String(sub)),",
-      "  replaceAll: (s, q, r) => String(s).split(String(q)).join(String(r)),",
-      '  isEmpty: (s) => String(s ?? "").length === 0',
-      "};",
-      "const String$len = $String.len, String$slice = $String.slice, String$substring = $String.substring, String$split = $String.split, String$contains = $String.contains;",
-      "const String$startsWith = $String.startsWith, String$endsWith = $String.endsWith, String$indexOf = $String.indexOf, String$trim = $String.trim;",
-      "const String$toUpperCase = $String.toUpperCase, String$toLowerCase = $String.toLowerCase, String$concat = $String.concat, String$replace = $String.replace;",
-      "const String$parseInt = $String.parseInt, String$parseFloat = $String.parseFloat, String$charCodeAt = $String.charCodeAt, String$fromCharCode = $String.fromCharCode;",
-      "const String$repeat = $String.repeat, String$padStart = $String.padStart, String$padEnd = $String.padEnd, String$lastIndexOf = $String.lastIndexOf, String$replaceAll = $String.replaceAll, String$isEmpty = $String.isEmpty;",
-      "",
-      "// Standard Library: Map, Set & JSON Modules",
-      "const $Map = {",
-      "  new: () => new Map(),",
-      "  set: (m, k, v) => { if (m instanceof Map) m.set(String(k), v); return m; },",
-      "  get: (m, k) => (m instanceof Map && m.has(String(k)) ? m.get(String(k)) : null),",
-      "  has: (m, k) => (m instanceof Map ? m.has(String(k)) : false),",
-      "  delete: (m, k) => (m instanceof Map ? m.delete(String(k)) : false),",
-      "  keys: (m) => (m instanceof Map ? Array.from(m.keys()) : []),",
-      "  values: (m) => (m instanceof Map ? Array.from(m.values()) : []),",
-      "  entries: (m) => (m instanceof Map ? Array.from(m.entries()) : []),",
-      "  size: (m) => (m instanceof Map ? m.size : 0),",
-      "  clear: (m) => { if (m instanceof Map) m.clear(); return null; }",
-      "};",
-      "const Map$new = $Map.new, Map$set = $Map.set, Map$get = $Map.get, Map$has = $Map.has, Map$delete = $Map.delete;",
-      "const Map$keys = $Map.keys, Map$values = $Map.values, Map$entries = $Map.entries, Map$size = $Map.size, Map$clear = $Map.clear;",
-      "const $Set = {",
-      "  new: () => new Set(),",
-      "  add: (s, v) => { if (s instanceof Set) s.add(v); return s; },",
-      "  has: (s, v) => (s instanceof Set ? s.has(v) : false),",
-      "  delete: (s, v) => (s instanceof Set ? s.delete(v) : false),",
-      "  values: (s) => (s instanceof Set ? Array.from(s.values()) : []),",
-      "  size: (s) => (s instanceof Set ? s.size : 0),",
-      "  clear: (s) => { if (s instanceof Set) s.clear(); return null; }",
-      "};",
-      "const Set$new = $Set.new, Set$add = $Set.add, Set$has = $Set.has, Set$delete = $Set.delete, Set$values = $Set.values, Set$size = $Set.size, Set$clear = $Set.clear;",
-      "const $JSON = {",
-      "  parse: (s) => { try { return JSON.parse(String(s)); } catch { return null; } },",
-      '  stringify: (v) => { if (v instanceof Map) return JSON.stringify(Object.fromEntries(v.entries())); if (v instanceof Set) return JSON.stringify(Array.from(v.values())); return JSON.stringify(v) ?? "null"; }',
-      "};",
-      "const JSON$parse = $JSON.parse, JSON$stringify = $JSON.stringify;",
-      "",
-      "// Standard Library: Option Module",
-      'const $Some = (val) => Object.freeze({ $tag: "Some", val, $args: [val] });',
-      'const $None = Object.freeze({ $tag: "None", $args: [] });',
-      "const $Option = {",
-      "  Some: $Some,",
-      "  None: $None,",
-      "  pure: $Some,",
-      "  of: $Some,",
-      "  some: $Some,",
-      "  none: $None,",
-      '  isSome: (opt) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some"),',
-      '  isNone: (opt) => Boolean(!opt || typeof opt !== "object" || opt.$tag === "None"),',
-      '  getOrElse: (opt, defaultVal) => (opt && typeof opt === "object" && opt.$tag === "Some" ? opt.val : defaultVal),',
-      '  map: (opt, fn) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function" ? $Some(fn(opt.val)) : $None),',
-      '  flatMap: (opt, fn) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function" ? fn(opt.val) : $None),',
-      '  filter: (opt, pred) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof pred === "function" && pred(opt.val) ? opt : $None),',
-      '  flatten: (opt) => (opt && typeof opt === "object" && opt.$tag === "Some" ? opt.val : $None),',
-      '  zip: (a, b) => (a && typeof a === "object" && a.$tag === "Some" && b && typeof b === "object" && b.$tag === "Some" ? $Some([a.val, b.val]) : $None),',
-      "  fromNullable: (v) => (v === null || v === undefined ? $None : $Some(v)),",
-      '  fold: (opt, defaultVal, fn) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function" ? fn(opt.val) : defaultVal),',
-      '  orElse: (opt, alt) => (opt && typeof opt === "object" && opt.$tag === "Some" ? opt : alt),',
-      '  toResult: (opt, err) => (opt && typeof opt === "object" && opt.$tag === "Some" ? $Ok(opt.val) : $Err(err)),',
-      '  contains: (opt, elem) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some" && opt.val === elem),',
-      '  exists: (opt, pred) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some" && typeof pred === "function" && pred(opt.val)),',
-      '  tap: (opt, fn) => { if (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function") fn(opt.val); return opt; }',
-      "};",
-      "const Option$Some = $Option.Some, Option$None = $Option.None, Option$pure = $Option.pure, Option$of = $Option.of;",
-      "const Option$map = $Option.map, Option$flatMap = $Option.flatMap, Option$filter = $Option.filter, Option$getOrElse = $Option.getOrElse;",
-      "",
-      "// Standard Library: Result Module",
-      'const $Ok = (val) => Object.freeze({ $tag: "Ok", val, $args: [val] });',
-      'const $Err = (err) => Object.freeze({ $tag: "Err", err, $args: [err] });',
-      "const $Result = {",
-      "  Ok: $Ok,",
-      "  Err: $Err,",
-      "  pure: $Ok,",
-      "  of: $Ok,",
-      "  ok: $Ok,",
-      "  err: $Err,",
-      '  isOk: (res) => Boolean(res && typeof res === "object" && res.$tag === "Ok"),',
-      '  isErr: (res) => Boolean(!res || typeof res !== "object" || res.$tag === "Err"),',
-      '  getOrElse: (res, defaultVal) => (res && typeof res === "object" && res.$tag === "Ok" ? res.val : defaultVal),',
-      '  map: (res, fn) => (res && typeof res === "object" && res.$tag === "Ok" && typeof fn === "function" ? $Ok(fn(res.val)) : res),',
-      '  mapError: (res, fn) => (res && typeof res === "object" && res.$tag === "Err" && typeof fn === "function" ? $Err(fn(res.err)) : res),',
-      '  flatMap: (res, fn) => (res && typeof res === "object" && res.$tag === "Ok" && typeof fn === "function" ? fn(res.val) : res),',
-      '  flatten: (res) => (res && typeof res === "object" && res.$tag === "Ok" ? res.val : res),',
-      '  toOption: (res) => (res && typeof res === "object" && res.$tag === "Ok" ? $Some(res.val) : $None),',
-      '  fromOption: (opt, err) => (opt && typeof opt === "object" && opt.$tag === "Some" ? $Ok(opt.val) : $Err(err)),',
-      '  fold: (res, onErr, onOk) => (res && typeof res === "object" && res.$tag === "Ok" && typeof onOk === "function" ? onOk(res.val) : (typeof onErr === "function" ? onErr(res && res.$tag === "Err" ? res.err : res) : res)),',
-      '  orElse: (res, alt) => (res && typeof res === "object" && res.$tag === "Ok" ? res : alt),',
-      '  zip: (a, b) => (a && typeof a === "object" && a.$tag === "Ok" && b && typeof b === "object" && b.$tag === "Ok" ? $Ok([a.val, b.val]) : (a && a.$tag === "Err" ? a : b)),',
-      '  tap: (res, fn) => { if (res && typeof res === "object" && res.$tag === "Ok" && typeof fn === "function") fn(res.val); return res; },',
-      '  fromTry: (fn) => { try { return $Ok(typeof fn === "function" ? fn() : fn); } catch(e) { return $Err(e?.message || String(e)); } }',
-      "};",
-      "const Result$Ok = $Result.Ok, Result$Err = $Result.Err, Result$pure = $Result.pure, Result$of = $Result.of;",
-      "const Result$map = $Result.map, Result$flatMap = $Result.flatMap, Result$mapError = $Result.mapError, Result$getOrElse = $Result.getOrElse;",
-      "",
-      "// Standard Library: Either Module",
-      'const $Left = (left) => Object.freeze({ $tag: "Left", left, $args: [left] });',
-      'const $Right = (right) => Object.freeze({ $tag: "Right", right, $args: [right] });',
-      "const $Either = {",
-      "  Left: $Left,",
-      "  Right: $Right,",
-      "  pure: $Right,",
-      "  of: $Right,",
-      "  left: $Left,",
-      "  right: $Right,",
-      '  isLeft: (e) => Boolean(e && typeof e === "object" && e.$tag === "Left"),',
-      '  isRight: (e) => Boolean(e && typeof e === "object" && e.$tag === "Right"),',
-      '  getOrElse: (e, defaultVal) => (e && typeof e === "object" && e.$tag === "Right" ? e.right : defaultVal),',
-      '  map: (e, fn) => (e && typeof e === "object" && e.$tag === "Right" && typeof fn === "function" ? $Right(fn(e.right)) : e),',
-      '  mapLeft: (e, fn) => (e && typeof e === "object" && e.$tag === "Left" && typeof fn === "function" ? $Left(fn(e.left)) : e),',
-      '  flatMap: (e, fn) => (e && typeof e === "object" && e.$tag === "Right" && typeof fn === "function" ? fn(e.right) : e),',
-      '  fold: (e, onLeft, onRight) => (e && typeof e === "object" && e.$tag === "Right" && typeof onRight === "function" ? onRight(e.right) : (typeof onLeft === "function" ? onLeft(e && e.$tag === "Left" ? e.left : e) : e)),',
-      '  swap: (e) => (e && typeof e === "object" && e.$tag === "Right" ? $Left(e.right) : (e && e.$tag === "Left" ? $Right(e.left) : e)),',
-      '  toOption: (e) => (e && typeof e === "object" && e.$tag === "Right" ? $Some(e.right) : $None),',
-      '  toResult: (e) => (e && typeof e === "object" && e.$tag === "Right" ? $Ok(e.right) : $Err(e?.left)),',
-      '  fromResult: (res) => (res && typeof res === "object" && res.$tag === "Ok" ? $Right(res.val) : $Left(res?.err))',
-      "};",
-      "const Either$Left = $Either.Left, Either$Right = $Either.Right, Either$pure = $Either.pure, Either$of = $Either.of;",
-      "const Either$map = $Either.map, Either$mapLeft = $Either.mapLeft, Either$flatMap = $Either.flatMap, Either$fold = $Either.fold;",
-      "",
-      "// Standard Library: Reader Module",
-      'const $wrapReader = (fn) => ({ $tag: "Reader", run: typeof fn === "function" ? fn : (_r) => fn });',
-      "const $Reader = {",
-      "  pure: (v) => $wrapReader((_r) => v),",
-      "  of: (v) => $wrapReader((_r) => v),",
-      "  ask: () => $wrapReader((r) => r),",
-      '  asks: (fn) => $wrapReader((r) => typeof fn === "function" ? fn(r) : r),',
-      '  run: (reader, env) => (reader && typeof reader.run === "function" ? reader.run(env) : reader),',
-      '  map: (reader, fn) => $wrapReader((r) => { const v = reader && typeof reader.run === "function" ? reader.run(r) : reader; return typeof fn === "function" ? fn(v) : v; }),',
-      '  flatMap: (reader, fn) => $wrapReader((r) => { const v = reader && typeof reader.run === "function" ? reader.run(r) : reader; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run(r) : next; }),',
-      '  local: (reader, transformEnv) => $wrapReader((r) => { const tr = typeof transformEnv === "function" ? transformEnv(r) : r; return reader && typeof reader.run === "function" ? reader.run(tr) : reader; })',
-      "};",
-      "const Reader$pure = $Reader.pure, Reader$of = $Reader.of, Reader$ask = $Reader.ask, Reader$asks = $Reader.asks, Reader$run = $Reader.run;",
-      "const Reader$map = $Reader.map, Reader$flatMap = $Reader.flatMap, Reader$local = $Reader.local;",
-      "",
-      "// Standard Library: Writer Module",
-      'const $wrapWriter = (val, log = []) => ({ $tag: "Writer", val, log: Array.isArray(log) ? log : [log], run: () => [val, Array.isArray(log) ? log : [log]] });',
-      "const $Writer = {",
-      "  pure: (v) => $wrapWriter(v, []),",
-      "  of: (v) => $wrapWriter(v, []),",
-      "  tell: (entry) => $wrapWriter(null, [entry]),",
-      '  run: (w) => (w && typeof w.run === "function" ? w.run() : [w?.val, w?.log || []]),',
-      "  value: (w) => (w ? w.val : null),",
-      "  log: (w) => (w && Array.isArray(w.log) ? w.log : []),",
-      '  map: (w, fn) => $wrapWriter(typeof fn === "function" ? fn(w?.val) : w?.val, w?.log || []),',
-      '  flatMap: (w, fn) => { const next = typeof fn === "function" ? fn(w?.val) : null; return $wrapWriter(next?.val, [...(w?.log || []), ...(next?.log || [])]); },',
-      "  listen: (w) => $wrapWriter([w?.val, w?.log || []], w?.log || [])",
-      "};",
-      "const Writer$pure = $Writer.pure, Writer$of = $Writer.of, Writer$tell = $Writer.tell, Writer$run = $Writer.run;",
-      "const Writer$value = $Writer.value, Writer$log = $Writer.log, Writer$map = $Writer.map, Writer$flatMap = $Writer.flatMap;",
-      "",
-      "// Standard Library: Task Module",
-      'const $wrapTask = (fn) => ({ $tag: "Task", run: typeof fn === "function" ? fn : () => fn });',
-      "const $Task = {",
-      "  pure: (v) => $wrapTask(() => v),",
-      "  of: (v) => $wrapTask(() => v),",
-      "  succeed: (v) => $wrapTask(() => v),",
-      '  delay: (fn) => $wrapTask(typeof fn === "function" ? fn : () => fn),',
-      '  run: (t) => (t && typeof t.run === "function" ? t.run() : t),',
-      '  map: (t, fn) => $wrapTask(() => { const v = t && typeof t.run === "function" ? t.run() : t; return typeof fn === "function" ? fn(v) : v; }),',
-      '  flatMap: (t, fn) => $wrapTask(() => { const v = t && typeof t.run === "function" ? t.run() : t; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run() : next; })',
-      "};",
-      "const Task$pure = $Task.pure, Task$of = $Task.of, Task$succeed = $Task.succeed, Task$run = $Task.run, Task$map = $Task.map, Task$flatMap = $Task.flatMap;",
-      "",
-      "// Standard Library: IO Module",
-      'const $wrapIO = (comp) => ({ $tag: "IO", run: typeof comp === "function" ? comp : () => comp });',
-      "const $IO = {",
-      "  pure: (v) => $wrapIO(() => v),",
-      "  of: (v) => $wrapIO(() => v),",
-      '  delay: (fn) => $wrapIO(typeof fn === "function" ? fn : () => fn),',
-      '  map: (io, fn) => $wrapIO(() => { const v = io && typeof io.run === "function" ? io.run() : io; return typeof fn === "function" ? fn(v) : v; }),',
-      '  flatMap: (io, fn) => $wrapIO(() => { const v = io && typeof io.run === "function" ? io.run() : io; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run() : next; }),',
-      '  run: (io) => (io && typeof io.run === "function" ? io.run() : io),',
-      "  println: (msg) => $wrapIO(() => console.log(String(msg))),",
-      "  eprintln: $eprintln,",
-      "  readLine: $read_line,",
-      "  prompt: $io_prompt,",
-      "  readAll: $read_all",
-      "};",
-      "const IO$pure = $IO.pure, IO$of = $IO.of, IO$delay = $IO.delay, IO$map = $IO.map, IO$flatMap = $IO.flatMap, IO$run = $IO.run, IO$eprintln = $IO.eprintln, IO$readLine = $IO.readLine, IO$prompt = $IO.prompt, IO$readAll = $IO.readAll;",
-      buildInlineNetBridgeJS("$netBridge"),
-      "const $OS = { args: $args, argCount: $arg_count, env: $os_env, exit: $exit, sleep: $netBridge.sleep };",
-      "const OS$args = $OS.args, OS$argCount = $OS.argCount, OS$env = $OS.env, OS$exit = $OS.exit, OS$sleep = $OS.sleep;",
-      "const $FS = {",
-      "  readFile: $read_file,",
-      "  writeFile: $write_file,",
-      "  exists: (p) => { try { const fs = $get_fs(); return fs ? Boolean(fs.existsSync(String(p))) : false; } catch { return false; } },",
-      "  readDir: (p) => { try { const fs = $get_fs(); return fs ? fs.readdirSync(String(p)) : []; } catch { return []; } },",
-      "  mkdir: (p) => { try { const fs = $get_fs(); if (!fs) return false; fs.mkdirSync(String(p), { recursive: true }); return true; } catch { return false; } },",
-      "  remove: (p) => { try { const fs = $get_fs(); if (!fs) return false; fs.rmSync(String(p), { force: true, recursive: false }); return true; } catch { return false; } }",
-      "};",
-      "const FS$readFile = $FS.readFile, FS$writeFile = $FS.writeFile, FS$exists = $FS.exists, FS$readDir = $FS.readDir, FS$mkdir = $FS.mkdir, FS$remove = $FS.remove;",
-      "const $Net = {",
-      '  connect: (host, port) => { const r = $netBridge.call("connect", [String(host ?? ""), Number(port)]); return r.ok ? Number(r.handle) : -1; },',
-      '  listen: (port) => { const r = $netBridge.call("listen", [Number(port)]); return r.ok ? Number(r.handle) : -1; },',
-      '  accept: (server) => { const r = $netBridge.call("accept", [Number(server)]); return r.ok ? Number(r.handle) : -1; },',
-      '  send: (sock, data) => { const r = $netBridge.call("send", [Number(sock), String(data ?? "")]); return r.ok ? Number(r.bytes) : -1; },',
-      '  recv: (sock, maxBytes) => { const r = $netBridge.call("recv", [Number(sock), Number(maxBytes)]); return r.ok ? String(r.data ?? "") : ""; },',
-      '  recvAll: (sock, maxBytes) => { const r = $netBridge.call("recvAll", [Number(sock), Number(maxBytes)]); return r.ok ? String(r.data ?? "") : ""; },',
-      '  close: (sock) => { $netBridge.call("close", [Number(sock)]); return null; },',
-      '  localPort: (sock) => { const r = $netBridge.call("localPort", [Number(sock)]); return r.ok ? Number(r.port) : -1; },',
-      '  setTimeout: (sock, ms) => Boolean($netBridge.call("setTimeout", [Number(sock), Number(ms)]).ok),',
-      '  resolve: (host) => { const r = $netBridge.call("resolve", [String(host ?? "")]); return r.ok ? String(r.ip ?? "") : ""; },',
-      "  lastError: () => $netBridge.lastError(),",
-      "  parseUrl: (url) => $netBridge.parseUrl(url)",
-      "};",
-      "const Net$connect = $Net.connect, Net$listen = $Net.listen, Net$accept = $Net.accept, Net$send = $Net.send, Net$recv = $Net.recv, Net$recvAll = $Net.recvAll;",
-      "const Net$close = $Net.close, Net$localPort = $Net.localPort, Net$setTimeout = $Net.setTimeout, Net$resolve = $Net.resolve, Net$lastError = $Net.lastError, Net$parseUrl = $Net.parseUrl;",
-      'const $getCustomRt = () => (typeof globalThis !== "undefined" && globalThis.__TYPELANG_RUNTIME__) ? globalThis.__TYPELANG_RUNTIME__ : null;',
-      'const $unwrapFuture = (f) => { if (f && typeof f === "object" && "_promise" in f) return f._promise; if (f && typeof f === "object" && f.$tag === "Future") { if (!f._settled && typeof f._thunk === "function") { try { f._value = f._thunk(); f._settled = true; } catch (e) { f._settled = true; return Promise.reject(e); } } if ("_value" in f) return Promise.resolve(f._value); if ("value" in f) return Promise.resolve(f.value); } return Promise.resolve(f); };',
-      'const $tlFuture = (p) => (p && typeof p === "object" && p.$tag === "Future" && "_promise" in p) ? p : ({ $tag: "Future", _promise: $unwrapFuture(p) });',
-      "const $httpVirtualServers = new Map();",
-      "let $httpNextSrvId = 1, $httpNextVirtualPort = 18080;",
-      'const $isLoopbackHost = (h) => { const s = String(h || "").toLowerCase(); return s === "127.0.0.1" || s === "localhost" || s === "::1" || s === "[::1]" || s === "0.0.0.0"; };',
-      "const $asyncFetchRaw = async (method, url, headers, body) => {",
-      "  const crt = $getCustomRt();",
-      '  if (crt && crt.http && typeof crt.http.fetchWith === "function") {',
-      "    return await $unwrapFuture(crt.http.fetchWith(method, url, headers, body));",
-      "  }",
-      "  const parsed = $netBridge.parseUrl(url);",
-      "  if ($isLoopbackHost(parsed.host)) {",
-      "    const vSrv = $httpVirtualServers.get(parsed.port);",
-      "    if (vSrv && vSrv.running) {",
-      "      const hdrMap = new Map();",
-      '      const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
-      "      for (const [k, v] of pairs) hdrMap.set(String(k).toLowerCase(), String(v));",
-      '      const reqObj = { method: String(method || "GET").toUpperCase(), path: parsed.path || "/", query: parsed.query || "", version: "HTTP/1.1", headers: hdrMap, body: String(body ?? ""), error: "" };',
-      "      try {",
-      "        const resp = await vSrv.handler(reqObj);",
-      "        const st = Number(resp && resp.status ? resp.status : 200) || 200;",
-      '        const rh = new Map([["content-type", String((resp && resp.contentType) || "text/plain; charset=utf-8")], ["server", "TypeLang-Virtual-HTTP/1.1"]]);',
-      '        return { status: st, ok: st >= 200 && st < 300, body: String((resp && resp.body) ?? ""), headers: rh, error: "" };',
-      "      } catch (err) {",
-      '        return { status: 500, ok: false, body: String((err && err.message) || err), headers: new Map([["content-type", "text/plain; charset=utf-8"]]), error: "" };',
-      "      }",
-      "    }",
-      "  }",
-      "  const hdrObj = {};",
-      '  const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
-      "  for (const [k, v] of pairs) hdrObj[String(k)] = String(v);",
-      '  if (typeof fetch === "function") {',
-      "    try {",
-      '      const m = String(method || "GET").toUpperCase();',
-      "      const opts = { method: m, headers: hdrObj };",
-      '      if (m !== "GET" && m !== "HEAD" && body !== undefined && body !== null && String(body).length > 0) opts.body = String(body);',
-      "      const res = await fetch(String(url), opts);",
-      "      const text = await res.text();",
-      "      const outHdrs = new Map();",
-      '      if (res.headers && typeof res.headers.forEach === "function") res.headers.forEach((v, k) => outHdrs.set(String(k).toLowerCase(), String(v)));',
-      '      return { status: res.status, ok: res.ok, body: text, headers: outHdrs, error: "" };',
-      "    } catch (e) {",
-      '      return { status: 0, ok: false, body: "", headers: new Map(), error: (e && e.message) || String(e) };',
-      "    }",
-      "  }",
-      "  return $netBridge.httpRequest(method, url, headers, body);",
-      "};",
-      "const $HTTP = {",
-      '  get: (url) => $netBridge.httpRequest("GET", url, [], ""),',
-      '  post: (url, body) => $netBridge.httpRequest("POST", url, [], body),',
-      "  request: (method, url, headers, body) => $netBridge.httpRequest(method, url, headers, body),",
-      "  readRequest: (sock) => $netBridge.httpReadRequest(sock),",
-      "  writeResponse: (sock, status, body, contentType) => $netBridge.httpWriteResponse(sock, status, body, contentType),",
-      "  urlEncode: (s) => $netBridge.urlEncode(s),",
-      "  urlDecode: (s) => $netBridge.urlDecode(s),",
-      '  response: (status, body, contentType) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: String(contentType ?? "") || "text/plain; charset=utf-8" }),',
-      '  text: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "text/plain; charset=utf-8" }),',
-      '  json: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "application/json; charset=utf-8" }),',
-      "  fetch: (url) => {",
-      "    const crt = $getCustomRt();",
-      '    if (crt && crt.http && typeof crt.http.fetch === "function") return $tlFuture(crt.http.fetch(String(url ?? "")));',
-      '    return $tlFuture($asyncFetchRaw("GET", String(url ?? ""), [], ""));',
-      "  },",
-      '  fetchWith: (method, url, headers, body) => $tlFuture($asyncFetchRaw(String(method ?? "GET"), String(url ?? ""), headers, String(body ?? ""))),',
-      "  serveAsync: async (port, handler) => {",
-      "    const crt = $getCustomRt();",
-      '    if (crt && crt.http && typeof crt.http.serveAsync === "function") return await crt.http.serveAsync(port, handler);',
-      "    const reqPort = Math.trunc(Number(port) || 0);",
-      "    const id = $httpNextSrvId++;",
-      '    const nodeHttp = (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") ? process.getBuiltinModule("http") : null;',
-      '    if (nodeHttp && typeof nodeHttp.createServer === "function") {',
-      "      return await new Promise((resolve) => {",
-      "        const srv = nodeHttp.createServer((req, res) => {",
-      "          const chunks = [];",
-      '          req.on("data", (c) => chunks.push(c));',
-      '          req.on("end", async () => {',
-      "            try {",
-      '              const rawUrl = String(req.url || "/");',
-      '              const qi = rawUrl.indexOf("?");',
-      "              const path = qi >= 0 ? rawUrl.slice(0, qi) : rawUrl;",
-      '              const query = qi >= 0 ? rawUrl.slice(qi + 1) : "";',
-      "              const hdrs = new Map();",
-      '              for (const [k, v] of Object.entries(req.headers || {})) hdrs.set(k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? ""));',
-      '              const tlReq = { method: String(req.method || "GET"), path: path || "/", query, version: "HTTP/" + (req.httpVersion || "1.1"), headers: hdrs, body: Buffer.concat(chunks).toString("utf8"), error: "" };',
-      "              const r = await handler(tlReq);",
-      "              const st = Math.trunc(Number(r && r.status ? r.status : 200) || 200);",
-      '              const ct = String((r && r.contentType) || "text/plain; charset=utf-8");',
-      '              const bodyStr = String((r && r.body) ?? "");',
-      '              res.writeHead(st, { "Content-Type": ct, "Connection": "close" });',
-      "              res.end(bodyStr);",
-      "            } catch (err) {",
-      '              res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });',
-      "              res.end(String((err && err.message) || err));",
-      "            }",
-      "          });",
-      "        });",
-      '        srv.listen(reqPort, "127.0.0.1", () => {',
-      "          const addr = srv.address();",
-      '          const boundPort = addr && typeof addr === "object" ? addr.port : reqPort;',
-      "          $httpVirtualServers.set(id, { id, port: boundPort, running: true, _nodeServer: srv });",
-      "          resolve({ id, port: boundPort });",
-      "        });",
-      "      });",
-      "    }",
-      "    let boundPort = reqPort;",
-      "    if (boundPort <= 0) { while ($httpVirtualServers.has($httpNextVirtualPort)) $httpNextVirtualPort++; boundPort = $httpNextVirtualPort++; }",
-      "    $httpVirtualServers.set(boundPort, { id, port: boundPort, running: true, handler });",
-      "    $httpVirtualServers.set(-id, { id, port: boundPort, running: true, handler });",
-      "    return { id, port: boundPort };",
-      "  },",
-      "  serve: async (port, handler) => {",
-      "    const h = await $HTTP.serveAsync(port, handler);",
-      "    const entry = $httpVirtualServers.get(h.id) || $httpVirtualServers.get(-h.id);",
-      "    if (entry && entry._nodeServer) {",
-      '      await new Promise((resolve) => entry._nodeServer.once("close", resolve));',
-      "    }",
-      "    return null;",
-      "  },",
-      "  stopServer: async (srv) => {",
-      "    const crt = $getCustomRt();",
-      '    if (crt && crt.http && typeof crt.http.stopServer === "function") { await crt.http.stopServer(srv); return null; }',
-      '    const id = typeof srv === "number" ? srv : Number(srv && srv.id ? srv.id : -1);',
-      "    const entry = $httpVirtualServers.get(id) || $httpVirtualServers.get(-id);",
-      "    if (entry) {",
-      "      entry.running = false;",
-      "      $httpVirtualServers.delete(id);",
-      "      $httpVirtualServers.delete(-id);",
-      "      $httpVirtualServers.delete(entry.port);",
-      "      if (entry._nodeServer) {",
-      '        if (typeof entry._nodeServer.closeAllConnections === "function") entry._nodeServer.closeAllConnections();',
-      "        await new Promise((resolve) => entry._nodeServer.close(() => resolve()));",
-      "      }",
-      "    }",
-      "    return null;",
-      "  },",
-      "  serverPort: (srv) => {",
-      "    const crt = $getCustomRt();",
-      '    if (crt && crt.http && typeof crt.http.serverPort === "function") return crt.http.serverPort(srv);',
-      '    return (srv && typeof srv.port === "number") ? srv.port : -1;',
-      "  }",
-      "};",
-      "const HTTP$get = $HTTP.get, HTTP$post = $HTTP.post, HTTP$request = $HTTP.request, HTTP$readRequest = $HTTP.readRequest, HTTP$writeResponse = $HTTP.writeResponse, HTTP$urlEncode = $HTTP.urlEncode, HTTP$urlDecode = $HTTP.urlDecode;",
-      "const HTTP$response = $HTTP.response, HTTP$text = $HTTP.text, HTTP$json = $HTTP.json, HTTP$fetch = $HTTP.fetch, HTTP$fetchWith = $HTTP.fetchWith, HTTP$serve = $HTTP.serve, HTTP$serveAsync = $HTTP.serveAsync, HTTP$stopServer = $HTTP.stopServer, HTTP$serverPort = $HTTP.serverPort;",
-      "",
-      "// Standard Library: Async, Thread, Channel, Sync Modules",
-      "const $Async = {",
-      "  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.spawn(fn)); return $tlFuture(Promise.resolve().then(() => fn())); },",
-      "  resolve: (v) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.resolve(v)); return $tlFuture(Promise.resolve(v)); },",
-      '  await: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.await === "function") return await crt.async.await(f); return await $unwrapFuture(f); },',
-      '  blockOn: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.blockOn === "function") return await crt.async.blockOn(f); return await $unwrapFuture(f); },',
-      '  all: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.all === "function") return $tlFuture(crt.async.all(arr)); return $tlFuture(Promise.all((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
-      '  race: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.race === "function") return $tlFuture(crt.async.race(arr)); return $tlFuture(Promise.race((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
-      '  sleep: (ms) => { const d = Math.max(0, Number(ms) || 0); const m = typeof globalThis !== "undefined" ? globalThis.__tlMockSleep : undefined; if (typeof m === "function") { m(d); return $tlFuture(Promise.resolve(null)); } if (m === true || d <= 0) return $tlFuture(Promise.resolve(null)); return $tlFuture(new Promise((r) => setTimeout(() => r(null), d))); },',
-      "  yieldNow: () => $tlFuture(Promise.resolve(null))",
-      "};",
-      "const Async$spawn = $Async.spawn, Async$resolve = $Async.resolve, Async$await = $Async.await, Async$blockOn = $Async.blockOn, Async$all = $Async.all, Async$race = $Async.race, Async$sleep = $Async.sleep, Async$yieldNow = $Async.yieldNow;",
-      "const $Thread = {",
-      '  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.thread) return crt.thread.spawn(fn); return { $tag: "ThreadHandle", _promise: Promise.resolve().then(async () => { try { return $Ok(await fn()); } catch (e) { return $Err((e && e.message) || String(e)); } }) }; },',
-      '  join: async (h) => { const crt = $getCustomRt(); if (crt && crt.thread) return await crt.thread.join(h); if (!h || !h._promise) return $Err("Invalid thread handle"); return await h._promise; },',
-      '  cpuCount: () => { const crt = $getCustomRt(); if (crt && crt.thread && typeof crt.thread.cpuCount === "function") return crt.thread.cpuCount(); try { const os = $node_req("os"); if (os && typeof os.cpus === "function") return Math.max(1, os.cpus().length); } catch {} return (typeof navigator !== "undefined" && navigator.hardwareConcurrency) ? Math.max(1, navigator.hardwareConcurrency) : 1; },',
-      '  currentId: () => { try { const wt = $node_req("worker_threads"); if (wt && typeof wt.threadId === "number") return wt.threadId; } catch {} return 0; },',
-      "  yieldNow: () => null",
-      "};",
-      "const Thread$spawn = $Thread.spawn, Thread$join = $Thread.join, Thread$cpuCount = $Thread.cpuCount, Thread$currentId = $Thread.currentId, Thread$yieldNow = $Thread.yieldNow;",
-      "const $Channel = {",
-      '  unbounded: () => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.unbounded(); return { $tag: "Channel", cap: 0, closed: false, q: [], rxW: [], txW: [] }; },',
-      '  bounded: (cap) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.bounded(cap); return { $tag: "Channel", cap: Math.max(1, Math.trunc(Number(cap) || 1)), closed: false, q: [], rxW: [], txW: [] }; },',
-      "  send: (ch, val) => {",
-      "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.send(ch, val);",
-      "    if (!ch || ch.closed) return false;",
-      "    if (ch.rxW.length > 0) { const r = ch.rxW.shift(); r($Some(val)); return true; }",
-      "    if (ch.cap > 0 && ch.q.length >= ch.cap) return new Promise((resolve) => ch.txW.push({ val, resolve }));",
-      "    ch.q.push(val); return true;",
-      "  },",
-      "  recv: (ch) => {",
-      "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.recv(ch);",
-      "    if (!ch) return $None;",
-      "    if (ch.q.length > 0) { const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v); }",
-      "    if (ch.closed) return $None;",
-      "    return new Promise((resolve) => ch.rxW.push(resolve));",
-      "  },",
-      "  tryRecv: (ch) => {",
-      "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.tryRecv(ch);",
-      "    if (!ch || ch.q.length === 0) return $None;",
-      "    const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v);",
-      "  },",
-      "  close: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) { crt.channel.close(ch); return null; } if (!ch) return null; ch.closed = true; while (ch.rxW.length > 0) ch.rxW.shift()($None); while (ch.txW.length > 0) ch.txW.shift().resolve(false); return null; },",
-      "  isClosed: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.isClosed(ch); return Boolean(!ch || ch.closed); },",
-      "  len: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.len(ch); return ch && Array.isArray(ch.q) ? ch.q.length : 0; }",
-      "};",
-      "const Channel$unbounded = $Channel.unbounded, Channel$bounded = $Channel.bounded, Channel$send = $Channel.send, Channel$recv = $Channel.recv, Channel$tryRecv = $Channel.tryRecv, Channel$close = $Channel.close, Channel$isClosed = $Channel.isClosed, Channel$len = $Channel.len;",
-      "const $Sync = {",
-      '  newMutex: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newMutex(init); return { $tag: "Mutex", value: init }; },',
-      '  withLock: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.withLock(m, fn); return typeof fn === "function" ? fn(m ? m.value : null) : null; },',
-      "  get: (m) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.get(m); return m ? m.value : null; },",
-      "  set: (m, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.set(m, v); return null; } if (m) m.value = v; return null; },",
-      '  update: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.update(m, fn); if (!m) return null; m.value = typeof fn === "function" ? fn(m.value) : m.value; return m.value; },',
-      '  newAtomic: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newAtomic(init); const v = Math.trunc(Number(init) || 0); const buf = typeof SharedArrayBuffer !== "undefined" ? new Int32Array(new SharedArrayBuffer(4)) : null; if (buf) Atomics.store(buf, 0, v); return { $tag: "Atomic", buf, value: v }; },',
-      "  load: (a) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.load(a); if (!a) return 0; return a.buf ? Atomics.load(a.buf, 0) : a.value; },",
-      "  store: (a, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.store(a, v); return null; } if (!a) return null; const n = Math.trunc(Number(v) || 0); if (a.buf) Atomics.store(a.buf, 0, n); a.value = n; return null; },",
-      "  add: (a, d) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.add(a, d); if (!a) return 0; const n = Math.trunc(Number(d) || 0); if (a.buf) return Atomics.add(a.buf, 0, n) + n; const next = a.value + (Number(d) || 0); a.value = next; return next; },",
-      "  compareAndSwap: (a, expected, desired) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.compareAndSwap(a, expected, desired); if (!a) return false; const exp = Math.trunc(Number(expected) || 0), des = Math.trunc(Number(desired) || 0); if (a.buf) return Atomics.compareExchange(a.buf, 0, exp, des) === exp; if (a.value === exp) { a.value = des; return true; } return false; }",
-      "};",
-      "const Sync$newMutex = $Sync.newMutex, Sync$withLock = $Sync.withLock, Sync$get = $Sync.get, Sync$set = $Sync.set, Sync$update = $Sync.update, Sync$newAtomic = $Sync.newAtomic, Sync$load = $Sync.load, Sync$store = $Sync.store, Sync$add = $Sync.add, Sync$compareAndSwap = $Sync.compareAndSwap;",
-      "",
-      "// Standard Library: State Module",
-      'const $wrapState = (fn) => ({ $tag: "State", run: typeof fn === "function" ? fn : (s) => [null, s] });',
-      "const $State = {",
-      "  pure: (v) => $wrapState((s) => [v, s]),",
-      "  of: (v) => $wrapState((s) => [v, s]),",
-      "  get: () => $wrapState((s) => [s, s]),",
-      "  set: (ns) => $wrapState((_s) => [null, ns]),",
-      '  modify: (fn) => $wrapState((s) => [null, typeof fn === "function" ? fn(s) : s]),',
-      '  run: (st, s) => (st && typeof st.run === "function" ? st.run(s) : [null, s]),',
-      '  evalState: (st, s) => { const r = st && typeof st.run === "function" ? st.run(s) : [null, s]; return Array.isArray(r) ? r[0] : r; },',
-      '  execState: (st, s) => { const r = st && typeof st.run === "function" ? st.run(s) : [null, s]; return Array.isArray(r) ? r[1] : r; },',
-      '  map: (st, fn) => $wrapState((s) => { const [v, ns] = st && typeof st.run === "function" ? st.run(s) : [null, s]; return [typeof fn === "function" ? fn(v) : v, ns]; }),',
-      '  flatMap: (st, fn) => $wrapState((s) => { const [v, ns] = st && typeof st.run === "function" ? st.run(s) : [null, s]; const next = typeof fn === "function" ? fn(v) : null; return next && typeof next.run === "function" ? next.run(ns) : [null, ns]; })',
-      "};",
-      "const State$pure = $State.pure, State$get = $State.get, State$set = $State.set, State$modify = $State.modify, State$run = $State.run;",
-      "const State$evalState = $State.evalState, State$execState = $State.execState, State$map = $State.map, State$flatMap = $State.flatMap;",
-      "",
-      "// Standard Library: Setoid Module",
-      "const $deepEquals = (a, b) => {",
-      "  if (a === b) return true;",
-      '  if (a && typeof a === "object" && b && typeof b === "object") {',
-      "    if (a.$tag && b.$tag && a.$tag !== b.$tag) return false;",
-      "    const ka = Object.keys(a), kb = Object.keys(b);",
-      "    if (ka.length !== kb.length) return false;",
-      "    for (const k of ka) { if (!$deepEquals(a[k], b[k])) return false; }",
-      "    return true;",
-      "  }",
-      "  return false;",
-      "};",
-      "const $Setoid = {",
-      "  equals: (a, b) => $deepEquals(a, b),",
-      "  notEquals: (a, b) => !$deepEquals(a, b),",
-      "  fromEquals: (eqFn) => ({ equals: eqFn }),",
-      '  contramap: (setoid, fn) => ({ equals: (x, y) => (setoid && typeof setoid.equals === "function" ? setoid.equals(fn(x), fn(y)) : $deepEquals(fn(x), fn(y))) })',
-      "};",
-      "",
-      "// Standard Library: Ord Module",
-      'const $OrderingLess = Object.freeze({ $tag: "Less", $args: [] });',
-      'const $OrderingEqual = Object.freeze({ $tag: "Equal", $args: [] });',
-      'const $OrderingGreater = Object.freeze({ $tag: "Greater", $args: [] });',
-      "const $Less = $OrderingLess, $Equal = $OrderingEqual, $Greater = $OrderingGreater;",
-      "const $compareVals = (a, b) => {",
-      "  if (a === b) return $OrderingEqual;",
-      '  if (typeof a === "number" && typeof b === "number") return a < b ? $OrderingLess : $OrderingGreater;',
-      '  if (typeof a === "string" && typeof b === "string") return a < b ? $OrderingLess : (a > b ? $OrderingGreater : $OrderingEqual);',
-      "  return String(a) < String(b) ? $OrderingLess : (String(a) > String(b) ? $OrderingGreater : $OrderingEqual);",
-      "};",
-      "const $Ord = {",
-      "  Less: $OrderingLess,",
-      "  Equal: $OrderingEqual,",
-      "  Greater: $OrderingGreater,",
-      "  compare: $compareVals,",
-      "  min: (a, b) => ($compareVals(a, b) === $OrderingLess ? a : b),",
-      "  max: (a, b) => ($compareVals(a, b) === $OrderingGreater ? a : b),",
-      "  clamp: (val, minVal, maxVal) => ($compareVals(val, minVal) === $OrderingLess ? minVal : ($compareVals(val, maxVal) === $OrderingGreater ? maxVal : val)),",
-      "  between: (val, minVal, maxVal) => ($compareVals(val, minVal) !== $OrderingLess && $compareVals(val, maxVal) !== $OrderingGreater),",
-      "  isLess: (a, b) => $compareVals(a, b) === $OrderingLess,",
-      "  isGreater: (a, b) => $compareVals(a, b) === $OrderingGreater,",
-      "  isEqual: (a, b) => $compareVals(a, b) === $OrderingEqual,",
-      "  fromCompare: (cmpFn) => ({ compare: cmpFn }),",
-      '  contramap: (ordB, fn) => ({ compare: (x, y) => (ordB && typeof ordB.compare === "function" ? ordB.compare(fn(x), fn(y)) : $compareVals(fn(x), fn(y))) }),',
-      '  reverse: (ord) => ({ compare: (x, y) => (ord && typeof ord.compare === "function" ? ord.compare(y, x) : $compareVals(y, x)) })',
-      "};",
-      "",
-      "// Standard Library: Semigroup & SemiGroup Modules",
-      "const $combineSemigroup = (a, b) => {",
-      '  if (typeof a === "number" && typeof b === "number") return a + b;',
-      '  if (typeof a === "string" && typeof b === "string") return a + b;',
-      "  if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];",
-      '  if (a && typeof a === "object" && a.$tag === "Some" && b && typeof b === "object" && b.$tag === "Some") return $Some($combineSemigroup(a.val, b.val));',
-      '  if (a && typeof a === "object" && a.$tag === "Some") return a;',
-      '  if (b && typeof b === "object" && b.$tag === "Some") return b;',
-      '  if (a && typeof a === "object" && typeof a.combine === "function") return a.combine(b);',
-      "  return b;",
-      "};",
-      "const $Semigroup = {",
-      "  combine: $combineSemigroup,",
-      "  concatAll: (list, fallback) => (!Array.isArray(list) || list.length === 0 ? fallback : list.reduce($combineSemigroup)),",
-      "  first: () => ({ combine: (a, _b) => a }),",
-      "  last: () => ({ combine: (_a, b) => b }),",
-      "  struct: (semigroups) => ({ combine: (a, b) => { const res = {}; for (const k in semigroups) res[k] = semigroups[k].combine(a[k], b[k]); return res; } }),",
-      '  dual: (s) => ({ combine: (a, b) => (s && typeof s.combine === "function" ? s.combine(b, a) : $combineSemigroup(b, a)) })',
-      "};",
-      "const $SemiGroup = $Semigroup;",
-      "",
-      "// Standard Library: Monoid Module",
-      'const $monoidEmptyMap = { Sum: 0, Product: 1, String: "", Array: [], All: true, Any: false };',
-      "const $Monoid = {",
-      "  empty: (typeOrName) => (typeOrName in $monoidEmptyMap ? $monoidEmptyMap[typeOrName] : null),",
-      "  combine: $combineSemigroup,",
-      "  concatAll: (list, identity) => (!Array.isArray(list) || list.length === 0 ? identity : list.reduce($combineSemigroup, identity)),",
-      "  Sum: { empty: () => 0, combine: (a, b) => a + b },",
-      "  Product: { empty: () => 1, combine: (a, b) => a * b },",
-      '  String: { empty: () => "", combine: (a, b) => a + b },',
-      "  Array: { empty: () => [], combine: (a, b) => [...a, ...b] },",
-      "  All: { empty: () => true, combine: (a, b) => a && b },",
-      "  Any: { empty: () => false, combine: (a, b) => a || b },",
-      "  struct: (monoids) => ({ empty: () => { const res = {}; for (const k in monoids) res[k] = monoids[k].empty(); return res; }, combine: (a, b) => { const res = {}; for (const k in monoids) res[k] = monoids[k].combine(a[k], b[k]); return res; } })",
-      "};",
-      "",
-      "// Standard Library: Group Module",
-      "const $Group = {",
-      '  invert: (a) => (typeof a === "number" ? -a : (a && typeof a.invert === "function" ? a.invert() : a)),',
-      '  subtract: (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : $combineSemigroup(a, $Group.invert(b))),',
-      "  SumNumber: { empty: () => 0, combine: (a, b) => a + b, invert: (a) => -a },",
-      "  ProductNonZero: { empty: () => 1, combine: (a, b) => a * b, invert: (a) => 1 / a }",
-      "};",
-      "",
-      "// Standard Library: Functor Module",
-      "const $mapFunctor = (fa, fn) => {",
-      '  if (fa && typeof fa === "object") {',
-      '    if (fa.$tag === "Some") return $Some(fn(fa.val));',
-      '    if (fa.$tag === "None") return $None;',
-      '    if (fa.$tag === "Ok") return $Ok(fn(fa.val));',
-      '    if (fa.$tag === "Err") return fa;',
-      '    if (fa.$tag === "Right") return $Right(fn(fa.right));',
-      '    if (fa.$tag === "Left") return fa;',
-      '    if (fa.$tag === "Valid") return $Valid(fn(fa.val));',
-      '    if (fa.$tag === "Invalid") return fa;',
-      '    if (typeof fa.map === "function") return fa.map(fn);',
-      "  }",
-      "  if (Array.isArray(fa)) return fa.map(fn);",
-      "  return fa;",
-      "};",
-      "const $Functor = {",
-      "  map: $mapFunctor,",
-      "  lift: (fn) => (fa) => $mapFunctor(fa, fn),",
-      "  as: (fa, val) => $mapFunctor(fa, () => val),",
-      "  voidRight: (fa) => $mapFunctor(fa, () => null),",
-      '  flap: (fab, a) => $mapFunctor(fab, (f) => (typeof f === "function" ? f(a) : f))',
-      "};",
-      "",
-      "// Standard Library: Contravariant Functor Module",
-      "const $Contravariant = {",
-      '  contramap: (fa, fn) => (typeof fa === "function" ? (x) => fa(fn(x)) : (x) => fa(fn(x))),',
-      '  cmap: (fa, fn) => (typeof fa === "function" ? (x) => fa(fn(x)) : (x) => fa(fn(x))),',
-      "  predicate: (pred) => ({ run: pred, cmap: (fn) => (x) => pred(fn(x)) })",
-      "};",
-      "",
-      "// Standard Library: Applicative Functor Module",
-      "const $apApplicative = (ff, fa) => {",
-      '  if (ff && typeof ff === "object" && fa && typeof fa === "object") {',
-      '    if (ff.$tag === "Some" && fa.$tag === "Some") return $Some(ff.val(fa.val));',
-      '    if (ff.$tag === "None" || fa.$tag === "None") return $None;',
-      '    if (ff.$tag === "Ok" && fa.$tag === "Ok") return $Ok(ff.val(fa.val));',
-      '    if (ff.$tag === "Err") return ff;',
-      '    if (fa.$tag === "Err") return fa;',
-      '    if (ff.$tag === "Right" && fa.$tag === "Right") return $Right(ff.right(fa.right));',
-      '    if (ff.$tag === "Left") return ff;',
-      '    if (fa.$tag === "Left") return fa;',
-      '    if (ff.$tag === "Valid" && fa.$tag === "Valid") return $Valid(ff.val(fa.val));',
-      '    if (ff.$tag === "Invalid" && fa.$tag === "Invalid") return $Invalid([...ff.errs, ...fa.errs]);',
-      '    if (ff.$tag === "Invalid") return ff;',
-      '    if (fa.$tag === "Invalid") return fa;',
-      "  }",
-      "  if (Array.isArray(ff) && Array.isArray(fa)) {",
-      "    const res = [];",
-      '    for (const f of ff) { for (const a of fa) { if (typeof f === "function") res.push(f(a)); } }',
-      "    return res;",
-      "  }",
-      "  return fa;",
-      "};",
-      "const $Applicative = {",
-      "  pure: $Some,",
-      "  ap: $apApplicative,",
-      "  lift2: (fn, fa, fb) => $apApplicative($mapFunctor(fa, (a) => (b) => fn(a, b)), fb),",
-      "  lift3: (fn, fa, fb, fc) => $apApplicative($apApplicative($mapFunctor(fa, (a) => (b) => (c) => fn(a, b, c)), fb), fc),",
-      "  zip: (fa, fb) => $apApplicative($mapFunctor(fa, (a) => (b) => [a, b]), fb)",
-      "};",
-      "",
-      "// Standard Library: Validation Module",
-      'const $Valid = (val) => Object.freeze({ $tag: "Valid", val, $args: [val] });',
-      'const $Invalid = (errs) => Object.freeze({ $tag: "Invalid", errs: Array.isArray(errs) ? errs : [errs], $args: [Array.isArray(errs) ? errs : [errs]] });',
-      "const $Validation = {",
-      "  Valid: $Valid,",
-      "  Invalid: $Invalid,",
-      "  pure: $Valid,",
-      "  invalid: (err) => $Invalid([err]),",
-      '  isValid: (v) => Boolean(v && typeof v === "object" && v.$tag === "Valid"),',
-      '  isInvalid: (v) => Boolean(v && typeof v === "object" && v.$tag === "Invalid"),',
-      '  map: (v, fn) => (v && typeof v === "object" && v.$tag === "Valid" && typeof fn === "function" ? $Valid(fn(v.val)) : v),',
-      "  ap: $apApplicative,",
-      "  accumulate: (v1, v2, fn) => {",
-      '    if (v1 && v1.$tag === "Valid" && v2 && v2.$tag === "Valid" && typeof fn === "function") return $Valid(fn(v1.val, v2.val));',
-      '    const errs1 = v1 && v1.$tag === "Invalid" ? v1.errs : [];',
-      '    const errs2 = v2 && v2.$tag === "Invalid" ? v2.errs : [];',
-      "    return $Invalid([...errs1, ...errs2]);",
-      "  },",
-      '  getOrElse: (v, defaultVal) => (v && v.$tag === "Valid" ? v.val : defaultVal),',
-      '  toResult: (v) => (v && v.$tag === "Valid" ? $Ok(v.val) : $Err(v?.errs))',
-      "};",
-      "",
-      "// Standard Library: Bifunctor Module",
-      "const $Bifunctor = {",
-      "  bimap: (fab, f, g) => {",
-      '    if (fab && typeof fab === "object") {',
-      '      if (fab.$tag === "Ok") return $Ok(g(fab.val));',
-      '      if (fab.$tag === "Err") return $Err(f(fab.err));',
-      '      if (fab.$tag === "Right") return $Right(g(fab.right));',
-      '      if (fab.$tag === "Left") return $Left(f(fab.left));',
-      '      if (typeof fab.bimap === "function") return fab.bimap(f, g);',
-      "    }",
-      "    return fab;",
-      "  }",
-      "};",
-      "",
-      "// Standard Library: Profunctor Module",
-      'const $dimapFn = (pab, f, g) => (typeof pab === "function" ? (x) => g(pab(f(x))) : (pab && typeof pab.dimap === "function" ? pab.dimap(f, g) : (x) => g(pab(f(x)))));',
-      "const $Profunctor = { dimap: $dimapFn, promap: $dimapFn };",
-      "",
-      "// Standard Library: Foldable Module",
-      "const $Foldable = {",
-      "  foldLeft: (fa, initial, fn) => {",
-      "    if (Array.isArray(fa)) return fa.reduce(fn, initial);",
-      '    if (fa && typeof fa === "object") {',
-      '      if (fa.$tag === "Some" || fa.$tag === "Ok") return fn(initial, fa.val);',
-      '      if (fa.$tag === "None" || fa.$tag === "Err") return initial;',
-      '      if (typeof fa.reduce === "function") return fa.reduce(fn, initial);',
-      "    }",
-      "    return initial;",
-      "  },",
-      "  foldMap: (fa, monoid, fn) => {",
-      '    const combine = typeof monoid === "object" && typeof monoid.combine === "function" ? monoid.combine : $combineSemigroup;',
-      '    const empty = typeof monoid === "object" && typeof monoid.empty === "function" ? monoid.empty() : (typeof monoid === "string" ? $monoidEmptyMap[monoid] : null);',
-      "    if (Array.isArray(fa)) return fa.reduce((acc, x) => combine(acc, fn(x)), empty);",
-      '    if (fa && typeof fa === "object" && (fa.$tag === "Some" || fa.$tag === "Ok")) return combine(empty, fn(fa.val));',
-      "    return empty;",
-      "  }",
-      "};",
-      "",
-      "// Standard Library: DOM Module (Browser Target)",
-      "const $dom_render_vnode = (vnode) => {",
-      '  if (vnode === null || vnode === undefined) return document.createTextNode("");',
-      '  if (typeof vnode === "string" || typeof vnode === "number" || typeof vnode === "boolean") return document.createTextNode(String(vnode));',
-      "  if (Array.isArray(vnode)) {",
-      "    const frag = document.createDocumentFragment();",
-      "    for (const child of vnode) frag.appendChild($dom_render_vnode(child));",
-      "    return frag;",
-      "  }",
-      '  if (typeof Node !== "undefined" && vnode instanceof Node) return vnode;',
-      '  if (!vnode.$vnode) return document.createTextNode(typeof vnode === "object" ? JSON.stringify(vnode) : String(vnode));',
-      '  const isSvg = ["svg", "path", "circle", "rect", "line", "polyline", "polygon", "text", "g"].includes(vnode.tag);',
-      "  const el = isSvg",
-      '    ? document.createElementNS("http://www.w3.org/2000/svg", vnode.tag)',
-      "    : document.createElement(vnode.tag);",
-      "  if (vnode.children) {",
-      "    const childrenArr = Array.isArray(vnode.children) ? vnode.children : [vnode.children];",
-      "    for (const child of childrenArr) {",
-      "      if (child !== null && child !== undefined) {",
-      "        el.appendChild($dom_render_vnode(child));",
-      "      }",
-      "    }",
-      "  }",
-      "  if (vnode.props) {",
-      '    const props = (typeof vnode.props === "object" && vnode.props !== null) ? vnode.props : {};',
-      "    for (const [k, val] of Object.entries(props)) {",
-      '      if (k.startsWith("on") && typeof val === "function") {',
-      "        el.addEventListener(k.slice(2).toLowerCase(), val);",
-      '      } else if (k === "className" || k === "class") {',
-      '        if (isSvg) el.setAttribute("class", val);',
-      "        else el.className = val;",
-      '      } else if (k === "style") {',
-      '        if (typeof val === "object" && val !== null && el.style) {',
-      "          Object.assign(el.style, val);",
-      '        } else if (typeof val === "string" && el.style) {',
-      "          el.style.cssText = val;",
-      "        }",
-      '      } else if (k === "value" && el && ("value" in el)) {',
-      "        el.value = String(val);",
-      '      } else if (k === "selected" && el && ("selected" in el)) {',
-      "        el.selected = Boolean(val);",
-      '      } else if (k === "checked" && el && ("checked" in el)) {',
-      "        el.checked = Boolean(val);",
-      '      } else if (el && typeof el.setAttribute === "function") {',
-      "        el.setAttribute(k, String(val));",
-      "      }",
-      "    }",
-      "  }",
-      '  if (vnode.tag === "canvas" && vnode.props && typeof vnode.props === "object") {',
-      "    const w = Number(vnode.props.width);",
-      "    const h = Number(vnode.props.height);",
-      "    if (w > 0 && h > 0) {",
-      '      const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;',
-      "      el.width = Math.round(w * dpr);",
-      "      el.height = Math.round(h * dpr);",
-      "      if (el.style) {",
-      '        if (!el.style.aspectRatio) el.style.aspectRatio = w + " / " + h;',
-      '        const cls = typeof el.className === "string" ? el.className : "";',
-      '        if (!cls.includes("w-full") && !el.style.width) {',
-      '          el.style.width = w + "px";',
-      '          if (!el.style.maxWidth) el.style.maxWidth = "100%";',
-      "        }",
-      "      }",
-      "      const origGetContext = el.getContext ? el.getContext.bind(el) : null;",
-      "      if (origGetContext) {",
-      "        el.getContext = (type, ...args) => {",
-      "          const ctx = origGetContext(type, ...args);",
-      '          if (type === "2d" && ctx && typeof ctx.setTransform === "function") {',
-      "            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);",
-      "          }",
-      "          return ctx;",
-      "        };",
-      "      }",
-      "    }",
-      "  }",
-      "  return el;",
-      "};",
-      "const $get_actx = () => {",
-      '  if (typeof window === "undefined") return null;',
-      "  const AC = window.AudioContext || window.webkitAudioContext;",
-      "  if (!AC) return null;",
-      "  if (!window._tl_actx) window._tl_actx = new AC();",
-      '  if (window._tl_actx.state === "suspended") {',
-      "    try { window._tl_actx.resume(); } catch (_) {}",
-      "  }",
-      "  return window._tl_actx;",
-      "};",
-      "const $DOM = {",
-      "  getElementById: (id) => {",
-      '    if (typeof $mountTarget !== "undefined" && $mountTarget) {',
-      "      if ($mountTarget.id === id) return $mountTarget;",
-      '      const inner = $mountTarget.querySelector("#" + id);',
-      "      if (inner) return inner;",
-      "    }",
-      '    return typeof document !== "undefined" ? document.getElementById(id) : null;',
-      "  },",
-      '  createElement: (tag) => typeof document !== "undefined" ? document.createElement(tag) : { tag, attrs: {}, children: [] },',
-      '  setText: (el, text) => { if (el && "textContent" in el) el.textContent = String(text); return null; },',
-      '  getValue: (el) => (el && "value" in el ? String(el.value) : ""),',
-      '  setValue: (el, val) => { if (el && "value" in el) el.value = String(val); return null; },',
-      '  focus: (el) => { if (el && typeof el.focus === "function") el.focus(); return null; },',
-      '  blur: (el) => { if (el && typeof el.blur === "function") el.blur(); return null; },',
-      '  setHtml: (el, html) => { if (el && "innerHTML" in el) el.innerHTML = String(html); return null; },',
-      '  setAttr: (el, k, v) => { if (el && "setAttribute" in el) el.setAttribute(k, String(v)); return null; },',
-      '  appendChild: (parent, child) => { if (parent && "appendChild" in parent && child) parent.appendChild(child); return null; },',
-      '  addEventListener: (el, evt, handler) => { if (el && "addEventListener" in el) el.addEventListener(evt, handler); return null; },',
-      "  h: (tag, props = {}, children = []) => ({ $vnode: true, tag, props: props || {}, children: Array.isArray(children) ? children : [children] }),",
-      "  mount: (containerId, vnode) => {",
-      "    let root = null;",
-      '    if (typeof $mountTarget !== "undefined" && $mountTarget) {',
-      '      if (typeof containerId === "string") {',
-      "        if ($mountTarget.id === containerId) root = $mountTarget;",
-      '        else root = $mountTarget.querySelector("#" + containerId) || $mountTarget;',
-      "      } else {",
-      "        root = containerId;",
-      "      }",
-      "    }",
-      '    if (!root && typeof document !== "undefined") {',
-      '      root = typeof containerId === "string" ? document.getElementById(containerId) : containerId;',
-      "    }",
-      "    if (root) {",
-      '      root.innerHTML = "";',
-      "      root.appendChild($dom_render_vnode(vnode));",
-      "    }",
-      "    return null;",
-      "  },",
-      "  eval: (code) => {",
-      '    if (typeof globalThis === "undefined" || globalThis.__TYPELANG_ALLOW_EVAL__ !== true) {',
-      '      throw new Error("DOM.eval is disabled by default. Set globalThis.__TYPELANG_ALLOW_EVAL__ = true to opt in.");',
-      "    }",
-      "    const src = String(code);",
-      "    const Fn = globalThis.Function;",
-      '    try { return new Fn("return (" + src + ")")(); } catch { return new Fn(src)(); }',
-      "  },",
-      "  _eval: (code) => {",
-      '    if (typeof globalThis === "undefined" || globalThis.__TYPELANG_ALLOW_EVAL__ !== true) {',
-      '      throw new Error("DOM.eval is disabled by default. Set globalThis.__TYPELANG_ALLOW_EVAL__ = true to opt in.");',
-      "    }",
-      "    const src = String(code);",
-      "    const Fn = globalThis.Function;",
-      '    try { return new Fn("return (" + src + ")")(); } catch { return new Fn(src)(); }',
-      "  },",
-      "  log: (v) => { console.log(v); return null; },",
-      '  initAudio: () => { try { const c = $get_actx(); if (c && c.state === "suspended") c.resume(); return c; } catch (_) { return null; } },',
-      "  playCustomTone: (freq, waveType, duration, volume, attack) => {",
-      "    try {",
-      "      const c = $get_actx();",
-      "      if (!c) return null;",
-      "      const o = c.createOscillator();",
-      "      const g = c.createGain();",
-      '      o.type = waveType || "square";',
-      "      o.frequency.setValueAtTime(Math.max(1, freq || 440), c.currentTime);",
-      "      const d = duration || 0.1;",
-      "      const v = volume !== undefined ? volume : 0.1;",
-      "      const atk = attack || 0.015;",
-      "      g.gain.setValueAtTime(0.0001, c.currentTime);",
-      "      g.gain.linearRampToValueAtTime(v, c.currentTime + atk);",
-      "      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
-      "      o.connect(g);",
-      "      g.connect(c.destination);",
-      "      o.start();",
-      "      o.stop(c.currentTime + d);",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  playNoise: (duration, volume) => {",
-      "    try {",
-      "      const c = $get_actx();",
-      "      if (!c) return null;",
-      "      const dur = duration || 0.12;",
-      "      const vol = volume !== undefined ? volume : 0.2;",
-      "      const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate);",
-      "      const data = buf.getChannelData(0);",
-      "      for (let i = 0; i < data.length; i++) {",
-      "        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * 0.03));",
-      "      }",
-      "      const src = c.createBufferSource();",
-      "      src.buffer = buf;",
-      "      const gain = c.createGain();",
-      "      gain.gain.setValueAtTime(vol, c.currentTime);",
-      "      gain.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);",
-      "      src.connect(gain);",
-      "      gain.connect(c.destination);",
-      "      src.start();",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  playTone: (freq, duration, waveType, volume) => {",
-      "    try {",
-      "      const c = $get_actx();",
-      "      if (!c) return null;",
-      "      const o = c.createOscillator();",
-      "      const g = c.createGain();",
-      '      o.type = waveType || "sine";',
-      "      o.frequency.setValueAtTime(Math.max(1, freq || 440), c.currentTime);",
-      "      const d = duration || 0.08;",
-      "      const v = volume !== undefined ? volume : 0.1;",
-      "      g.gain.setValueAtTime(v, c.currentTime);",
-      "      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
-      "      o.connect(g);",
-      "      g.connect(c.destination);",
-      "      o.start();",
-      "      o.stop(c.currentTime + d);",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  playRamp: (startFreq, endFreq, duration, waveType, volume) => {",
-      "    try {",
-      "      const c = $get_actx();",
-      "      if (!c) return null;",
-      "      const o = c.createOscillator();",
-      "      const g = c.createGain();",
-      '      o.type = waveType || "sine";',
-      "      o.frequency.setValueAtTime(Math.max(1, startFreq || 440), c.currentTime);",
-      "      const d = duration || 0.08;",
-      "      const v = volume !== undefined ? volume : 0.1;",
-      "      o.frequency.exponentialRampToValueAtTime(Math.max(1, endFreq || 220), c.currentTime + d);",
-      "      g.gain.setValueAtTime(v, c.currentTime);",
-      "      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
-      "      o.connect(g);",
-      "      g.connect(c.destination);",
-      "      o.start();",
-      "      o.stop(c.currentTime + d);",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  playSequence: (notes, noteDuration, waveType, volume) => {",
-      "    try {",
-      "      const c = $get_actx();",
-      "      if (!c || !notes || !notes.length) return null;",
-      "      const d = noteDuration || 0.08;",
-      "      const v = volume !== undefined ? volume : 0.12;",
-      "      notes.forEach((f, i) => {",
-      "        if (f <= 0) return;",
-      "        const o = c.createOscillator();",
-      "        const g = c.createGain();",
-      '        o.type = waveType || "sine";',
-      "        o.frequency.setValueAtTime(f, c.currentTime + i * d);",
-      "        g.gain.setValueAtTime(v, c.currentTime + i * d);",
-      "        g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + i * d + d * 1.5);",
-      "        o.connect(g);",
-      "        g.connect(c.destination);",
-      "        o.start(c.currentTime + i * d);",
-      "        o.stop(c.currentTime + i * d + d * 1.5);",
-      "      });",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  startMusic: (id, notes, intervalMs, waveType, volume) => {",
-      "    try {",
-      '      if (typeof window === "undefined") return null;',
-      "      if (!window._tl_music_loops) window._tl_music_loops = {};",
-      "      if (window._tl_music_loops[id]) clearInterval(window._tl_music_loops[id]);",
-      "      let step = 0;",
-      "      const c = $get_actx();",
-      "      const iv = intervalMs || 150;",
-      "      const v = volume !== undefined ? volume : 0.04;",
-      '      const w = waveType || "square";',
-      "      window._tl_music_loops[id] = setInterval(() => {",
-      "        if (!c || !notes || !notes.length) return;",
-      "        const f = notes[step % notes.length];",
-      "        step++;",
-      "        if (f > 0) {",
-      "          const o = c.createOscillator();",
-      "          const g = c.createGain();",
-      "          o.type = w;",
-      "          o.frequency.setValueAtTime(f, c.currentTime);",
-      "          g.gain.setValueAtTime(v, c.currentTime);",
-      "          g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + (iv / 1000) * 0.9);",
-      "          o.connect(g);",
-      "          g.connect(c.destination);",
-      "          o.start();",
-      "          o.stop(c.currentTime + (iv / 1000) * 0.9);",
-      "        }",
-      "      }, iv);",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  stopMusic: (id) => {",
-      "    try {",
-      '      if (typeof window !== "undefined" && window._tl_music_loops && window._tl_music_loops[id]) {',
-      "        clearInterval(window._tl_music_loops[id]);",
-      "        delete window._tl_music_loops[id];",
-      "      }",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  resumeAudio: () => {",
-      "    try {",
-      "      const c = $get_actx();",
-      '      if (c && c.state === "suspended") c.resume();',
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      "  confetti: (count, spread, originY) => {",
-      "    try {",
-      '      if (typeof window !== "undefined" && window.confetti) {',
-      "        window.confetti({",
-      "          particleCount: count || 80,",
-      "          spread: spread || 70,",
-      "          origin: { y: originY !== undefined ? originY : 0.6 }",
-      "        });",
-      "      }",
-      "    } catch (_) {}",
-      "    return null;",
-      "  },",
-      '  setInterval: (fn, ms) => (typeof setInterval !== "undefined" ? setInterval(fn, ms) : 0),',
-      '  clearInterval: (id) => { if (typeof clearInterval !== "undefined") clearInterval(id); return null; },',
-      '  setTimeout: (fn, ms) => (typeof setTimeout !== "undefined" ? setTimeout(fn, ms) : 0),',
-      '  clearTimeout: (id) => { if (typeof clearTimeout !== "undefined") clearTimeout(id); return null; },',
-      '  requestAnimationFrame: (fn) => (typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame(fn) : 0),',
-      '  storageGet: (k) => { try { return (typeof localStorage !== "undefined" && localStorage.getItem(k)) || ""; } catch (_) { return ""; } },',
-      '  storageSet: (k, v) => { try { if (typeof localStorage !== "undefined") localStorage.setItem(k, v); } catch (_) {} return null; },',
-      '  storageRemove: (k) => { try { if (typeof localStorage !== "undefined") localStorage.removeItem(k); } catch (_) {} return null; }',
-      "};",
-      "const DOM = $DOM;",
-      "const DOM$getElementById = $DOM.getElementById, DOM$createElement = $DOM.createElement, DOM$setText = $DOM.setText;",
-      "const DOM$setHtml = $DOM.setHtml, DOM$setAttr = $DOM.setAttr, DOM$appendChild = $DOM.appendChild, DOM$addEventListener = $DOM.addEventListener;",
-      "const DOM$h = $DOM.h, DOM$mount = $DOM.mount, DOM$eval = $DOM.eval, DOM$_eval = $DOM._eval, DOM$log = $DOM.log;",
-      "const DOM$playTone = $DOM.playTone, DOM$playRamp = $DOM.playRamp, DOM$playSequence = $DOM.playSequence;",
-      "const DOM$startMusic = $DOM.startMusic, DOM$stopMusic = $DOM.stopMusic, DOM$resumeAudio = $DOM.resumeAudio, DOM$confetti = $DOM.confetti;",
-      "const DOM$setInterval = $DOM.setInterval, DOM$clearInterval = $DOM.clearInterval, DOM$setTimeout = $DOM.setTimeout, DOM$clearTimeout = $DOM.clearTimeout, DOM$requestAnimationFrame = $DOM.requestAnimationFrame;",
-      "const DOM$storageGet = $DOM.storageGet, DOM$storageSet = $DOM.storageSet, DOM$storageRemove = $DOM.storageRemove;",
-      "",
-      "// Standard Library: Node.js / Universal Data Processing Module",
-      'const $node_req = (m) => { try { if (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") return process.getBuiltinModule(m); return typeof require !== "undefined" ? require(m) : null; } catch (_) { return null; } };',
-      'const fs = $node_req("fs");',
-      'const path = $node_req("path");',
-      'const http = $node_req("http");',
-      "",
-      "const $Node = {",
-      '  envGet: (k) => (typeof process !== "undefined" && process.env ? process.env[k] || "" : ""),',
-      '  readFile: (p) => fs ? fs.readFileSync(p, "utf-8") : `// Mock file content for ${p}`,',
-      '  writeFile: (p, content) => { if (fs) fs.writeFileSync(p, content, "utf-8"); return null; },',
-      "  stringify: (data) => JSON.stringify(data),",
-      "  parse: (str) => JSON.parse(str),",
-      "  now: () => Date.now(),",
-      "  createApp: () => {",
-      '    const express = $node_req("express");',
-      "    if (express) {",
-      "      try { return express(); } catch (_) {}",
-      "    }",
-      "    const routes = [];",
-      "    const middlewares = [];",
-      "    const app = {",
-      "      use: (fn) => { middlewares.push(fn); return app; },",
-      '      get: (p, fn) => { routes.push({ method: "GET", path: p, fn }); return app; },',
-      '      post: (p, fn) => { routes.push({ method: "POST", path: p, fn }); return app; },',
-      "      listen: (port, cb) => {",
-      "        if (http) {",
-      "          const server = http.createServer((req, res) => {",
-      '            res.json = (data) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(data)); };',
-      "            res.status = (code) => { res.statusCode = code; return res; };",
-      "            res.send = (body) => { res.end(String(body)); };",
-      "            const matched = routes.find(r => r.method === req.method && r.path === req.url);",
-      "            if (matched) return matched.fn(req, res);",
-      '            res.statusCode = 404; res.end("Not Found");',
-      "          });",
-      "          server.listen(port, () => { if (cb) cb(); });",
-      "          return server;",
-      "        }",
-      "        console.log(`[Mock Server] Listening on port ${port}`);",
-      "        if (cb) cb();",
-      "        return { close: () => {} };",
-      "      }",
-      "    };",
-      "    return app;",
-      "  },",
-      "  get: (app, p, handler) => { if (app && app.get) app.get(p, handler); return null; },",
-      "  post: (app, p, handler) => { if (app && app.post) app.post(p, handler); return null; },",
-      "  use: (app, middleware) => { if (app && app.use) app.use(middleware); return null; },",
-      "  listen: (app, port, cb) => { console.log(`[Express Engine] Server listening on port ${port}`); if (cb) cb(); return { close: () => {} }; },",
-      "  send: (res, body) => { if (res && res.send) res.send(body); else if (res && res.end) res.end(body); return null; },",
-      "  json: (res, data) => { if (res && res.json) res.json(data); else if (res && res.end) res.end(JSON.stringify(data)); return null; },",
-      "  status: (res, code) => { if (res && res.status) return res.status(code); if (res) res.statusCode = code; return res; }",
-      "};",
-      "const Node$envGet = $Node.envGet, Node$readFile = $Node.readFile, Node$writeFile = $Node.writeFile;",
-      "const Node$stringify = $Node.stringify, Node$parse = $Node.parse, Node$now = $Node.now, Node$createApp = $Node.createApp;",
-      "const Node$get = $Node.get, Node$post = $Node.post, Node$use = $Node.use, Node$listen = $Node.listen;",
-      "const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;",
-      "",
-      ...getRaylibJSRuntimeLines(),
-      ...getImGuiJSRuntimeLines(),
-      ...getPathJSRuntimeLines(),
-      ...getBase64JSRuntimeLines(),
-      ...getURLJSRuntimeLines(),
-      ...getTimeJSRuntimeLines()
-    ];
-    return lines.join("\n");
-  }
-  generateStatement(stmt) {
-    switch (stmt.kind) {
-      case "s_let": {
-        const keyword = stmt.isMut ? "let" : "const";
-        const safeName = sanitizeIdent(stmt.name);
-        this.addLocalVar(stmt.name);
-        const init = this.generateExpr(stmt.init);
-        return `${this.indent()}${keyword} ${safeName} = ${init};`;
-      }
-      case "s_function": {
-        const safeName = sanitizeIdent(stmt.name);
-        this.addLocalVar(stmt.name);
-        const paramNames = stmt.params.map((p) => sanitizeIdent(p.name));
-        this.pushScope(stmt.params.map((p) => p.name));
-        const isAsyncFn = this.asyncUserFns.has(stmt.name) || (stmt.whereBindings || []).some((w) => this.nodeContainsAwait(w, false)) || this.nodeContainsAwait(stmt.body, false);
-        let whereStr = "";
-        if (stmt.whereBindings && stmt.whereBindings.length > 0) {
-          whereStr = stmt.whereBindings.map((s) => this.generateStatement(s)).join("\n") + "\n";
+        const topLevelNeedsAsync = program.statements.some(
+          (stmt) => stmt.kind === "s_function" ? false : this.nodeContainsAwait(stmt, false)
+        );
+        this.pushScope();
+        const stmtLines = [];
+        for (const stmt of program.statements) {
+          if (topLevelNeedsAsync && stmt.kind !== "s_function") this.indentLevel++;
+          const stmtStr = this.generateStatement(stmt);
+          if (topLevelNeedsAsync && stmt.kind !== "s_function") this.indentLevel--;
+          if (stmtStr.trim()) {
+            stmtLines.push(stmtStr);
+          }
         }
-        const bodyStr = this.generateFunctionBody(stmt.body);
         this.popScope();
-        const fnKw = isAsyncFn ? "async function" : "function";
-        return `${this.indent()}${fnKw} ${safeName}(${paramNames.join(", ")}) {
+        if (topLevelNeedsAsync) {
+          const fnDecls = [];
+          const asyncBody = [];
+          void fnDecls;
+          void asyncBody;
+          lines.push("return (async () => {");
+          lines.push(...stmtLines.map((l) => l.startsWith("  ") ? l : `  ${l}`));
+          lines.push("})();");
+        } else {
+          lines.push(...stmtLines);
+        }
+        return lines.join("\n");
+      }
+      generatePrelude(target) {
+        const isNode = target === "node";
+        const header = isNode ? "// TypeLang Generated Server Backend (Node.js Target)" : "// TypeLang Generated Client Web App (ES2022 Target)";
+        const lines = [
+          header,
+          '"use strict";',
+          "",
+          "// Core Language Primitives",
+          "const $formatValue = (val, visited = new Set()) => {",
+          '  if (val === null || val === undefined) return "void";',
+          '  if (typeof val === "boolean" || typeof val === "number") return String(val);',
+          '  if (typeof val === "string") return val;',
+          '  if (typeof val === "function") return "<function>";',
+          '  if (typeof val === "object") {',
+          '    if (visited.has(val)) return "...";',
+          "    visited.add(val);",
+          "    if (val.$tag) {",
+          "      if (Array.isArray(val.$args)) {",
+          '        return val.$args.length === 0 ? val.$tag : `${val.$tag}(${val.$args.map(v => $formatValue(v, visited)).join(", ")})`;',
+          "      }",
+          '      const keys = Object.keys(val).filter(k => k !== "$tag" && k !== "$args");',
+          "      if (keys.length === 0) return val.$tag;",
+          '      return `${val.$tag}(${keys.map(k => $formatValue(val[k], visited)).join(", ")})`;',
+          "    }",
+          '    if (Array.isArray(val)) return `[${val.map(v => $formatValue(v, visited)).join(", ")}]`;',
+          '    const fields = Object.entries(val).filter(([k]) => typeof val[k] !== "function").map(([k, v]) => `${k}: ${$formatValue(v, visited)}`).join(", ");',
+          "    return `{ ${fields} }`;",
+          "  }",
+          "  return String(val);",
+          "};",
+          "const $tlMethod = (fn) => { fn.$tlMethod = true; return fn; };",
+          "const $callMethod = (obj, name, ...args) => {",
+          `  if (obj === null || obj === undefined) throw new Error("Runtime Error: Cannot call method '" + name + "' on " + obj);`,
+          "  const fn = obj[name];",
+          `  if (typeof fn !== "function") throw new Error("Runtime Error: Method '" + name + "' is not defined on target");`,
+          "  return fn.$tlMethod ? fn.call(obj, obj, ...args) : fn.apply(obj, args);",
+          "};",
+          "const $print = (v) => { console.log($formatValue(v)); return null; };",
+          "const $println = (v) => { console.log($formatValue(v)); return null; };",
+          "const $to_string = (v) => $formatValue(v);",
+          "const $concat = (a, b) => String(a) + String(b);",
+          "const $parse_int = (s) => parseInt(String(s), 10);",
+          "const $parse_float = (s) => parseFloat(String(s));",
+          "const $time_now = () => Date.now();",
+          "const $char_code = (s, idx = 0) => { const str = String(s); const i = Math.trunc(Number(idx)); return i >= 0 && i < str.length ? str.charCodeAt(i) : -1; };",
+          "const $from_char_code = (code) => String.fromCharCode(Math.trunc(Number(code)));",
+          'const $args = () => (typeof process !== "undefined" && Array.isArray(process.argv) ? process.argv.slice(2) : []);',
+          "const $arg_count = () => $args().length;",
+          'const $exit = (code) => { const c = Math.trunc(Number(code) || 0); if (typeof process !== "undefined" && typeof process.exit === "function") process.exit(c); return c; };',
+          "const $eprintln = (msg) => { console.error(String(msg)); return null; };",
+          "const $read_line = () => {",
+          '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
+          "  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) return String(g.__tlStdinQueue.shift());",
+          '  if (typeof g.__tlStdin === "string") { const idx = g.__tlStdin.indexOf("\\n"); if (idx < 0) { const s = g.__tlStdin.replace(/\\r$/, ""); g.__tlStdin = ""; return s; } const s = g.__tlStdin.slice(0, idx).replace(/\\r$/, ""); g.__tlStdin = g.__tlStdin.slice(idx + 1); return s; }',
+          "  const fs = $get_fs();",
+          '  if (!fs || typeof fs.readSync !== "function") return "";',
+          "  const buf = new Uint8Array(1);",
+          "  const bytes = [];",
+          "  while (true) {",
+          "    let n = 0;",
+          '    try { n = fs.readSync(0, buf, 0, 1, null); } catch (e) { if (e && e.code === "EINTR") continue; break; }',
+          "    if (n <= 0) break;",
+          "    if (buf[0] === 10) break;",
+          "    bytes.push(buf[0]);",
+          "  }",
+          "  if (bytes.length > 0 && bytes[bytes.length - 1] === 13) bytes.pop();",
+          '  return bytes.length === 0 ? "" : new TextDecoder("utf-8").decode(new Uint8Array(bytes));',
+          "};",
+          "const $io_prompt = (msg) => {",
+          '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
+          '  const text = String(msg ?? "");',
+          '  if (typeof g.__tlPrompt === "function") { const res = g.__tlPrompt(text); if (typeof res === "string") return res; }',
+          '  if (text.length > 0 && typeof process !== "undefined" && process.stdout && typeof process.stdout.write === "function") process.stdout.write(text);',
+          "  return $read_line();",
+          "};",
+          "const $read_all = () => {",
+          '  const g = typeof globalThis !== "undefined" ? globalThis : {};',
+          '  if (Array.isArray(g.__tlStdinQueue) && g.__tlStdinQueue.length > 0) { const s = g.__tlStdinQueue.map(String).join("\\n"); g.__tlStdinQueue.length = 0; return s; }',
+          '  if (typeof g.__tlStdin === "string") { const s = g.__tlStdin; g.__tlStdin = ""; return s; }',
+          "  const fs = $get_fs();",
+          '  if (!fs || typeof fs.readSync !== "function") return "";',
+          "  const chunk = new Uint8Array(4096);",
+          "  const parts = [];",
+          "  let total = 0;",
+          "  while (true) {",
+          "    let n = 0;",
+          '    try { n = fs.readSync(0, chunk, 0, chunk.length, null); } catch (e) { if (e && e.code === "EINTR") continue; break; }',
+          "    if (n <= 0) break;",
+          "    parts.push(chunk.slice(0, n));",
+          "    total += n;",
+          "  }",
+          '  if (total === 0) return "";',
+          "  const out = new Uint8Array(total);",
+          "  let off = 0;",
+          "  for (const p of parts) { out.set(p, off); off += p.length; }",
+          '  return new TextDecoder("utf-8").decode(out);',
+          "};",
+          'const $read_file = (p) => { try { const fs = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); if (fs && fs.existsSync(String(p))) return fs.readFileSync(String(p), "utf-8"); } catch {} return ""; };',
+          'const $write_file = (p, c) => { try { const fs = typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); if (fs) fs.writeFileSync(String(p), String(c), "utf-8"); } catch {} return null; };',
+          'const $get_fs = () => { try { return typeof process !== "undefined" && typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("fs") : (typeof require !== "undefined" ? require("fs") : null); } catch { return null; } };',
+          'const $os_env = (k) => (typeof process !== "undefined" && process.env && typeof process.env[String(k)] === "string" ? process.env[String(k)] : "");',
+          "const $flatMap = (m, fn) => {",
+          "  if (Array.isArray(m)) return m.flatMap((x) => { const r = fn(x); return Array.isArray(r) ? r : [r]; });",
+          '  if (m && typeof m === "object") {',
+          '    if (m.$tag === "Some") return fn(m.val);',
+          '    if (m.$tag === "None") return m;',
+          '    if (m.$tag === "Ok") return fn(m.val);',
+          '    if (m.$tag === "Err") return m;',
+          '    if (m.$tag === "Right") return fn(m.right);',
+          '    if (m.$tag === "Left") return m;',
+          '    if (typeof m.flatMap === "function") return m.flatMap(fn);',
+          "  }",
+          '  return typeof fn === "function" ? fn(m) : m;',
+          "};",
+          "class __BreakSignal {}",
+          "class __ContinueSignal {}",
+          "class __ReturnSignal { constructor(v) { this.value = v; } }",
+          "",
+          "// Standard Library: Math Module",
+          "const $Math = {",
+          "  sqrt: Math.sqrt,",
+          "  abs: Math.abs,",
+          "  floor: Math.floor,",
+          "  ceil: Math.ceil,",
+          "  round: Math.round,",
+          "  min: Math.min,",
+          "  max: Math.max,",
+          "  pow: Math.pow,",
+          "  random: Math.random,",
+          "  cos: Math.cos,",
+          "  sin: Math.sin,",
+          "  atan2: Math.atan2,",
+          "  log: Math.log,",
+          "  bitwise_and: (a, b) => Number(a) & Number(b),",
+          "  bitwise_or: (a, b) => Number(a) | Number(b),",
+          "  bitwise_xor: (a, b) => Number(a) ^ Number(b),",
+          "  bitwise_not: (x) => ~Number(x),",
+          "  bitwise_shl: (a, b) => Number(a) << Number(b),",
+          "  bitwise_shr: (a, b) => Number(a) >> Number(b),",
+          "  PI: Math.PI",
+          "};",
+          "const Math$sqrt = $Math.sqrt, Math$abs = $Math.abs, Math$floor = $Math.floor, Math$ceil = $Math.ceil;",
+          "const Math$round = $Math.round, Math$min = $Math.min, Math$max = $Math.max, Math$pow = $Math.pow, Math$random = $Math.random;",
+          "const Math$cos = $Math.cos, Math$sin = $Math.sin, Math$atan2 = $Math.atan2, Math$log = $Math.log, Math$PI = $Math.PI;",
+          "const Math$bitwise_and = $Math.bitwise_and, Math$bitwise_or = $Math.bitwise_or, Math$bitwise_xor = $Math.bitwise_xor;",
+          "const Math$bitwise_not = $Math.bitwise_not, Math$bitwise_shl = $Math.bitwise_shl, Math$bitwise_shr = $Math.bitwise_shr;",
+          "",
+          "// Standard Library: Array Module",
+          "const $Array = {",
+          "  len: (arr) => Array.isArray(arr) ? arr.length : 0,",
+          '  map: (arr, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.map(fn) : [],',
+          '  filter: (arr, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.filter(fn) : [],',
+          '  reduce: (arr, init, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.reduce(fn, init) : init,',
+          "  push: (arr, elem) => Array.isArray(arr) ? [...arr, elem] : [elem],",
+          "  slice: (arr, start, end) => Array.isArray(arr) ? arr.slice(start, end) : [],",
+          "  concat: (a, b) => Array.isArray(a) && Array.isArray(b) ? a.concat(b) : [],",
+          '  join: (arr, sep) => Array.isArray(arr) ? arr.join(sep) : "",',
+          "  reverse: (arr) => Array.isArray(arr) ? [...arr].reverse() : [],",
+          "  includes: (arr, val) => Array.isArray(arr) ? arr.includes(val) : false,",
+          "  indexOf: (arr, val) => Array.isArray(arr) ? arr.indexOf(val) : -1,",
+          '  find: (arr, pred) => Array.isArray(arr) && typeof pred === "function" ? (arr.find((x) => Boolean(pred(x))) ?? null) : null,',
+          '  some: (arr, pred) => Array.isArray(arr) && typeof pred === "function" ? arr.some((x) => Boolean(pred(x))) : false,',
+          '  every: (arr, pred) => Array.isArray(arr) && typeof pred === "function" ? arr.every((x) => Boolean(pred(x))) : true,',
+          '  flatMap: (arr, fn) => Array.isArray(arr) && typeof fn === "function" ? arr.flatMap((x) => { const r = fn(x); return Array.isArray(r) ? r : [r]; }) : [],',
+          '  sort: (arr) => Array.isArray(arr) ? [...arr].sort((a, b) => (typeof a === "number" && typeof b === "number") ? a - b : String(a).localeCompare(String(b))) : [],',
+          "  range: (start, end) => { const out = []; for (let i = Math.trunc(Number(start)); i < Math.trunc(Number(end)); i++) out.push(i); return out; }",
+          "};",
+          "const Array$len = $Array.len, Array$map = $Array.map, Array$filter = $Array.filter, Array$reduce = $Array.reduce;",
+          "const Array$push = $Array.push, Array$slice = $Array.slice, Array$concat = $Array.concat, Array$join = $Array.join;",
+          "const Array$reverse = $Array.reverse, Array$includes = $Array.includes, Array$indexOf = $Array.indexOf, Array$find = $Array.find;",
+          "const Array$some = $Array.some, Array$every = $Array.every, Array$flatMap = $Array.flatMap, Array$sort = $Array.sort, Array$range = $Array.range;",
+          "",
+          "// Standard Library: String Module",
+          "const $String = {",
+          "  len: (s) => String(s).length,",
+          "  slice: (s, start, end) => String(s).slice(start, end),",
+          "  substring: (s, start, end) => String(s).substring(start, end),",
+          "  split: (s, delim) => String(s).split(delim),",
+          "  contains: (s, sub) => String(s).includes(sub),",
+          "  startsWith: (s, prefix) => String(s).startsWith(String(prefix)),",
+          "  endsWith: (s, suffix) => String(s).endsWith(String(suffix)),",
+          "  indexOf: (s, sub) => String(s).indexOf(String(sub)),",
+          "  trim: (s) => String(s).trim(),",
+          "  toUpperCase: (s) => String(s).toUpperCase(),",
+          "  toLowerCase: (s) => String(s).toLowerCase(),",
+          "  concat: (a, b) => String(a) + String(b),",
+          "  replace: (s, search, rep) => String(s).replace(String(search), String(rep)),",
+          "  parseInt: (s) => Number.parseInt(String(s), 10),",
+          "  parseFloat: (s) => Number.parseFloat(String(s)),",
+          "  charCodeAt: $char_code,",
+          "  fromCharCode: $from_char_code,",
+          "  repeat: (s, n) => String(s).repeat(Math.max(0, Math.trunc(Number(n) || 0))),",
+          '  padStart: (s, n, p) => String(s).padStart(Math.trunc(Number(n) || 0), p ? String(p) : " "),',
+          '  padEnd: (s, n, p) => String(s).padEnd(Math.trunc(Number(n) || 0), p ? String(p) : " "),',
+          "  lastIndexOf: (s, sub) => String(s).lastIndexOf(String(sub)),",
+          "  replaceAll: (s, q, r) => String(s).split(String(q)).join(String(r)),",
+          '  isEmpty: (s) => String(s ?? "").length === 0',
+          "};",
+          "const String$len = $String.len, String$slice = $String.slice, String$substring = $String.substring, String$split = $String.split, String$contains = $String.contains;",
+          "const String$startsWith = $String.startsWith, String$endsWith = $String.endsWith, String$indexOf = $String.indexOf, String$trim = $String.trim;",
+          "const String$toUpperCase = $String.toUpperCase, String$toLowerCase = $String.toLowerCase, String$concat = $String.concat, String$replace = $String.replace;",
+          "const String$parseInt = $String.parseInt, String$parseFloat = $String.parseFloat, String$charCodeAt = $String.charCodeAt, String$fromCharCode = $String.fromCharCode;",
+          "const String$repeat = $String.repeat, String$padStart = $String.padStart, String$padEnd = $String.padEnd, String$lastIndexOf = $String.lastIndexOf, String$replaceAll = $String.replaceAll, String$isEmpty = $String.isEmpty;",
+          "",
+          "// Standard Library: Map, Set & JSON Modules",
+          "const $Map = {",
+          "  new: () => new Map(),",
+          "  set: (m, k, v) => { if (m instanceof Map) m.set(String(k), v); return m; },",
+          "  get: (m, k) => (m instanceof Map && m.has(String(k)) ? m.get(String(k)) : null),",
+          "  has: (m, k) => (m instanceof Map ? m.has(String(k)) : false),",
+          "  delete: (m, k) => (m instanceof Map ? m.delete(String(k)) : false),",
+          "  keys: (m) => (m instanceof Map ? Array.from(m.keys()) : []),",
+          "  values: (m) => (m instanceof Map ? Array.from(m.values()) : []),",
+          "  entries: (m) => (m instanceof Map ? Array.from(m.entries()) : []),",
+          "  size: (m) => (m instanceof Map ? m.size : 0),",
+          "  clear: (m) => { if (m instanceof Map) m.clear(); return null; }",
+          "};",
+          "const Map$new = $Map.new, Map$set = $Map.set, Map$get = $Map.get, Map$has = $Map.has, Map$delete = $Map.delete;",
+          "const Map$keys = $Map.keys, Map$values = $Map.values, Map$entries = $Map.entries, Map$size = $Map.size, Map$clear = $Map.clear;",
+          "const $Set = {",
+          "  new: () => new Set(),",
+          "  add: (s, v) => { if (s instanceof Set) s.add(v); return s; },",
+          "  has: (s, v) => (s instanceof Set ? s.has(v) : false),",
+          "  delete: (s, v) => (s instanceof Set ? s.delete(v) : false),",
+          "  values: (s) => (s instanceof Set ? Array.from(s.values()) : []),",
+          "  size: (s) => (s instanceof Set ? s.size : 0),",
+          "  clear: (s) => { if (s instanceof Set) s.clear(); return null; }",
+          "};",
+          "const Set$new = $Set.new, Set$add = $Set.add, Set$has = $Set.has, Set$delete = $Set.delete, Set$values = $Set.values, Set$size = $Set.size, Set$clear = $Set.clear;",
+          "const $JSON = {",
+          "  parse: (s) => { try { return JSON.parse(String(s)); } catch { return null; } },",
+          '  stringify: (v) => { if (v instanceof Map) return JSON.stringify(Object.fromEntries(v.entries())); if (v instanceof Set) return JSON.stringify(Array.from(v.values())); return JSON.stringify(v) ?? "null"; }',
+          "};",
+          "const JSON$parse = $JSON.parse, JSON$stringify = $JSON.stringify;",
+          "",
+          "// Standard Library: Option Module",
+          'const $Some = (val) => Object.freeze({ $tag: "Some", val, $args: [val] });',
+          'const $None = Object.freeze({ $tag: "None", $args: [] });',
+          "const $Option = {",
+          "  Some: $Some,",
+          "  None: $None,",
+          "  pure: $Some,",
+          "  of: $Some,",
+          "  some: $Some,",
+          "  none: $None,",
+          '  isSome: (opt) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some"),',
+          '  isNone: (opt) => Boolean(!opt || typeof opt !== "object" || opt.$tag === "None"),',
+          '  getOrElse: (opt, defaultVal) => (opt && typeof opt === "object" && opt.$tag === "Some" ? opt.val : defaultVal),',
+          '  map: (opt, fn) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function" ? $Some(fn(opt.val)) : $None),',
+          '  flatMap: (opt, fn) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function" ? fn(opt.val) : $None),',
+          '  filter: (opt, pred) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof pred === "function" && pred(opt.val) ? opt : $None),',
+          '  flatten: (opt) => (opt && typeof opt === "object" && opt.$tag === "Some" ? opt.val : $None),',
+          '  zip: (a, b) => (a && typeof a === "object" && a.$tag === "Some" && b && typeof b === "object" && b.$tag === "Some" ? $Some([a.val, b.val]) : $None),',
+          "  fromNullable: (v) => (v === null || v === undefined ? $None : $Some(v)),",
+          '  fold: (opt, defaultVal, fn) => (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function" ? fn(opt.val) : defaultVal),',
+          '  orElse: (opt, alt) => (opt && typeof opt === "object" && opt.$tag === "Some" ? opt : alt),',
+          '  toResult: (opt, err) => (opt && typeof opt === "object" && opt.$tag === "Some" ? $Ok(opt.val) : $Err(err)),',
+          '  contains: (opt, elem) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some" && opt.val === elem),',
+          '  exists: (opt, pred) => Boolean(opt && typeof opt === "object" && opt.$tag === "Some" && typeof pred === "function" && pred(opt.val)),',
+          '  tap: (opt, fn) => { if (opt && typeof opt === "object" && opt.$tag === "Some" && typeof fn === "function") fn(opt.val); return opt; }',
+          "};",
+          "const Option$Some = $Option.Some, Option$None = $Option.None, Option$pure = $Option.pure, Option$of = $Option.of;",
+          "const Option$map = $Option.map, Option$flatMap = $Option.flatMap, Option$filter = $Option.filter, Option$getOrElse = $Option.getOrElse;",
+          "",
+          "// Standard Library: Result Module",
+          'const $Ok = (val) => Object.freeze({ $tag: "Ok", val, $args: [val] });',
+          'const $Err = (err) => Object.freeze({ $tag: "Err", err, $args: [err] });',
+          "const $Result = {",
+          "  Ok: $Ok,",
+          "  Err: $Err,",
+          "  pure: $Ok,",
+          "  of: $Ok,",
+          "  ok: $Ok,",
+          "  err: $Err,",
+          '  isOk: (res) => Boolean(res && typeof res === "object" && res.$tag === "Ok"),',
+          '  isErr: (res) => Boolean(!res || typeof res !== "object" || res.$tag === "Err"),',
+          '  getOrElse: (res, defaultVal) => (res && typeof res === "object" && res.$tag === "Ok" ? res.val : defaultVal),',
+          '  map: (res, fn) => (res && typeof res === "object" && res.$tag === "Ok" && typeof fn === "function" ? $Ok(fn(res.val)) : res),',
+          '  mapError: (res, fn) => (res && typeof res === "object" && res.$tag === "Err" && typeof fn === "function" ? $Err(fn(res.err)) : res),',
+          '  flatMap: (res, fn) => (res && typeof res === "object" && res.$tag === "Ok" && typeof fn === "function" ? fn(res.val) : res),',
+          '  flatten: (res) => (res && typeof res === "object" && res.$tag === "Ok" ? res.val : res),',
+          '  toOption: (res) => (res && typeof res === "object" && res.$tag === "Ok" ? $Some(res.val) : $None),',
+          '  fromOption: (opt, err) => (opt && typeof opt === "object" && opt.$tag === "Some" ? $Ok(opt.val) : $Err(err)),',
+          '  fold: (res, onErr, onOk) => (res && typeof res === "object" && res.$tag === "Ok" && typeof onOk === "function" ? onOk(res.val) : (typeof onErr === "function" ? onErr(res && res.$tag === "Err" ? res.err : res) : res)),',
+          '  orElse: (res, alt) => (res && typeof res === "object" && res.$tag === "Ok" ? res : alt),',
+          '  zip: (a, b) => (a && typeof a === "object" && a.$tag === "Ok" && b && typeof b === "object" && b.$tag === "Ok" ? $Ok([a.val, b.val]) : (a && a.$tag === "Err" ? a : b)),',
+          '  tap: (res, fn) => { if (res && typeof res === "object" && res.$tag === "Ok" && typeof fn === "function") fn(res.val); return res; },',
+          '  fromTry: (fn) => { try { return $Ok(typeof fn === "function" ? fn() : fn); } catch(e) { return $Err(e?.message || String(e)); } }',
+          "};",
+          "const Result$Ok = $Result.Ok, Result$Err = $Result.Err, Result$pure = $Result.pure, Result$of = $Result.of;",
+          "const Result$map = $Result.map, Result$flatMap = $Result.flatMap, Result$mapError = $Result.mapError, Result$getOrElse = $Result.getOrElse;",
+          "",
+          "// Standard Library: Either Module",
+          'const $Left = (left) => Object.freeze({ $tag: "Left", left, $args: [left] });',
+          'const $Right = (right) => Object.freeze({ $tag: "Right", right, $args: [right] });',
+          "const $Either = {",
+          "  Left: $Left,",
+          "  Right: $Right,",
+          "  pure: $Right,",
+          "  of: $Right,",
+          "  left: $Left,",
+          "  right: $Right,",
+          '  isLeft: (e) => Boolean(e && typeof e === "object" && e.$tag === "Left"),',
+          '  isRight: (e) => Boolean(e && typeof e === "object" && e.$tag === "Right"),',
+          '  getOrElse: (e, defaultVal) => (e && typeof e === "object" && e.$tag === "Right" ? e.right : defaultVal),',
+          '  map: (e, fn) => (e && typeof e === "object" && e.$tag === "Right" && typeof fn === "function" ? $Right(fn(e.right)) : e),',
+          '  mapLeft: (e, fn) => (e && typeof e === "object" && e.$tag === "Left" && typeof fn === "function" ? $Left(fn(e.left)) : e),',
+          '  flatMap: (e, fn) => (e && typeof e === "object" && e.$tag === "Right" && typeof fn === "function" ? fn(e.right) : e),',
+          '  fold: (e, onLeft, onRight) => (e && typeof e === "object" && e.$tag === "Right" && typeof onRight === "function" ? onRight(e.right) : (typeof onLeft === "function" ? onLeft(e && e.$tag === "Left" ? e.left : e) : e)),',
+          '  swap: (e) => (e && typeof e === "object" && e.$tag === "Right" ? $Left(e.right) : (e && e.$tag === "Left" ? $Right(e.left) : e)),',
+          '  toOption: (e) => (e && typeof e === "object" && e.$tag === "Right" ? $Some(e.right) : $None),',
+          '  toResult: (e) => (e && typeof e === "object" && e.$tag === "Right" ? $Ok(e.right) : $Err(e?.left)),',
+          '  fromResult: (res) => (res && typeof res === "object" && res.$tag === "Ok" ? $Right(res.val) : $Left(res?.err))',
+          "};",
+          "const Either$Left = $Either.Left, Either$Right = $Either.Right, Either$pure = $Either.pure, Either$of = $Either.of;",
+          "const Either$map = $Either.map, Either$mapLeft = $Either.mapLeft, Either$flatMap = $Either.flatMap, Either$fold = $Either.fold;",
+          "",
+          "// Standard Library: Reader Module",
+          'const $wrapReader = (fn) => ({ $tag: "Reader", run: typeof fn === "function" ? fn : (_r) => fn });',
+          "const $Reader = {",
+          "  pure: (v) => $wrapReader((_r) => v),",
+          "  of: (v) => $wrapReader((_r) => v),",
+          "  ask: () => $wrapReader((r) => r),",
+          '  asks: (fn) => $wrapReader((r) => typeof fn === "function" ? fn(r) : r),',
+          '  run: (reader, env) => (reader && typeof reader.run === "function" ? reader.run(env) : reader),',
+          '  map: (reader, fn) => $wrapReader((r) => { const v = reader && typeof reader.run === "function" ? reader.run(r) : reader; return typeof fn === "function" ? fn(v) : v; }),',
+          '  flatMap: (reader, fn) => $wrapReader((r) => { const v = reader && typeof reader.run === "function" ? reader.run(r) : reader; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run(r) : next; }),',
+          '  local: (reader, transformEnv) => $wrapReader((r) => { const tr = typeof transformEnv === "function" ? transformEnv(r) : r; return reader && typeof reader.run === "function" ? reader.run(tr) : reader; })',
+          "};",
+          "const Reader$pure = $Reader.pure, Reader$of = $Reader.of, Reader$ask = $Reader.ask, Reader$asks = $Reader.asks, Reader$run = $Reader.run;",
+          "const Reader$map = $Reader.map, Reader$flatMap = $Reader.flatMap, Reader$local = $Reader.local;",
+          "",
+          "// Standard Library: Writer Module",
+          'const $wrapWriter = (val, log = []) => ({ $tag: "Writer", val, log: Array.isArray(log) ? log : [log], run: () => [val, Array.isArray(log) ? log : [log]] });',
+          "const $Writer = {",
+          "  pure: (v) => $wrapWriter(v, []),",
+          "  of: (v) => $wrapWriter(v, []),",
+          "  tell: (entry) => $wrapWriter(null, [entry]),",
+          '  run: (w) => (w && typeof w.run === "function" ? w.run() : [w?.val, w?.log || []]),',
+          "  value: (w) => (w ? w.val : null),",
+          "  log: (w) => (w && Array.isArray(w.log) ? w.log : []),",
+          '  map: (w, fn) => $wrapWriter(typeof fn === "function" ? fn(w?.val) : w?.val, w?.log || []),',
+          '  flatMap: (w, fn) => { const next = typeof fn === "function" ? fn(w?.val) : null; return $wrapWriter(next?.val, [...(w?.log || []), ...(next?.log || [])]); },',
+          "  listen: (w) => $wrapWriter([w?.val, w?.log || []], w?.log || [])",
+          "};",
+          "const Writer$pure = $Writer.pure, Writer$of = $Writer.of, Writer$tell = $Writer.tell, Writer$run = $Writer.run;",
+          "const Writer$value = $Writer.value, Writer$log = $Writer.log, Writer$map = $Writer.map, Writer$flatMap = $Writer.flatMap;",
+          "",
+          "// Standard Library: Task Module",
+          'const $wrapTask = (fn) => ({ $tag: "Task", run: typeof fn === "function" ? fn : () => fn });',
+          "const $Task = {",
+          "  pure: (v) => $wrapTask(() => v),",
+          "  of: (v) => $wrapTask(() => v),",
+          "  succeed: (v) => $wrapTask(() => v),",
+          '  delay: (fn) => $wrapTask(typeof fn === "function" ? fn : () => fn),',
+          '  run: (t) => (t && typeof t.run === "function" ? t.run() : t),',
+          '  map: (t, fn) => $wrapTask(() => { const v = t && typeof t.run === "function" ? t.run() : t; return typeof fn === "function" ? fn(v) : v; }),',
+          '  flatMap: (t, fn) => $wrapTask(() => { const v = t && typeof t.run === "function" ? t.run() : t; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run() : next; })',
+          "};",
+          "const Task$pure = $Task.pure, Task$of = $Task.of, Task$succeed = $Task.succeed, Task$run = $Task.run, Task$map = $Task.map, Task$flatMap = $Task.flatMap;",
+          "",
+          "// Standard Library: IO Module",
+          'const $wrapIO = (comp) => ({ $tag: "IO", run: typeof comp === "function" ? comp : () => comp });',
+          "const $IO = {",
+          "  pure: (v) => $wrapIO(() => v),",
+          "  of: (v) => $wrapIO(() => v),",
+          '  delay: (fn) => $wrapIO(typeof fn === "function" ? fn : () => fn),',
+          '  map: (io, fn) => $wrapIO(() => { const v = io && typeof io.run === "function" ? io.run() : io; return typeof fn === "function" ? fn(v) : v; }),',
+          '  flatMap: (io, fn) => $wrapIO(() => { const v = io && typeof io.run === "function" ? io.run() : io; const next = typeof fn === "function" ? fn(v) : v; return next && typeof next.run === "function" ? next.run() : next; }),',
+          '  run: (io) => (io && typeof io.run === "function" ? io.run() : io),',
+          "  println: (msg) => $wrapIO(() => console.log(String(msg))),",
+          "  eprintln: $eprintln,",
+          "  readLine: $read_line,",
+          "  prompt: $io_prompt,",
+          "  readAll: $read_all",
+          "};",
+          "const IO$pure = $IO.pure, IO$of = $IO.of, IO$delay = $IO.delay, IO$map = $IO.map, IO$flatMap = $IO.flatMap, IO$run = $IO.run, IO$eprintln = $IO.eprintln, IO$readLine = $IO.readLine, IO$prompt = $IO.prompt, IO$readAll = $IO.readAll;",
+          buildInlineNetBridgeJS("$netBridge"),
+          "const $OS = { args: $args, argCount: $arg_count, env: $os_env, exit: $exit, sleep: $netBridge.sleep };",
+          "const OS$args = $OS.args, OS$argCount = $OS.argCount, OS$env = $OS.env, OS$exit = $OS.exit, OS$sleep = $OS.sleep;",
+          "const $FS = {",
+          "  readFile: $read_file,",
+          "  writeFile: $write_file,",
+          "  exists: (p) => { try { const fs = $get_fs(); return fs ? Boolean(fs.existsSync(String(p))) : false; } catch { return false; } },",
+          "  readDir: (p) => { try { const fs = $get_fs(); return fs ? fs.readdirSync(String(p)) : []; } catch { return []; } },",
+          "  mkdir: (p) => { try { const fs = $get_fs(); if (!fs) return false; fs.mkdirSync(String(p), { recursive: true }); return true; } catch { return false; } },",
+          "  remove: (p) => { try { const fs = $get_fs(); if (!fs) return false; fs.rmSync(String(p), { force: true, recursive: false }); return true; } catch { return false; } }",
+          "};",
+          "const FS$readFile = $FS.readFile, FS$writeFile = $FS.writeFile, FS$exists = $FS.exists, FS$readDir = $FS.readDir, FS$mkdir = $FS.mkdir, FS$remove = $FS.remove;",
+          "const $Net = {",
+          '  connect: (host, port) => { const r = $netBridge.call("connect", [String(host ?? ""), Number(port)]); return r.ok ? Number(r.handle) : -1; },',
+          '  listen: (port) => { const r = $netBridge.call("listen", [Number(port)]); return r.ok ? Number(r.handle) : -1; },',
+          '  accept: (server) => { const r = $netBridge.call("accept", [Number(server)]); return r.ok ? Number(r.handle) : -1; },',
+          '  send: (sock, data) => { const r = $netBridge.call("send", [Number(sock), String(data ?? "")]); return r.ok ? Number(r.bytes) : -1; },',
+          '  recv: (sock, maxBytes) => { const r = $netBridge.call("recv", [Number(sock), Number(maxBytes)]); return r.ok ? String(r.data ?? "") : ""; },',
+          '  recvAll: (sock, maxBytes) => { const r = $netBridge.call("recvAll", [Number(sock), Number(maxBytes)]); return r.ok ? String(r.data ?? "") : ""; },',
+          '  close: (sock) => { $netBridge.call("close", [Number(sock)]); return null; },',
+          '  localPort: (sock) => { const r = $netBridge.call("localPort", [Number(sock)]); return r.ok ? Number(r.port) : -1; },',
+          '  setTimeout: (sock, ms) => Boolean($netBridge.call("setTimeout", [Number(sock), Number(ms)]).ok),',
+          '  resolve: (host) => { const r = $netBridge.call("resolve", [String(host ?? "")]); return r.ok ? String(r.ip ?? "") : ""; },',
+          "  lastError: () => $netBridge.lastError(),",
+          "  parseUrl: (url) => $netBridge.parseUrl(url)",
+          "};",
+          "const Net$connect = $Net.connect, Net$listen = $Net.listen, Net$accept = $Net.accept, Net$send = $Net.send, Net$recv = $Net.recv, Net$recvAll = $Net.recvAll;",
+          "const Net$close = $Net.close, Net$localPort = $Net.localPort, Net$setTimeout = $Net.setTimeout, Net$resolve = $Net.resolve, Net$lastError = $Net.lastError, Net$parseUrl = $Net.parseUrl;",
+          'const $getCustomRt = () => (typeof globalThis !== "undefined" && globalThis.__TYPELANG_RUNTIME__) ? globalThis.__TYPELANG_RUNTIME__ : null;',
+          'const $unwrapFuture = (f) => { if (f && typeof f === "object" && "_promise" in f) return f._promise; if (f && typeof f === "object" && f.$tag === "Future") { if (!f._settled && typeof f._thunk === "function") { try { f._value = f._thunk(); f._settled = true; } catch (e) { f._settled = true; return Promise.reject(e); } } if ("_value" in f) return Promise.resolve(f._value); if ("value" in f) return Promise.resolve(f.value); } return Promise.resolve(f); };',
+          'const $tlFuture = (p) => (p && typeof p === "object" && p.$tag === "Future" && "_promise" in p) ? p : ({ $tag: "Future", _promise: $unwrapFuture(p) });',
+          "const $httpVirtualServers = new Map();",
+          "let $httpNextSrvId = 1, $httpNextVirtualPort = 18080;",
+          'const $isLoopbackHost = (h) => { const s = String(h || "").toLowerCase(); return s === "127.0.0.1" || s === "localhost" || s === "::1" || s === "[::1]" || s === "0.0.0.0"; };',
+          "const $asyncFetchRaw = async (method, url, headers, body) => {",
+          "  const crt = $getCustomRt();",
+          '  if (crt && crt.http && typeof crt.http.fetchWith === "function") {',
+          "    return await $unwrapFuture(crt.http.fetchWith(method, url, headers, body));",
+          "  }",
+          "  const parsed = $netBridge.parseUrl(url);",
+          "  if ($isLoopbackHost(parsed.host)) {",
+          "    const vSrv = $httpVirtualServers.get(parsed.port);",
+          "    if (vSrv && vSrv.running) {",
+          "      const hdrMap = new Map();",
+          '      const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
+          "      for (const [k, v] of pairs) hdrMap.set(String(k).toLowerCase(), String(v));",
+          '      const reqObj = { method: String(method || "GET").toUpperCase(), path: parsed.path || "/", query: parsed.query || "", version: "HTTP/1.1", headers: hdrMap, body: String(body ?? ""), error: "" };',
+          "      try {",
+          "        const resp = await vSrv.handler(reqObj);",
+          "        const st = Number(resp && resp.status ? resp.status : 200) || 200;",
+          '        const rh = new Map([["content-type", String((resp && resp.contentType) || "text/plain; charset=utf-8")], ["server", "TypeLang-Virtual-HTTP/1.1"]]);',
+          '        return { status: st, ok: st >= 200 && st < 300, body: String((resp && resp.body) ?? ""), headers: rh, error: "" };',
+          "      } catch (err) {",
+          '        return { status: 500, ok: false, body: String((err && err.message) || err), headers: new Map([["content-type", "text/plain; charset=utf-8"]]), error: "" };',
+          "      }",
+          "    }",
+          "  }",
+          "  const hdrObj = {};",
+          '  const pairs = headers instanceof Map ? Array.from(headers.entries()) : (headers && typeof headers === "object" ? Object.entries(headers) : []);',
+          "  for (const [k, v] of pairs) hdrObj[String(k)] = String(v);",
+          '  if (typeof fetch === "function") {',
+          "    try {",
+          '      const m = String(method || "GET").toUpperCase();',
+          "      const opts = { method: m, headers: hdrObj };",
+          '      if (m !== "GET" && m !== "HEAD" && body !== undefined && body !== null && String(body).length > 0) opts.body = String(body);',
+          "      const res = await fetch(String(url), opts);",
+          "      const text = await res.text();",
+          "      const outHdrs = new Map();",
+          '      if (res.headers && typeof res.headers.forEach === "function") res.headers.forEach((v, k) => outHdrs.set(String(k).toLowerCase(), String(v)));',
+          '      return { status: res.status, ok: res.ok, body: text, headers: outHdrs, error: "" };',
+          "    } catch (e) {",
+          '      return { status: 0, ok: false, body: "", headers: new Map(), error: (e && e.message) || String(e) };',
+          "    }",
+          "  }",
+          "  return $netBridge.httpRequest(method, url, headers, body);",
+          "};",
+          "const $HTTP = {",
+          '  get: (url) => $netBridge.httpRequest("GET", url, [], ""),',
+          '  post: (url, body) => $netBridge.httpRequest("POST", url, [], body),',
+          "  request: (method, url, headers, body) => $netBridge.httpRequest(method, url, headers, body),",
+          "  readRequest: (sock) => $netBridge.httpReadRequest(sock),",
+          "  writeResponse: (sock, status, body, contentType) => $netBridge.httpWriteResponse(sock, status, body, contentType),",
+          "  urlEncode: (s) => $netBridge.urlEncode(s),",
+          "  urlDecode: (s) => $netBridge.urlDecode(s),",
+          '  response: (status, body, contentType) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: String(contentType ?? "") || "text/plain; charset=utf-8" }),',
+          '  text: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "text/plain; charset=utf-8" }),',
+          '  json: (status, body) => ({ status: Math.trunc(Number(status) || 200), body: String(body ?? ""), contentType: "application/json; charset=utf-8" }),',
+          "  fetch: (url) => {",
+          "    const crt = $getCustomRt();",
+          '    if (crt && crt.http && typeof crt.http.fetch === "function") return $tlFuture(crt.http.fetch(String(url ?? "")));',
+          '    return $tlFuture($asyncFetchRaw("GET", String(url ?? ""), [], ""));',
+          "  },",
+          '  fetchWith: (method, url, headers, body) => $tlFuture($asyncFetchRaw(String(method ?? "GET"), String(url ?? ""), headers, String(body ?? ""))),',
+          "  serveAsync: async (port, handler) => {",
+          "    const crt = $getCustomRt();",
+          '    if (crt && crt.http && typeof crt.http.serveAsync === "function") return await crt.http.serveAsync(port, handler);',
+          "    const reqPort = Math.trunc(Number(port) || 0);",
+          "    const id = $httpNextSrvId++;",
+          '    const nodeHttp = (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") ? process.getBuiltinModule("http") : null;',
+          '    if (nodeHttp && typeof nodeHttp.createServer === "function") {',
+          "      return await new Promise((resolve) => {",
+          "        const srv = nodeHttp.createServer((req, res) => {",
+          "          const chunks = [];",
+          '          req.on("data", (c) => chunks.push(c));',
+          '          req.on("end", async () => {',
+          "            try {",
+          '              const rawUrl = String(req.url || "/");',
+          '              const qi = rawUrl.indexOf("?");',
+          "              const path = qi >= 0 ? rawUrl.slice(0, qi) : rawUrl;",
+          '              const query = qi >= 0 ? rawUrl.slice(qi + 1) : "";',
+          "              const hdrs = new Map();",
+          '              for (const [k, v] of Object.entries(req.headers || {})) hdrs.set(k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? ""));',
+          '              const tlReq = { method: String(req.method || "GET"), path: path || "/", query, version: "HTTP/" + (req.httpVersion || "1.1"), headers: hdrs, body: Buffer.concat(chunks).toString("utf8"), error: "" };',
+          "              const r = await handler(tlReq);",
+          "              const st = Math.trunc(Number(r && r.status ? r.status : 200) || 200);",
+          '              const ct = String((r && r.contentType) || "text/plain; charset=utf-8");',
+          '              const bodyStr = String((r && r.body) ?? "");',
+          '              res.writeHead(st, { "Content-Type": ct, "Connection": "close" });',
+          "              res.end(bodyStr);",
+          "            } catch (err) {",
+          '              res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });',
+          "              res.end(String((err && err.message) || err));",
+          "            }",
+          "          });",
+          "        });",
+          '        srv.listen(reqPort, "127.0.0.1", () => {',
+          "          const addr = srv.address();",
+          '          const boundPort = addr && typeof addr === "object" ? addr.port : reqPort;',
+          "          $httpVirtualServers.set(id, { id, port: boundPort, running: true, _nodeServer: srv });",
+          "          resolve({ id, port: boundPort });",
+          "        });",
+          "      });",
+          "    }",
+          "    let boundPort = reqPort;",
+          "    if (boundPort <= 0) { while ($httpVirtualServers.has($httpNextVirtualPort)) $httpNextVirtualPort++; boundPort = $httpNextVirtualPort++; }",
+          "    $httpVirtualServers.set(boundPort, { id, port: boundPort, running: true, handler });",
+          "    $httpVirtualServers.set(-id, { id, port: boundPort, running: true, handler });",
+          "    return { id, port: boundPort };",
+          "  },",
+          "  serve: async (port, handler) => {",
+          "    const h = await $HTTP.serveAsync(port, handler);",
+          "    const entry = $httpVirtualServers.get(h.id) || $httpVirtualServers.get(-h.id);",
+          "    if (entry && entry._nodeServer) {",
+          '      await new Promise((resolve) => entry._nodeServer.once("close", resolve));',
+          "    }",
+          "    return null;",
+          "  },",
+          "  stopServer: async (srv) => {",
+          "    const crt = $getCustomRt();",
+          '    if (crt && crt.http && typeof crt.http.stopServer === "function") { await crt.http.stopServer(srv); return null; }',
+          '    const id = typeof srv === "number" ? srv : Number(srv && srv.id ? srv.id : -1);',
+          "    const entry = $httpVirtualServers.get(id) || $httpVirtualServers.get(-id);",
+          "    if (entry) {",
+          "      entry.running = false;",
+          "      $httpVirtualServers.delete(id);",
+          "      $httpVirtualServers.delete(-id);",
+          "      $httpVirtualServers.delete(entry.port);",
+          "      if (entry._nodeServer) {",
+          '        if (typeof entry._nodeServer.closeAllConnections === "function") entry._nodeServer.closeAllConnections();',
+          "        await new Promise((resolve) => entry._nodeServer.close(() => resolve()));",
+          "      }",
+          "    }",
+          "    return null;",
+          "  },",
+          "  serverPort: (srv) => {",
+          "    const crt = $getCustomRt();",
+          '    if (crt && crt.http && typeof crt.http.serverPort === "function") return crt.http.serverPort(srv);',
+          '    return (srv && typeof srv.port === "number") ? srv.port : -1;',
+          "  }",
+          "};",
+          "const HTTP$get = $HTTP.get, HTTP$post = $HTTP.post, HTTP$request = $HTTP.request, HTTP$readRequest = $HTTP.readRequest, HTTP$writeResponse = $HTTP.writeResponse, HTTP$urlEncode = $HTTP.urlEncode, HTTP$urlDecode = $HTTP.urlDecode;",
+          "const HTTP$response = $HTTP.response, HTTP$text = $HTTP.text, HTTP$json = $HTTP.json, HTTP$fetch = $HTTP.fetch, HTTP$fetchWith = $HTTP.fetchWith, HTTP$serve = $HTTP.serve, HTTP$serveAsync = $HTTP.serveAsync, HTTP$stopServer = $HTTP.stopServer, HTTP$serverPort = $HTTP.serverPort;",
+          "",
+          "// Standard Library: Async, Thread, Channel, Sync Modules",
+          "const $Async = {",
+          "  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.spawn(fn)); return $tlFuture(Promise.resolve().then(() => fn())); },",
+          "  resolve: (v) => { const crt = $getCustomRt(); if (crt && crt.async) return $tlFuture(crt.async.resolve(v)); return $tlFuture(Promise.resolve(v)); },",
+          '  await: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.await === "function") return await crt.async.await(f); return await $unwrapFuture(f); },',
+          '  blockOn: async (f) => { if (f && typeof f === "object" && "_promise" in f) return await f._promise; const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.blockOn === "function") return await crt.async.blockOn(f); return await $unwrapFuture(f); },',
+          '  all: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.all === "function") return $tlFuture(crt.async.all(arr)); return $tlFuture(Promise.all((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
+          '  race: (arr) => { const crt = $getCustomRt(); if (crt && crt.async && typeof crt.async.race === "function") return $tlFuture(crt.async.race(arr)); return $tlFuture(Promise.race((Array.isArray(arr) ? arr : []).map($unwrapFuture))); },',
+          '  sleep: (ms) => { const d = Math.max(0, Number(ms) || 0); const m = typeof globalThis !== "undefined" ? globalThis.__tlMockSleep : undefined; if (typeof m === "function") { m(d); return $tlFuture(Promise.resolve(null)); } if (m === true || d <= 0) return $tlFuture(Promise.resolve(null)); return $tlFuture(new Promise((r) => setTimeout(() => r(null), d))); },',
+          "  yieldNow: () => $tlFuture(Promise.resolve(null))",
+          "};",
+          "const Async$spawn = $Async.spawn, Async$resolve = $Async.resolve, Async$await = $Async.await, Async$blockOn = $Async.blockOn, Async$all = $Async.all, Async$race = $Async.race, Async$sleep = $Async.sleep, Async$yieldNow = $Async.yieldNow;",
+          "const $Thread = {",
+          '  spawn: (fn) => { const crt = $getCustomRt(); if (crt && crt.thread) return crt.thread.spawn(fn); return { $tag: "ThreadHandle", _promise: Promise.resolve().then(async () => { try { return $Ok(await fn()); } catch (e) { return $Err((e && e.message) || String(e)); } }) }; },',
+          '  join: async (h) => { const crt = $getCustomRt(); if (crt && crt.thread) return await crt.thread.join(h); if (!h || !h._promise) return $Err("Invalid thread handle"); return await h._promise; },',
+          '  cpuCount: () => { const crt = $getCustomRt(); if (crt && crt.thread && typeof crt.thread.cpuCount === "function") return crt.thread.cpuCount(); try { const os = $node_req("os"); if (os && typeof os.cpus === "function") return Math.max(1, os.cpus().length); } catch {} return (typeof navigator !== "undefined" && navigator.hardwareConcurrency) ? Math.max(1, navigator.hardwareConcurrency) : 1; },',
+          '  currentId: () => { try { const wt = $node_req("worker_threads"); if (wt && typeof wt.threadId === "number") return wt.threadId; } catch {} return 0; },',
+          "  yieldNow: () => null",
+          "};",
+          "const Thread$spawn = $Thread.spawn, Thread$join = $Thread.join, Thread$cpuCount = $Thread.cpuCount, Thread$currentId = $Thread.currentId, Thread$yieldNow = $Thread.yieldNow;",
+          "const $Channel = {",
+          '  unbounded: () => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.unbounded(); return { $tag: "Channel", cap: 0, closed: false, q: [], rxW: [], txW: [] }; },',
+          '  bounded: (cap) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.bounded(cap); return { $tag: "Channel", cap: Math.max(1, Math.trunc(Number(cap) || 1)), closed: false, q: [], rxW: [], txW: [] }; },',
+          "  send: (ch, val) => {",
+          "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.send(ch, val);",
+          "    if (!ch || ch.closed) return false;",
+          "    if (ch.rxW.length > 0) { const r = ch.rxW.shift(); r($Some(val)); return true; }",
+          "    if (ch.cap > 0 && ch.q.length >= ch.cap) return new Promise((resolve) => ch.txW.push({ val, resolve }));",
+          "    ch.q.push(val); return true;",
+          "  },",
+          "  recv: (ch) => {",
+          "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.recv(ch);",
+          "    if (!ch) return $None;",
+          "    if (ch.q.length > 0) { const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v); }",
+          "    if (ch.closed) return $None;",
+          "    return new Promise((resolve) => ch.rxW.push(resolve));",
+          "  },",
+          "  tryRecv: (ch) => {",
+          "    const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.tryRecv(ch);",
+          "    if (!ch || ch.q.length === 0) return $None;",
+          "    const v = ch.q.shift(); if (ch.txW.length > 0) { const tx = ch.txW.shift(); ch.q.push(tx.val); tx.resolve(true); } return $Some(v);",
+          "  },",
+          "  close: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) { crt.channel.close(ch); return null; } if (!ch) return null; ch.closed = true; while (ch.rxW.length > 0) ch.rxW.shift()($None); while (ch.txW.length > 0) ch.txW.shift().resolve(false); return null; },",
+          "  isClosed: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.isClosed(ch); return Boolean(!ch || ch.closed); },",
+          "  len: (ch) => { const crt = $getCustomRt(); if (crt && crt.channel) return crt.channel.len(ch); return ch && Array.isArray(ch.q) ? ch.q.length : 0; }",
+          "};",
+          "const Channel$unbounded = $Channel.unbounded, Channel$bounded = $Channel.bounded, Channel$send = $Channel.send, Channel$recv = $Channel.recv, Channel$tryRecv = $Channel.tryRecv, Channel$close = $Channel.close, Channel$isClosed = $Channel.isClosed, Channel$len = $Channel.len;",
+          "const $Sync = {",
+          '  newMutex: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newMutex(init); return { $tag: "Mutex", value: init }; },',
+          '  withLock: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.withLock(m, fn); return typeof fn === "function" ? fn(m ? m.value : null) : null; },',
+          "  get: (m) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.get(m); return m ? m.value : null; },",
+          "  set: (m, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.set(m, v); return null; } if (m) m.value = v; return null; },",
+          '  update: (m, fn) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.update(m, fn); if (!m) return null; m.value = typeof fn === "function" ? fn(m.value) : m.value; return m.value; },',
+          '  newAtomic: (init) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.newAtomic(init); const v = Math.trunc(Number(init) || 0); const buf = typeof SharedArrayBuffer !== "undefined" ? new Int32Array(new SharedArrayBuffer(4)) : null; if (buf) Atomics.store(buf, 0, v); return { $tag: "Atomic", buf, value: v }; },',
+          "  load: (a) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.load(a); if (!a) return 0; return a.buf ? Atomics.load(a.buf, 0) : a.value; },",
+          "  store: (a, v) => { const crt = $getCustomRt(); if (crt && crt.sync) { crt.sync.store(a, v); return null; } if (!a) return null; const n = Math.trunc(Number(v) || 0); if (a.buf) Atomics.store(a.buf, 0, n); a.value = n; return null; },",
+          "  add: (a, d) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.add(a, d); if (!a) return 0; const n = Math.trunc(Number(d) || 0); if (a.buf) return Atomics.add(a.buf, 0, n) + n; const next = a.value + (Number(d) || 0); a.value = next; return next; },",
+          "  compareAndSwap: (a, expected, desired) => { const crt = $getCustomRt(); if (crt && crt.sync) return crt.sync.compareAndSwap(a, expected, desired); if (!a) return false; const exp = Math.trunc(Number(expected) || 0), des = Math.trunc(Number(desired) || 0); if (a.buf) return Atomics.compareExchange(a.buf, 0, exp, des) === exp; if (a.value === exp) { a.value = des; return true; } return false; }",
+          "};",
+          "const Sync$newMutex = $Sync.newMutex, Sync$withLock = $Sync.withLock, Sync$get = $Sync.get, Sync$set = $Sync.set, Sync$update = $Sync.update, Sync$newAtomic = $Sync.newAtomic, Sync$load = $Sync.load, Sync$store = $Sync.store, Sync$add = $Sync.add, Sync$compareAndSwap = $Sync.compareAndSwap;",
+          "",
+          "// Standard Library: State Module",
+          'const $wrapState = (fn) => ({ $tag: "State", run: typeof fn === "function" ? fn : (s) => [null, s] });',
+          "const $State = {",
+          "  pure: (v) => $wrapState((s) => [v, s]),",
+          "  of: (v) => $wrapState((s) => [v, s]),",
+          "  get: () => $wrapState((s) => [s, s]),",
+          "  set: (ns) => $wrapState((_s) => [null, ns]),",
+          '  modify: (fn) => $wrapState((s) => [null, typeof fn === "function" ? fn(s) : s]),',
+          '  run: (st, s) => (st && typeof st.run === "function" ? st.run(s) : [null, s]),',
+          '  evalState: (st, s) => { const r = st && typeof st.run === "function" ? st.run(s) : [null, s]; return Array.isArray(r) ? r[0] : r; },',
+          '  execState: (st, s) => { const r = st && typeof st.run === "function" ? st.run(s) : [null, s]; return Array.isArray(r) ? r[1] : r; },',
+          '  map: (st, fn) => $wrapState((s) => { const [v, ns] = st && typeof st.run === "function" ? st.run(s) : [null, s]; return [typeof fn === "function" ? fn(v) : v, ns]; }),',
+          '  flatMap: (st, fn) => $wrapState((s) => { const [v, ns] = st && typeof st.run === "function" ? st.run(s) : [null, s]; const next = typeof fn === "function" ? fn(v) : null; return next && typeof next.run === "function" ? next.run(ns) : [null, ns]; })',
+          "};",
+          "const State$pure = $State.pure, State$get = $State.get, State$set = $State.set, State$modify = $State.modify, State$run = $State.run;",
+          "const State$evalState = $State.evalState, State$execState = $State.execState, State$map = $State.map, State$flatMap = $State.flatMap;",
+          "",
+          "// Standard Library: Setoid Module",
+          "const $deepEquals = (a, b) => {",
+          "  if (a === b) return true;",
+          '  if (a && typeof a === "object" && b && typeof b === "object") {',
+          "    if (a.$tag && b.$tag && a.$tag !== b.$tag) return false;",
+          "    const ka = Object.keys(a), kb = Object.keys(b);",
+          "    if (ka.length !== kb.length) return false;",
+          "    for (const k of ka) { if (!$deepEquals(a[k], b[k])) return false; }",
+          "    return true;",
+          "  }",
+          "  return false;",
+          "};",
+          "const $Setoid = {",
+          "  equals: (a, b) => $deepEquals(a, b),",
+          "  notEquals: (a, b) => !$deepEquals(a, b),",
+          "  fromEquals: (eqFn) => ({ equals: eqFn }),",
+          '  contramap: (setoid, fn) => ({ equals: (x, y) => (setoid && typeof setoid.equals === "function" ? setoid.equals(fn(x), fn(y)) : $deepEquals(fn(x), fn(y))) })',
+          "};",
+          "",
+          "// Standard Library: Ord Module",
+          'const $OrderingLess = Object.freeze({ $tag: "Less", $args: [] });',
+          'const $OrderingEqual = Object.freeze({ $tag: "Equal", $args: [] });',
+          'const $OrderingGreater = Object.freeze({ $tag: "Greater", $args: [] });',
+          "const $Less = $OrderingLess, $Equal = $OrderingEqual, $Greater = $OrderingGreater;",
+          "const $compareVals = (a, b) => {",
+          "  if (a === b) return $OrderingEqual;",
+          '  if (typeof a === "number" && typeof b === "number") return a < b ? $OrderingLess : $OrderingGreater;',
+          '  if (typeof a === "string" && typeof b === "string") return a < b ? $OrderingLess : (a > b ? $OrderingGreater : $OrderingEqual);',
+          "  return String(a) < String(b) ? $OrderingLess : (String(a) > String(b) ? $OrderingGreater : $OrderingEqual);",
+          "};",
+          "const $Ord = {",
+          "  Less: $OrderingLess,",
+          "  Equal: $OrderingEqual,",
+          "  Greater: $OrderingGreater,",
+          "  compare: $compareVals,",
+          "  min: (a, b) => ($compareVals(a, b) === $OrderingLess ? a : b),",
+          "  max: (a, b) => ($compareVals(a, b) === $OrderingGreater ? a : b),",
+          "  clamp: (val, minVal, maxVal) => ($compareVals(val, minVal) === $OrderingLess ? minVal : ($compareVals(val, maxVal) === $OrderingGreater ? maxVal : val)),",
+          "  between: (val, minVal, maxVal) => ($compareVals(val, minVal) !== $OrderingLess && $compareVals(val, maxVal) !== $OrderingGreater),",
+          "  isLess: (a, b) => $compareVals(a, b) === $OrderingLess,",
+          "  isGreater: (a, b) => $compareVals(a, b) === $OrderingGreater,",
+          "  isEqual: (a, b) => $compareVals(a, b) === $OrderingEqual,",
+          "  fromCompare: (cmpFn) => ({ compare: cmpFn }),",
+          '  contramap: (ordB, fn) => ({ compare: (x, y) => (ordB && typeof ordB.compare === "function" ? ordB.compare(fn(x), fn(y)) : $compareVals(fn(x), fn(y))) }),',
+          '  reverse: (ord) => ({ compare: (x, y) => (ord && typeof ord.compare === "function" ? ord.compare(y, x) : $compareVals(y, x)) })',
+          "};",
+          "",
+          "// Standard Library: Semigroup & SemiGroup Modules",
+          "const $combineSemigroup = (a, b) => {",
+          '  if (typeof a === "number" && typeof b === "number") return a + b;',
+          '  if (typeof a === "string" && typeof b === "string") return a + b;',
+          "  if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];",
+          '  if (a && typeof a === "object" && a.$tag === "Some" && b && typeof b === "object" && b.$tag === "Some") return $Some($combineSemigroup(a.val, b.val));',
+          '  if (a && typeof a === "object" && a.$tag === "Some") return a;',
+          '  if (b && typeof b === "object" && b.$tag === "Some") return b;',
+          '  if (a && typeof a === "object" && typeof a.combine === "function") return a.combine(b);',
+          "  return b;",
+          "};",
+          "const $Semigroup = {",
+          "  combine: $combineSemigroup,",
+          "  concatAll: (list, fallback) => (!Array.isArray(list) || list.length === 0 ? fallback : list.reduce($combineSemigroup)),",
+          "  first: () => ({ combine: (a, _b) => a }),",
+          "  last: () => ({ combine: (_a, b) => b }),",
+          "  struct: (semigroups) => ({ combine: (a, b) => { const res = {}; for (const k in semigroups) res[k] = semigroups[k].combine(a[k], b[k]); return res; } }),",
+          '  dual: (s) => ({ combine: (a, b) => (s && typeof s.combine === "function" ? s.combine(b, a) : $combineSemigroup(b, a)) })',
+          "};",
+          "const $SemiGroup = $Semigroup;",
+          "",
+          "// Standard Library: Monoid Module",
+          'const $monoidEmptyMap = { Sum: 0, Product: 1, String: "", Array: [], All: true, Any: false };',
+          "const $Monoid = {",
+          "  empty: (typeOrName) => (typeOrName in $monoidEmptyMap ? $monoidEmptyMap[typeOrName] : null),",
+          "  combine: $combineSemigroup,",
+          "  concatAll: (list, identity) => (!Array.isArray(list) || list.length === 0 ? identity : list.reduce($combineSemigroup, identity)),",
+          "  Sum: { empty: () => 0, combine: (a, b) => a + b },",
+          "  Product: { empty: () => 1, combine: (a, b) => a * b },",
+          '  String: { empty: () => "", combine: (a, b) => a + b },',
+          "  Array: { empty: () => [], combine: (a, b) => [...a, ...b] },",
+          "  All: { empty: () => true, combine: (a, b) => a && b },",
+          "  Any: { empty: () => false, combine: (a, b) => a || b },",
+          "  struct: (monoids) => ({ empty: () => { const res = {}; for (const k in monoids) res[k] = monoids[k].empty(); return res; }, combine: (a, b) => { const res = {}; for (const k in monoids) res[k] = monoids[k].combine(a[k], b[k]); return res; } })",
+          "};",
+          "",
+          "// Standard Library: Group Module",
+          "const $Group = {",
+          '  invert: (a) => (typeof a === "number" ? -a : (a && typeof a.invert === "function" ? a.invert() : a)),',
+          '  subtract: (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : $combineSemigroup(a, $Group.invert(b))),',
+          "  SumNumber: { empty: () => 0, combine: (a, b) => a + b, invert: (a) => -a },",
+          "  ProductNonZero: { empty: () => 1, combine: (a, b) => a * b, invert: (a) => 1 / a }",
+          "};",
+          "",
+          "// Standard Library: Functor Module",
+          "const $mapFunctor = (fa, fn) => {",
+          '  if (fa && typeof fa === "object") {',
+          '    if (fa.$tag === "Some") return $Some(fn(fa.val));',
+          '    if (fa.$tag === "None") return $None;',
+          '    if (fa.$tag === "Ok") return $Ok(fn(fa.val));',
+          '    if (fa.$tag === "Err") return fa;',
+          '    if (fa.$tag === "Right") return $Right(fn(fa.right));',
+          '    if (fa.$tag === "Left") return fa;',
+          '    if (fa.$tag === "Valid") return $Valid(fn(fa.val));',
+          '    if (fa.$tag === "Invalid") return fa;',
+          '    if (typeof fa.map === "function") return fa.map(fn);',
+          "  }",
+          "  if (Array.isArray(fa)) return fa.map(fn);",
+          "  return fa;",
+          "};",
+          "const $Functor = {",
+          "  map: $mapFunctor,",
+          "  lift: (fn) => (fa) => $mapFunctor(fa, fn),",
+          "  as: (fa, val) => $mapFunctor(fa, () => val),",
+          "  voidRight: (fa) => $mapFunctor(fa, () => null),",
+          '  flap: (fab, a) => $mapFunctor(fab, (f) => (typeof f === "function" ? f(a) : f))',
+          "};",
+          "",
+          "// Standard Library: Contravariant Functor Module",
+          "const $Contravariant = {",
+          '  contramap: (fa, fn) => (typeof fa === "function" ? (x) => fa(fn(x)) : (x) => fa(fn(x))),',
+          '  cmap: (fa, fn) => (typeof fa === "function" ? (x) => fa(fn(x)) : (x) => fa(fn(x))),',
+          "  predicate: (pred) => ({ run: pred, cmap: (fn) => (x) => pred(fn(x)) })",
+          "};",
+          "",
+          "// Standard Library: Applicative Functor Module",
+          "const $apApplicative = (ff, fa) => {",
+          '  if (ff && typeof ff === "object" && fa && typeof fa === "object") {',
+          '    if (ff.$tag === "Some" && fa.$tag === "Some") return $Some(ff.val(fa.val));',
+          '    if (ff.$tag === "None" || fa.$tag === "None") return $None;',
+          '    if (ff.$tag === "Ok" && fa.$tag === "Ok") return $Ok(ff.val(fa.val));',
+          '    if (ff.$tag === "Err") return ff;',
+          '    if (fa.$tag === "Err") return fa;',
+          '    if (ff.$tag === "Right" && fa.$tag === "Right") return $Right(ff.right(fa.right));',
+          '    if (ff.$tag === "Left") return ff;',
+          '    if (fa.$tag === "Left") return fa;',
+          '    if (ff.$tag === "Valid" && fa.$tag === "Valid") return $Valid(ff.val(fa.val));',
+          '    if (ff.$tag === "Invalid" && fa.$tag === "Invalid") return $Invalid([...ff.errs, ...fa.errs]);',
+          '    if (ff.$tag === "Invalid") return ff;',
+          '    if (fa.$tag === "Invalid") return fa;',
+          "  }",
+          "  if (Array.isArray(ff) && Array.isArray(fa)) {",
+          "    const res = [];",
+          '    for (const f of ff) { for (const a of fa) { if (typeof f === "function") res.push(f(a)); } }',
+          "    return res;",
+          "  }",
+          "  return fa;",
+          "};",
+          "const $Applicative = {",
+          "  pure: $Some,",
+          "  ap: $apApplicative,",
+          "  lift2: (fn, fa, fb) => $apApplicative($mapFunctor(fa, (a) => (b) => fn(a, b)), fb),",
+          "  lift3: (fn, fa, fb, fc) => $apApplicative($apApplicative($mapFunctor(fa, (a) => (b) => (c) => fn(a, b, c)), fb), fc),",
+          "  zip: (fa, fb) => $apApplicative($mapFunctor(fa, (a) => (b) => [a, b]), fb)",
+          "};",
+          "",
+          "// Standard Library: Validation Module",
+          'const $Valid = (val) => Object.freeze({ $tag: "Valid", val, $args: [val] });',
+          'const $Invalid = (errs) => Object.freeze({ $tag: "Invalid", errs: Array.isArray(errs) ? errs : [errs], $args: [Array.isArray(errs) ? errs : [errs]] });',
+          "const $Validation = {",
+          "  Valid: $Valid,",
+          "  Invalid: $Invalid,",
+          "  pure: $Valid,",
+          "  invalid: (err) => $Invalid([err]),",
+          '  isValid: (v) => Boolean(v && typeof v === "object" && v.$tag === "Valid"),',
+          '  isInvalid: (v) => Boolean(v && typeof v === "object" && v.$tag === "Invalid"),',
+          '  map: (v, fn) => (v && typeof v === "object" && v.$tag === "Valid" && typeof fn === "function" ? $Valid(fn(v.val)) : v),',
+          "  ap: $apApplicative,",
+          "  accumulate: (v1, v2, fn) => {",
+          '    if (v1 && v1.$tag === "Valid" && v2 && v2.$tag === "Valid" && typeof fn === "function") return $Valid(fn(v1.val, v2.val));',
+          '    const errs1 = v1 && v1.$tag === "Invalid" ? v1.errs : [];',
+          '    const errs2 = v2 && v2.$tag === "Invalid" ? v2.errs : [];',
+          "    return $Invalid([...errs1, ...errs2]);",
+          "  },",
+          '  getOrElse: (v, defaultVal) => (v && v.$tag === "Valid" ? v.val : defaultVal),',
+          '  toResult: (v) => (v && v.$tag === "Valid" ? $Ok(v.val) : $Err(v?.errs))',
+          "};",
+          "",
+          "// Standard Library: Bifunctor Module",
+          "const $Bifunctor = {",
+          "  bimap: (fab, f, g) => {",
+          '    if (fab && typeof fab === "object") {',
+          '      if (fab.$tag === "Ok") return $Ok(g(fab.val));',
+          '      if (fab.$tag === "Err") return $Err(f(fab.err));',
+          '      if (fab.$tag === "Right") return $Right(g(fab.right));',
+          '      if (fab.$tag === "Left") return $Left(f(fab.left));',
+          '      if (typeof fab.bimap === "function") return fab.bimap(f, g);',
+          "    }",
+          "    return fab;",
+          "  }",
+          "};",
+          "",
+          "// Standard Library: Profunctor Module",
+          'const $dimapFn = (pab, f, g) => (typeof pab === "function" ? (x) => g(pab(f(x))) : (pab && typeof pab.dimap === "function" ? pab.dimap(f, g) : (x) => g(pab(f(x)))));',
+          "const $Profunctor = { dimap: $dimapFn, promap: $dimapFn };",
+          "",
+          "// Standard Library: Foldable Module",
+          "const $Foldable = {",
+          "  foldLeft: (fa, initial, fn) => {",
+          "    if (Array.isArray(fa)) return fa.reduce(fn, initial);",
+          '    if (fa && typeof fa === "object") {',
+          '      if (fa.$tag === "Some" || fa.$tag === "Ok") return fn(initial, fa.val);',
+          '      if (fa.$tag === "None" || fa.$tag === "Err") return initial;',
+          '      if (typeof fa.reduce === "function") return fa.reduce(fn, initial);',
+          "    }",
+          "    return initial;",
+          "  },",
+          "  foldMap: (fa, monoid, fn) => {",
+          '    const combine = typeof monoid === "object" && typeof monoid.combine === "function" ? monoid.combine : $combineSemigroup;',
+          '    const empty = typeof monoid === "object" && typeof monoid.empty === "function" ? monoid.empty() : (typeof monoid === "string" ? $monoidEmptyMap[monoid] : null);',
+          "    if (Array.isArray(fa)) return fa.reduce((acc, x) => combine(acc, fn(x)), empty);",
+          '    if (fa && typeof fa === "object" && (fa.$tag === "Some" || fa.$tag === "Ok")) return combine(empty, fn(fa.val));',
+          "    return empty;",
+          "  }",
+          "};",
+          "",
+          "// Standard Library: DOM Module (Browser Target)",
+          "const $dom_render_vnode = (vnode) => {",
+          '  if (vnode === null || vnode === undefined) return document.createTextNode("");',
+          '  if (typeof vnode === "string" || typeof vnode === "number" || typeof vnode === "boolean") return document.createTextNode(String(vnode));',
+          "  if (Array.isArray(vnode)) {",
+          "    const frag = document.createDocumentFragment();",
+          "    for (const child of vnode) frag.appendChild($dom_render_vnode(child));",
+          "    return frag;",
+          "  }",
+          '  if (typeof Node !== "undefined" && vnode instanceof Node) return vnode;',
+          '  if (!vnode.$vnode) return document.createTextNode(typeof vnode === "object" ? JSON.stringify(vnode) : String(vnode));',
+          '  const isSvg = ["svg", "path", "circle", "rect", "line", "polyline", "polygon", "text", "g"].includes(vnode.tag);',
+          "  const el = isSvg",
+          '    ? document.createElementNS("http://www.w3.org/2000/svg", vnode.tag)',
+          "    : document.createElement(vnode.tag);",
+          "  if (vnode.children) {",
+          "    const childrenArr = Array.isArray(vnode.children) ? vnode.children : [vnode.children];",
+          "    for (const child of childrenArr) {",
+          "      if (child !== null && child !== undefined) {",
+          "        el.appendChild($dom_render_vnode(child));",
+          "      }",
+          "    }",
+          "  }",
+          "  if (vnode.props) {",
+          '    const props = (typeof vnode.props === "object" && vnode.props !== null) ? vnode.props : {};',
+          "    for (const [k, val] of Object.entries(props)) {",
+          '      if (k.startsWith("on") && typeof val === "function") {',
+          "        el.addEventListener(k.slice(2).toLowerCase(), val);",
+          '      } else if (k === "className" || k === "class") {',
+          '        if (isSvg) el.setAttribute("class", val);',
+          "        else el.className = val;",
+          '      } else if (k === "style") {',
+          '        if (typeof val === "object" && val !== null && el.style) {',
+          "          Object.assign(el.style, val);",
+          '        } else if (typeof val === "string" && el.style) {',
+          "          el.style.cssText = val;",
+          "        }",
+          '      } else if (k === "value" && el && ("value" in el)) {',
+          "        el.value = String(val);",
+          '      } else if (k === "selected" && el && ("selected" in el)) {',
+          "        el.selected = Boolean(val);",
+          '      } else if (k === "checked" && el && ("checked" in el)) {',
+          "        el.checked = Boolean(val);",
+          '      } else if (el && typeof el.setAttribute === "function") {',
+          "        el.setAttribute(k, String(val));",
+          "      }",
+          "    }",
+          "  }",
+          '  if (vnode.tag === "canvas" && vnode.props && typeof vnode.props === "object") {',
+          "    const w = Number(vnode.props.width);",
+          "    const h = Number(vnode.props.height);",
+          "    if (w > 0 && h > 0) {",
+          '      const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;',
+          "      el.width = Math.round(w * dpr);",
+          "      el.height = Math.round(h * dpr);",
+          "      if (el.style) {",
+          '        if (!el.style.aspectRatio) el.style.aspectRatio = w + " / " + h;',
+          '        const cls = typeof el.className === "string" ? el.className : "";',
+          '        if (!cls.includes("w-full") && !el.style.width) {',
+          '          el.style.width = w + "px";',
+          '          if (!el.style.maxWidth) el.style.maxWidth = "100%";',
+          "        }",
+          "      }",
+          "      const origGetContext = el.getContext ? el.getContext.bind(el) : null;",
+          "      if (origGetContext) {",
+          "        el.getContext = (type, ...args) => {",
+          "          const ctx = origGetContext(type, ...args);",
+          '          if (type === "2d" && ctx && typeof ctx.setTransform === "function") {',
+          "            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);",
+          "          }",
+          "          return ctx;",
+          "        };",
+          "      }",
+          "    }",
+          "  }",
+          "  return el;",
+          "};",
+          "const $get_actx = () => {",
+          '  if (typeof window === "undefined") return null;',
+          "  const AC = window.AudioContext || window.webkitAudioContext;",
+          "  if (!AC) return null;",
+          "  if (!window._tl_actx) window._tl_actx = new AC();",
+          '  if (window._tl_actx.state === "suspended") {',
+          "    try { window._tl_actx.resume(); } catch (_) {}",
+          "  }",
+          "  return window._tl_actx;",
+          "};",
+          "const $DOM = {",
+          "  getElementById: (id) => {",
+          '    if (typeof $mountTarget !== "undefined" && $mountTarget) {',
+          "      if ($mountTarget.id === id) return $mountTarget;",
+          '      const inner = $mountTarget.querySelector("#" + id);',
+          "      if (inner) return inner;",
+          "    }",
+          '    return typeof document !== "undefined" ? document.getElementById(id) : null;',
+          "  },",
+          '  createElement: (tag) => typeof document !== "undefined" ? document.createElement(tag) : { tag, attrs: {}, children: [] },',
+          '  setText: (el, text) => { if (el && "textContent" in el) el.textContent = String(text); return null; },',
+          '  getValue: (el) => (el && "value" in el ? String(el.value) : ""),',
+          '  setValue: (el, val) => { if (el && "value" in el) el.value = String(val); return null; },',
+          '  focus: (el) => { if (el && typeof el.focus === "function") el.focus(); return null; },',
+          '  blur: (el) => { if (el && typeof el.blur === "function") el.blur(); return null; },',
+          '  setHtml: (el, html) => { if (el && "innerHTML" in el) el.innerHTML = String(html); return null; },',
+          '  setAttr: (el, k, v) => { if (el && "setAttribute" in el) el.setAttribute(k, String(v)); return null; },',
+          '  appendChild: (parent, child) => { if (parent && "appendChild" in parent && child) parent.appendChild(child); return null; },',
+          '  addEventListener: (el, evt, handler) => { if (el && "addEventListener" in el) el.addEventListener(evt, handler); return null; },',
+          "  h: (tag, props = {}, children = []) => ({ $vnode: true, tag, props: props || {}, children: Array.isArray(children) ? children : [children] }),",
+          "  mount: (containerId, vnode) => {",
+          "    let root = null;",
+          '    if (typeof $mountTarget !== "undefined" && $mountTarget) {',
+          '      if (typeof containerId === "string") {',
+          "        if ($mountTarget.id === containerId) root = $mountTarget;",
+          '        else root = $mountTarget.querySelector("#" + containerId) || $mountTarget;',
+          "      } else {",
+          "        root = containerId;",
+          "      }",
+          "    }",
+          '    if (!root && typeof document !== "undefined") {',
+          '      root = typeof containerId === "string" ? document.getElementById(containerId) : containerId;',
+          "    }",
+          "    if (root) {",
+          '      root.innerHTML = "";',
+          "      root.appendChild($dom_render_vnode(vnode));",
+          "    }",
+          "    return null;",
+          "  },",
+          "  eval: (code) => {",
+          '    if (typeof globalThis === "undefined" || globalThis.__TYPELANG_ALLOW_EVAL__ !== true) {',
+          '      throw new Error("DOM.eval is disabled by default. Set globalThis.__TYPELANG_ALLOW_EVAL__ = true to opt in.");',
+          "    }",
+          "    const src = String(code);",
+          "    const Fn = globalThis.Function;",
+          '    try { return new Fn("return (" + src + ")")(); } catch { return new Fn(src)(); }',
+          "  },",
+          "  _eval: (code) => {",
+          '    if (typeof globalThis === "undefined" || globalThis.__TYPELANG_ALLOW_EVAL__ !== true) {',
+          '      throw new Error("DOM.eval is disabled by default. Set globalThis.__TYPELANG_ALLOW_EVAL__ = true to opt in.");',
+          "    }",
+          "    const src = String(code);",
+          "    const Fn = globalThis.Function;",
+          '    try { return new Fn("return (" + src + ")")(); } catch { return new Fn(src)(); }',
+          "  },",
+          "  log: (v) => { console.log(v); return null; },",
+          '  initAudio: () => { try { const c = $get_actx(); if (c && c.state === "suspended") c.resume(); return c; } catch (_) { return null; } },',
+          "  playCustomTone: (freq, waveType, duration, volume, attack) => {",
+          "    try {",
+          "      const c = $get_actx();",
+          "      if (!c) return null;",
+          "      const o = c.createOscillator();",
+          "      const g = c.createGain();",
+          '      o.type = waveType || "square";',
+          "      o.frequency.setValueAtTime(Math.max(1, freq || 440), c.currentTime);",
+          "      const d = duration || 0.1;",
+          "      const v = volume !== undefined ? volume : 0.1;",
+          "      const atk = attack || 0.015;",
+          "      g.gain.setValueAtTime(0.0001, c.currentTime);",
+          "      g.gain.linearRampToValueAtTime(v, c.currentTime + atk);",
+          "      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
+          "      o.connect(g);",
+          "      g.connect(c.destination);",
+          "      o.start();",
+          "      o.stop(c.currentTime + d);",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  playNoise: (duration, volume) => {",
+          "    try {",
+          "      const c = $get_actx();",
+          "      if (!c) return null;",
+          "      const dur = duration || 0.12;",
+          "      const vol = volume !== undefined ? volume : 0.2;",
+          "      const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate);",
+          "      const data = buf.getChannelData(0);",
+          "      for (let i = 0; i < data.length; i++) {",
+          "        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * 0.03));",
+          "      }",
+          "      const src = c.createBufferSource();",
+          "      src.buffer = buf;",
+          "      const gain = c.createGain();",
+          "      gain.gain.setValueAtTime(vol, c.currentTime);",
+          "      gain.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);",
+          "      src.connect(gain);",
+          "      gain.connect(c.destination);",
+          "      src.start();",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  playTone: (freq, duration, waveType, volume) => {",
+          "    try {",
+          "      const c = $get_actx();",
+          "      if (!c) return null;",
+          "      const o = c.createOscillator();",
+          "      const g = c.createGain();",
+          '      o.type = waveType || "sine";',
+          "      o.frequency.setValueAtTime(Math.max(1, freq || 440), c.currentTime);",
+          "      const d = duration || 0.08;",
+          "      const v = volume !== undefined ? volume : 0.1;",
+          "      g.gain.setValueAtTime(v, c.currentTime);",
+          "      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
+          "      o.connect(g);",
+          "      g.connect(c.destination);",
+          "      o.start();",
+          "      o.stop(c.currentTime + d);",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  playRamp: (startFreq, endFreq, duration, waveType, volume) => {",
+          "    try {",
+          "      const c = $get_actx();",
+          "      if (!c) return null;",
+          "      const o = c.createOscillator();",
+          "      const g = c.createGain();",
+          '      o.type = waveType || "sine";',
+          "      o.frequency.setValueAtTime(Math.max(1, startFreq || 440), c.currentTime);",
+          "      const d = duration || 0.08;",
+          "      const v = volume !== undefined ? volume : 0.1;",
+          "      o.frequency.exponentialRampToValueAtTime(Math.max(1, endFreq || 220), c.currentTime + d);",
+          "      g.gain.setValueAtTime(v, c.currentTime);",
+          "      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d);",
+          "      o.connect(g);",
+          "      g.connect(c.destination);",
+          "      o.start();",
+          "      o.stop(c.currentTime + d);",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  playSequence: (notes, noteDuration, waveType, volume) => {",
+          "    try {",
+          "      const c = $get_actx();",
+          "      if (!c || !notes || !notes.length) return null;",
+          "      const d = noteDuration || 0.08;",
+          "      const v = volume !== undefined ? volume : 0.12;",
+          "      notes.forEach((f, i) => {",
+          "        if (f <= 0) return;",
+          "        const o = c.createOscillator();",
+          "        const g = c.createGain();",
+          '        o.type = waveType || "sine";',
+          "        o.frequency.setValueAtTime(f, c.currentTime + i * d);",
+          "        g.gain.setValueAtTime(v, c.currentTime + i * d);",
+          "        g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + i * d + d * 1.5);",
+          "        o.connect(g);",
+          "        g.connect(c.destination);",
+          "        o.start(c.currentTime + i * d);",
+          "        o.stop(c.currentTime + i * d + d * 1.5);",
+          "      });",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  startMusic: (id, notes, intervalMs, waveType, volume) => {",
+          "    try {",
+          '      if (typeof window === "undefined") return null;',
+          "      if (!window._tl_music_loops) window._tl_music_loops = {};",
+          "      if (window._tl_music_loops[id]) clearInterval(window._tl_music_loops[id]);",
+          "      let step = 0;",
+          "      const c = $get_actx();",
+          "      const iv = intervalMs || 150;",
+          "      const v = volume !== undefined ? volume : 0.04;",
+          '      const w = waveType || "square";',
+          "      window._tl_music_loops[id] = setInterval(() => {",
+          "        if (!c || !notes || !notes.length) return;",
+          "        const f = notes[step % notes.length];",
+          "        step++;",
+          "        if (f > 0) {",
+          "          const o = c.createOscillator();",
+          "          const g = c.createGain();",
+          "          o.type = w;",
+          "          o.frequency.setValueAtTime(f, c.currentTime);",
+          "          g.gain.setValueAtTime(v, c.currentTime);",
+          "          g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + (iv / 1000) * 0.9);",
+          "          o.connect(g);",
+          "          g.connect(c.destination);",
+          "          o.start();",
+          "          o.stop(c.currentTime + (iv / 1000) * 0.9);",
+          "        }",
+          "      }, iv);",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  stopMusic: (id) => {",
+          "    try {",
+          '      if (typeof window !== "undefined" && window._tl_music_loops && window._tl_music_loops[id]) {',
+          "        clearInterval(window._tl_music_loops[id]);",
+          "        delete window._tl_music_loops[id];",
+          "      }",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  resumeAudio: () => {",
+          "    try {",
+          "      const c = $get_actx();",
+          '      if (c && c.state === "suspended") c.resume();',
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          "  confetti: (count, spread, originY) => {",
+          "    try {",
+          '      if (typeof window !== "undefined" && window.confetti) {',
+          "        window.confetti({",
+          "          particleCount: count || 80,",
+          "          spread: spread || 70,",
+          "          origin: { y: originY !== undefined ? originY : 0.6 }",
+          "        });",
+          "      }",
+          "    } catch (_) {}",
+          "    return null;",
+          "  },",
+          '  setInterval: (fn, ms) => (typeof setInterval !== "undefined" ? setInterval(fn, ms) : 0),',
+          '  clearInterval: (id) => { if (typeof clearInterval !== "undefined") clearInterval(id); return null; },',
+          '  setTimeout: (fn, ms) => (typeof setTimeout !== "undefined" ? setTimeout(fn, ms) : 0),',
+          '  clearTimeout: (id) => { if (typeof clearTimeout !== "undefined") clearTimeout(id); return null; },',
+          '  requestAnimationFrame: (fn) => (typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame(fn) : 0),',
+          '  storageGet: (k) => { try { return (typeof localStorage !== "undefined" && localStorage.getItem(k)) || ""; } catch (_) { return ""; } },',
+          '  storageSet: (k, v) => { try { if (typeof localStorage !== "undefined") localStorage.setItem(k, v); } catch (_) {} return null; },',
+          '  storageRemove: (k) => { try { if (typeof localStorage !== "undefined") localStorage.removeItem(k); } catch (_) {} return null; }',
+          "};",
+          "const DOM = $DOM;",
+          "const DOM$getElementById = $DOM.getElementById, DOM$createElement = $DOM.createElement, DOM$setText = $DOM.setText;",
+          "const DOM$setHtml = $DOM.setHtml, DOM$setAttr = $DOM.setAttr, DOM$appendChild = $DOM.appendChild, DOM$addEventListener = $DOM.addEventListener;",
+          "const DOM$h = $DOM.h, DOM$mount = $DOM.mount, DOM$eval = $DOM.eval, DOM$_eval = $DOM._eval, DOM$log = $DOM.log;",
+          "const DOM$playTone = $DOM.playTone, DOM$playRamp = $DOM.playRamp, DOM$playSequence = $DOM.playSequence;",
+          "const DOM$startMusic = $DOM.startMusic, DOM$stopMusic = $DOM.stopMusic, DOM$resumeAudio = $DOM.resumeAudio, DOM$confetti = $DOM.confetti;",
+          "const DOM$setInterval = $DOM.setInterval, DOM$clearInterval = $DOM.clearInterval, DOM$setTimeout = $DOM.setTimeout, DOM$clearTimeout = $DOM.clearTimeout, DOM$requestAnimationFrame = $DOM.requestAnimationFrame;",
+          "const DOM$storageGet = $DOM.storageGet, DOM$storageSet = $DOM.storageSet, DOM$storageRemove = $DOM.storageRemove;",
+          "",
+          "// Standard Library: Node.js / Universal Data Processing Module",
+          'const $node_req = (m) => { try { if (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") return process.getBuiltinModule(m); return typeof require !== "undefined" ? require(m) : null; } catch (_) { return null; } };',
+          'const fs = $node_req("fs");',
+          'const path = $node_req("path");',
+          'const http = $node_req("http");',
+          "",
+          "const $Node = {",
+          '  envGet: (k) => (typeof process !== "undefined" && process.env ? process.env[k] || "" : ""),',
+          '  readFile: (p) => fs ? fs.readFileSync(p, "utf-8") : `// Mock file content for ${p}`,',
+          '  writeFile: (p, content) => { if (fs) fs.writeFileSync(p, content, "utf-8"); return null; },',
+          "  stringify: (data) => JSON.stringify(data),",
+          "  parse: (str) => JSON.parse(str),",
+          "  now: () => Date.now(),",
+          "  createApp: () => {",
+          '    const express = $node_req("express");',
+          "    if (express) {",
+          "      try { return express(); } catch (_) {}",
+          "    }",
+          "    const routes = [];",
+          "    const middlewares = [];",
+          "    const app = {",
+          "      use: (fn) => { middlewares.push(fn); return app; },",
+          '      get: (p, fn) => { routes.push({ method: "GET", path: p, fn }); return app; },',
+          '      post: (p, fn) => { routes.push({ method: "POST", path: p, fn }); return app; },',
+          "      listen: (port, cb) => {",
+          "        if (http) {",
+          "          const server = http.createServer((req, res) => {",
+          '            res.json = (data) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(data)); };',
+          "            res.status = (code) => { res.statusCode = code; return res; };",
+          "            res.send = (body) => { res.end(String(body)); };",
+          "            const matched = routes.find(r => r.method === req.method && r.path === req.url);",
+          "            if (matched) return matched.fn(req, res);",
+          '            res.statusCode = 404; res.end("Not Found");',
+          "          });",
+          "          server.listen(port, () => { if (cb) cb(); });",
+          "          return server;",
+          "        }",
+          "        console.log(`[Mock Server] Listening on port ${port}`);",
+          "        if (cb) cb();",
+          "        return { close: () => {} };",
+          "      }",
+          "    };",
+          "    return app;",
+          "  },",
+          "  get: (app, p, handler) => { if (app && app.get) app.get(p, handler); return null; },",
+          "  post: (app, p, handler) => { if (app && app.post) app.post(p, handler); return null; },",
+          "  use: (app, middleware) => { if (app && app.use) app.use(middleware); return null; },",
+          "  listen: (app, port, cb) => { console.log(`[Express Engine] Server listening on port ${port}`); if (cb) cb(); return { close: () => {} }; },",
+          "  send: (res, body) => { if (res && res.send) res.send(body); else if (res && res.end) res.end(body); return null; },",
+          "  json: (res, data) => { if (res && res.json) res.json(data); else if (res && res.end) res.end(JSON.stringify(data)); return null; },",
+          "  status: (res, code) => { if (res && res.status) return res.status(code); if (res) res.statusCode = code; return res; }",
+          "};",
+          "const Node$envGet = $Node.envGet, Node$readFile = $Node.readFile, Node$writeFile = $Node.writeFile;",
+          "const Node$stringify = $Node.stringify, Node$parse = $Node.parse, Node$now = $Node.now, Node$createApp = $Node.createApp;",
+          "const Node$get = $Node.get, Node$post = $Node.post, Node$use = $Node.use, Node$listen = $Node.listen;",
+          "const Node$send = $Node.send, Node$json = $Node.json, Node$status = $Node.status;",
+          "",
+          ...getRaylibJSRuntimeLines(),
+          ...getImGuiJSRuntimeLines(),
+          ...getPathJSRuntimeLines(),
+          ...getBase64JSRuntimeLines(),
+          ...getURLJSRuntimeLines(),
+          ...getTimeJSRuntimeLines()
+        ];
+        return lines.join("\n");
+      }
+      generateStatement(stmt) {
+        switch (stmt.kind) {
+          case "s_let": {
+            const keyword = stmt.isMut ? "let" : "const";
+            const safeName = sanitizeIdent(stmt.name);
+            this.addLocalVar(stmt.name);
+            const init = this.generateExpr(stmt.init);
+            return `${this.indent()}${keyword} ${safeName} = ${init};`;
+          }
+          case "s_function": {
+            const safeName = sanitizeIdent(stmt.name);
+            this.addLocalVar(stmt.name);
+            const paramNames = stmt.params.map((p) => sanitizeIdent(p.name));
+            this.pushScope(stmt.params.map((p) => p.name));
+            const isAsyncFn = this.asyncUserFns.has(stmt.name) || (stmt.whereBindings || []).some((w) => this.nodeContainsAwait(w, false)) || this.nodeContainsAwait(stmt.body, false);
+            let whereStr = "";
+            if (stmt.whereBindings && stmt.whereBindings.length > 0) {
+              whereStr = stmt.whereBindings.map((s) => this.generateStatement(s)).join("\n") + "\n";
+            }
+            const bodyStr = this.generateFunctionBody(stmt.body);
+            this.popScope();
+            const fnKw = isAsyncFn ? "async function" : "function";
+            return `${this.indent()}${fnKw} ${safeName}(${paramNames.join(", ")}) {
 ${whereStr}${this.indent()}  try {
 ${bodyStr}
 ${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }
 ${this.indent()}}`;
-      }
-      case "s_gadt": {
-        const ctors = stmt.decl.constructors.map((ctor) => {
-          this.addLocalVar(ctor.name);
-          const safeCtorName = sanitizeIdent(ctor.name);
-          if (ctor.params.length === 0) {
-            return `${this.indent()}const ${safeCtorName} = Object.freeze({ $tag: "${ctor.name}", $args: [] });`;
           }
-          const p = ctor.params.map((x) => sanitizeIdent(x.name)).join(", ");
-          const props = ctor.params.map((x) => `${sanitizeIdent(x.name)}: ${sanitizeIdent(x.name)}`).join(", ");
-          const args = ctor.params.map((x) => sanitizeIdent(x.name)).join(", ");
-          return `${this.indent()}const ${safeCtorName} = (${p}) => ({ $tag: "${ctor.name}", ${props}, $args: [${args}] });`;
-        });
-        return ctors.join("\n");
-      }
-      case "s_module": {
-        const modName = sanitizeIdent(stmt.name);
-        this.addLocalVar(stmt.name);
-        this.indentLevel++;
-        this.pushScope();
-        const innerStmts = stmt.body.map((s) => this.generateStatement(s)).join("\n");
-        this.popScope();
-        const hasExplicitExport = stmt.body.some((s) => Boolean(s.isExported));
-        const exports = [];
-        const exportedRawKeys = [];
-        const addExport = (rawName) => {
-          const safe = sanitizeIdent(rawName);
-          if (!exportedRawKeys.includes(rawName)) exportedRawKeys.push(rawName);
-          if (rawName !== safe) {
-            exports.push(`${rawName}: ${safe}`);
-            exports.push(safe);
-          } else {
-            exports.push(safe);
-          }
-        };
-        for (const s of stmt.body) {
-          const isInlineSubmod = s.kind === "s_module" && !stmt.name.startsWith("__tl_mod_");
-          if (hasExplicitExport && !s.isExported && !isInlineSubmod) continue;
-          if (s.kind === "s_let" && s.name) addExport(s.name);
-          else if (s.kind === "s_function" && s.name) addExport(s.name);
-          else if (s.kind === "s_module" && s.name) addExport(s.name);
-          else if (s.kind === "s_gadt") {
-            s.decl.constructors.forEach((c) => addExport(c.name));
-          }
-        }
-        this.moduleExportKeys.set(stmt.name, exportedRawKeys);
-        this.indentLevel--;
-        return [
-          `${this.indent()}const ${modName} = (() => {`,
-          innerStmts,
-          `${this.indent()}  return { ${exports.join(", ")} };`,
-          `${this.indent()}})();`
-        ].join("\n");
-      }
-      case "s_import": {
-        const modHead = stmt.modulePath[0];
-        const modPath = ALL_STDLIB_MODULE_SET.has(modHead) && !this.isLocalVar(modHead) ? [`$${modHead}`, ...stmt.modulePath.slice(1).map(sanitizeIdent)].join(".") : stmt.modulePath.map(sanitizeIdent).join(".");
-        if (stmt.specifiers && stmt.specifiers.length > 0) {
-          const hasStar = stmt.specifiers.some((s) => s.isAll);
-          if (hasStar) {
-            const targetKey = stmt.modulePath[stmt.modulePath.length - 1];
-            let keys = this.moduleExportKeys.get(targetKey) || [];
-            if (keys.length === 0 && ALL_STDLIB_MODULE_SET.has(modHead) && stmt.modulePath.length === 1) {
-              const docMod = STDLIB_MODULES.find((m) => m.name === modHead || modHead === "SemiGroup" && m.name === "Semigroup");
-              const docKeys = docMod ? docMod.functions.map((f) => f.name) : [];
-              const extraKeys = modHead === "Option" ? ["Some", "None"] : modHead === "Result" ? ["Ok", "Err"] : modHead === "Either" ? ["Left", "Right"] : [];
-              keys = [.../* @__PURE__ */ new Set([...docKeys, ...extraKeys])];
-            }
-            const explicitSpecs = stmt.specifiers.filter((s) => !s.isAll).map((s) => {
-              const srcName = s.name;
-              const dstName = s.alias ? sanitizeIdent(s.alias) : sanitizeIdent(s.name);
-              this.addLocalVar(s.alias || s.name);
-              return dstName !== srcName ? `${srcName}: ${dstName}` : srcName;
+          case "s_gadt": {
+            const ctors = stmt.decl.constructors.map((ctor) => {
+              this.addLocalVar(ctor.name);
+              const safeCtorName = sanitizeIdent(ctor.name);
+              if (ctor.params.length === 0) {
+                return `${this.indent()}const ${safeCtorName} = Object.freeze({ $tag: "${ctor.name}", $args: [] });`;
+              }
+              const p = ctor.params.map((x) => sanitizeIdent(x.name)).join(", ");
+              const props = ctor.params.map((x) => `${sanitizeIdent(x.name)}: ${sanitizeIdent(x.name)}`).join(", ");
+              const args = ctor.params.map((x) => sanitizeIdent(x.name)).join(", ");
+              return `${this.indent()}const ${safeCtorName} = (${p}) => ({ $tag: "${ctor.name}", ${props}, $args: [${args}] });`;
             });
-            const starSpecs = keys.map((k) => {
-              const safe = sanitizeIdent(k);
-              this.addLocalVar(k);
-              return safe !== k ? `${k}: ${safe}` : k;
-            });
-            const allSpecs = [.../* @__PURE__ */ new Set([...starSpecs, ...explicitSpecs])];
-            if (allSpecs.length === 0) {
-              return `${this.indent()}// wildcard import from ${modPath}`;
-            }
-            return `${this.indent()}const { ${allSpecs.join(", ")} } = ${modPath};`;
+            return ctors.join("\n");
           }
-          const specs = stmt.specifiers.map((s) => {
-            const srcName = s.name;
-            const dstName = s.alias ? sanitizeIdent(s.alias) : sanitizeIdent(s.name);
-            this.addLocalVar(s.alias || s.name);
-            return dstName !== srcName ? `${srcName}: ${dstName}` : srcName;
-          }).join(", ");
-          return `${this.indent()}const { ${specs} } = ${modPath};`;
-        }
-        if (stmt.alias) {
-          const safeAlias = sanitizeIdent(stmt.alias);
-          this.addLocalVar(stmt.alias);
-          return `${this.indent()}const ${safeAlias} = ${modPath};`;
-        }
-        const defaultName = stmt.modulePath[stmt.modulePath.length - 1];
-        if (ALL_STDLIB_MODULE_SET.has(modHead) && stmt.modulePath.length === 1 && !this.isLocalVar(modHead)) {
-          return `${this.indent()}// stdlib import ${modHead}`;
-        }
-        this.addLocalVar(defaultName);
-        return `${this.indent()}const ${sanitizeIdent(defaultName)} = ${modPath};`;
-      }
-      case "s_extern_function": {
-        const safeName = sanitizeIdent(stmt.name);
-        this.addLocalVar(stmt.name);
-        const globalSymbol = stmt.jsSymbol || stmt.name;
-        const targetMod = stmt.moduleName ? sanitizeIdent(stmt.moduleName) : null;
-        if (targetMod) {
-          return `${this.indent()}const ${safeName} = (...args) => (typeof ${targetMod} !== "undefined" && typeof ${targetMod}["${globalSymbol}"] === "function") ? ${targetMod}["${globalSymbol}"](...args) : (typeof globalThis !== "undefined" && globalThis["${targetMod}"] && typeof globalThis["${targetMod}"]["${globalSymbol}"] === "function") ? globalThis["${targetMod}"]["${globalSymbol}"](...args) : null;`;
-        }
-        return `${this.indent()}const ${safeName} = (...args) => { const g = typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : global); const fn = g["${globalSymbol}"]; return typeof fn === "function" ? fn(...args) : null; };`;
-      }
-      case "s_extern_type":
-        return `${this.indent()}// extern type ${stmt.name}`;
-      case "s_extern_value": {
-        const safeName = sanitizeIdent(stmt.name);
-        this.addLocalVar(stmt.name);
-        const symbol = stmt.jsSymbol || stmt.name;
-        const BROWSER_BUILTIN_GLOBALS = /* @__PURE__ */ new Set([
-          "window",
-          "document",
-          "globalThis",
-          "console",
-          "location",
-          "navigator",
-          "history",
-          "self",
-          "top",
-          "parent"
-        ]);
-        if (stmt.name === "window" || symbol === "window") {
-          return `${this.indent()}if (typeof globalThis !== "undefined" && typeof globalThis.window === "undefined") { globalThis.window = globalThis; }`;
-        }
-        if (BROWSER_BUILTIN_GLOBALS.has(stmt.name) || BROWSER_BUILTIN_GLOBALS.has(symbol)) {
-          return `${this.indent()}// extern value ${stmt.name} is provided by the global environment`;
-        }
-        return `${this.indent()}const ${safeName} = (typeof globalThis !== "undefined" && "${symbol}" in globalThis ? globalThis["${symbol}"] : (typeof globalThis !== "undefined" ? globalThis["${symbol}"] : undefined));`;
-      }
-      case "s_extern_module": {
-        const rawModName = stmt.name.replace(/^npm:/, "");
-        const safeModName = sanitizeIdent(rawModName.replace(/[^a-zA-Z0-9_]/g, "_"));
-        this.addLocalVar(safeModName);
-        const exportedFns = stmt.functions.map((fn) => {
-          const fnName = sanitizeIdent(fn.name);
-          const jsSym = fn.jsSymbol || fn.name;
-          return `${fnName}: (...args) => {
+          case "s_module": {
+            const modName = sanitizeIdent(stmt.name);
+            this.addLocalVar(stmt.name);
+            this.indentLevel++;
+            this.pushScope();
+            const innerStmts = stmt.body.map((s) => this.generateStatement(s)).join("\n");
+            this.popScope();
+            const hasExplicitExport = stmt.body.some((s) => Boolean(s.isExported));
+            const exports = [];
+            const exportedRawKeys = [];
+            const addExport = (rawName) => {
+              const safe = sanitizeIdent(rawName);
+              if (!exportedRawKeys.includes(rawName)) exportedRawKeys.push(rawName);
+              if (rawName !== safe) {
+                exports.push(`${rawName}: ${safe}`);
+                exports.push(safe);
+              } else {
+                exports.push(safe);
+              }
+            };
+            for (const s of stmt.body) {
+              const isInlineSubmod = s.kind === "s_module" && !stmt.name.startsWith("__tl_mod_");
+              if (hasExplicitExport && !s.isExported && !isInlineSubmod) continue;
+              if (s.kind === "s_let" && s.name) addExport(s.name);
+              else if (s.kind === "s_function" && s.name) addExport(s.name);
+              else if (s.kind === "s_module" && s.name) addExport(s.name);
+              else if (s.kind === "s_gadt") {
+                s.decl.constructors.forEach((c) => addExport(c.name));
+              }
+            }
+            this.moduleExportKeys.set(stmt.name, exportedRawKeys);
+            this.indentLevel--;
+            return [
+              `${this.indent()}const ${modName} = (() => {`,
+              innerStmts,
+              `${this.indent()}  return { ${exports.join(", ")} };`,
+              `${this.indent()}})();`
+            ].join("\n");
+          }
+          case "s_import": {
+            const modHead = stmt.modulePath[0];
+            const modPath = ALL_STDLIB_MODULE_SET.has(modHead) && !this.isLocalVar(modHead) ? [`$${modHead}`, ...stmt.modulePath.slice(1).map(sanitizeIdent)].join(".") : stmt.modulePath.map(sanitizeIdent).join(".");
+            if (stmt.specifiers && stmt.specifiers.length > 0) {
+              const hasStar = stmt.specifiers.some((s) => s.isAll);
+              if (hasStar) {
+                const targetKey = stmt.modulePath[stmt.modulePath.length - 1];
+                let keys = this.moduleExportKeys.get(targetKey) || [];
+                if (keys.length === 0 && ALL_STDLIB_MODULE_SET.has(modHead) && stmt.modulePath.length === 1) {
+                  const docMod = STDLIB_MODULES.find((m) => m.name === modHead || modHead === "SemiGroup" && m.name === "Semigroup");
+                  const docKeys = docMod ? docMod.functions.map((f) => f.name) : [];
+                  const extraKeys = modHead === "Option" ? ["Some", "None"] : modHead === "Result" ? ["Ok", "Err"] : modHead === "Either" ? ["Left", "Right"] : [];
+                  keys = [.../* @__PURE__ */ new Set([...docKeys, ...extraKeys])];
+                }
+                const explicitSpecs = stmt.specifiers.filter((s) => !s.isAll).map((s) => {
+                  const srcName = s.name;
+                  const dstName = s.alias ? sanitizeIdent(s.alias) : sanitizeIdent(s.name);
+                  this.addLocalVar(s.alias || s.name);
+                  return dstName !== srcName ? `${srcName}: ${dstName}` : srcName;
+                });
+                const starSpecs = keys.map((k) => {
+                  const safe = sanitizeIdent(k);
+                  this.addLocalVar(k);
+                  return safe !== k ? `${k}: ${safe}` : k;
+                });
+                const allSpecs = [.../* @__PURE__ */ new Set([...starSpecs, ...explicitSpecs])];
+                if (allSpecs.length === 0) {
+                  return `${this.indent()}// wildcard import from ${modPath}`;
+                }
+                return `${this.indent()}const { ${allSpecs.join(", ")} } = ${modPath};`;
+              }
+              const specs = stmt.specifiers.map((s) => {
+                const srcName = s.name;
+                const dstName = s.alias ? sanitizeIdent(s.alias) : sanitizeIdent(s.name);
+                this.addLocalVar(s.alias || s.name);
+                return dstName !== srcName ? `${srcName}: ${dstName}` : srcName;
+              }).join(", ");
+              return `${this.indent()}const { ${specs} } = ${modPath};`;
+            }
+            if (stmt.alias) {
+              const safeAlias = sanitizeIdent(stmt.alias);
+              this.addLocalVar(stmt.alias);
+              return `${this.indent()}const ${safeAlias} = ${modPath};`;
+            }
+            const defaultName = stmt.modulePath[stmt.modulePath.length - 1];
+            if (ALL_STDLIB_MODULE_SET.has(modHead) && stmt.modulePath.length === 1 && !this.isLocalVar(modHead)) {
+              return `${this.indent()}// stdlib import ${modHead}`;
+            }
+            this.addLocalVar(defaultName);
+            return `${this.indent()}const ${sanitizeIdent(defaultName)} = ${modPath};`;
+          }
+          case "s_extern_function": {
+            const safeName = sanitizeIdent(stmt.name);
+            this.addLocalVar(stmt.name);
+            const globalSymbol = stmt.jsSymbol || stmt.name;
+            const targetMod = stmt.moduleName ? sanitizeIdent(stmt.moduleName) : null;
+            if (targetMod) {
+              return `${this.indent()}const ${safeName} = (...args) => (typeof ${targetMod} !== "undefined" && typeof ${targetMod}["${globalSymbol}"] === "function") ? ${targetMod}["${globalSymbol}"](...args) : (typeof globalThis !== "undefined" && globalThis["${targetMod}"] && typeof globalThis["${targetMod}"]["${globalSymbol}"] === "function") ? globalThis["${targetMod}"]["${globalSymbol}"](...args) : null;`;
+            }
+            return `${this.indent()}const ${safeName} = (...args) => { const g = typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : global); const fn = g["${globalSymbol}"]; return typeof fn === "function" ? fn(...args) : null; };`;
+          }
+          case "s_extern_type":
+            return `${this.indent()}// extern type ${stmt.name}`;
+          case "s_extern_value": {
+            const safeName = sanitizeIdent(stmt.name);
+            this.addLocalVar(stmt.name);
+            const symbol = stmt.jsSymbol || stmt.name;
+            const BROWSER_BUILTIN_GLOBALS = /* @__PURE__ */ new Set([
+              "window",
+              "document",
+              "globalThis",
+              "console",
+              "location",
+              "navigator",
+              "history",
+              "self",
+              "top",
+              "parent"
+            ]);
+            if (stmt.name === "window" || symbol === "window") {
+              return `${this.indent()}if (typeof globalThis !== "undefined" && typeof globalThis.window === "undefined") { globalThis.window = globalThis; }`;
+            }
+            if (BROWSER_BUILTIN_GLOBALS.has(stmt.name) || BROWSER_BUILTIN_GLOBALS.has(symbol)) {
+              return `${this.indent()}// extern value ${stmt.name} is provided by the global environment`;
+            }
+            return `${this.indent()}const ${safeName} = (typeof globalThis !== "undefined" && "${symbol}" in globalThis ? globalThis["${symbol}"] : (typeof globalThis !== "undefined" ? globalThis["${symbol}"] : undefined));`;
+          }
+          case "s_extern_module": {
+            const rawModName = stmt.name.replace(/^npm:/, "");
+            const safeModName = sanitizeIdent(rawModName.replace(/[^a-zA-Z0-9_]/g, "_"));
+            this.addLocalVar(safeModName);
+            const exportedFns = stmt.functions.map((fn) => {
+              const fnName = sanitizeIdent(fn.name);
+              const jsSym = fn.jsSymbol || fn.name;
+              return `${fnName}: (...args) => {
             const g = typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : global);
             const m = g["${rawModName}"] || g["${safeModName}"] || g;
             const target = typeof m["${jsSym}"] === "function" ? m["${jsSym}"] : (typeof g["${jsSym}"] === "function" ? g["${jsSym}"] : null);
@@ -39936,303 +39851,303 @@ ${this.indent()}}`;
             console.warn("FFI call ${stmt.name}.${fn.name} missing implementation");
             return null;
           }`;
-        });
-        const exportedVals = stmt.values.map((v) => {
-          const vName = sanitizeIdent(v.name);
-          const jsSym = v.jsSymbol || v.name;
-          return `${vName}: (typeof globalThis !== "undefined" ? (globalThis["${rawModName}"] ? globalThis["${rawModName}"]["${jsSym}"] : globalThis["${jsSym}"]) : undefined)`;
-        });
-        return [
-          `${this.indent()}const ${safeModName} = (() => {`,
-          `${this.indent()}  const g = typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : global);`,
-          `${this.indent()}  const rawMod = g["${rawModName}"] || g["${safeModName}"] || {};`,
-          `${this.indent()}  return {`,
-          ...exportedFns.map((f) => `${this.indent()}    ${f},`),
-          ...exportedVals.map((v) => `${this.indent()}    ${v},`),
-          `${this.indent()}    ...rawMod`,
-          `${this.indent()}  };`,
-          `${this.indent()}})();`
-        ].join("\n");
-      }
-      case "s_type_alias":
-        return `${this.indent()}// type alias ${stmt.decl.name}`;
-      case "s_expr": {
-        if (stmt.expr.kind === "e_for") {
-          return this.generateForStatement(stmt.expr);
-        }
-        if (stmt.expr.kind === "e_while") {
-          return this.generateWhileStatement(stmt.expr);
-        }
-        const exprStr = this.generateExpr(stmt.expr);
-        return `${this.indent()}${exprStr};`;
-      }
-      default:
-        return "";
-    }
-  }
-  generateFunctionBody(body) {
-    this.indentLevel++;
-    if (body.kind === "e_block") {
-      this.pushScope();
-      const lines = [];
-      for (const s of body.statements) {
-        lines.push(this.generateStatement(s));
-      }
-      if (body.result) {
-        lines.push(`${this.indent()}return ${this.generateExpr(body.result)};`);
-      }
-      this.popScope();
-      this.indentLevel--;
-      return lines.join("\n");
-    }
-    const ret = `${this.indent()}return ${this.generateExpr(body)};`;
-    this.indentLevel--;
-    return ret;
-  }
-  generateExpr(expr) {
-    switch (expr.kind) {
-      case "e_literal":
-        if (expr.value === null) return "null";
-        if (typeof expr.value === "string") return JSON.stringify(expr.value);
-        return String(expr.value);
-      case "e_hole": {
-        const label = expr.name === "_" ? "_" : expr.name ? `?${expr.name}` : "?";
-        return `(() => { throw new Error(${JSON.stringify(`Reached unimplemented typed hole '${label}'`)}); })()`;
-      }
-      case "e_var": {
-        const isLocal = this.isLocalVar(expr.name);
-        const corePrimitives = ["print", "println", "eprintln", "to_string", "concat", "parse_int", "parse_float", "time_now", "flatMap", "char_code", "from_char_code", "args", "arg_count", "exit", "read_file", "write_file"];
-        const stdCtors = ["Some", "None", "Ok", "Err", "Left", "Right", "Less", "Equal", "Greater", "Valid", "Invalid"];
-        if (!isLocal && (!expr.modulePath || expr.modulePath.length === 0)) {
-          if (corePrimitives.includes(expr.name) || ALL_STDLIB_MODULE_SET.has(expr.name) || stdCtors.includes(expr.name)) {
-            return `$${expr.name}`;
+            });
+            const exportedVals = stmt.values.map((v) => {
+              const vName = sanitizeIdent(v.name);
+              const jsSym = v.jsSymbol || v.name;
+              return `${vName}: (typeof globalThis !== "undefined" ? (globalThis["${rawModName}"] ? globalThis["${rawModName}"]["${jsSym}"] : globalThis["${jsSym}"]) : undefined)`;
+            });
+            return [
+              `${this.indent()}const ${safeModName} = (() => {`,
+              `${this.indent()}  const g = typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : global);`,
+              `${this.indent()}  const rawMod = g["${rawModName}"] || g["${safeModName}"] || {};`,
+              `${this.indent()}  return {`,
+              ...exportedFns.map((f) => `${this.indent()}    ${f},`),
+              ...exportedVals.map((v) => `${this.indent()}    ${v},`),
+              `${this.indent()}    ...rawMod`,
+              `${this.indent()}  };`,
+              `${this.indent()}})();`
+            ].join("\n");
           }
+          case "s_type_alias":
+            return `${this.indent()}// type alias ${stmt.decl.name}`;
+          case "s_expr": {
+            if (stmt.expr.kind === "e_for") {
+              return this.generateForStatement(stmt.expr);
+            }
+            if (stmt.expr.kind === "e_while") {
+              return this.generateWhileStatement(stmt.expr);
+            }
+            const exprStr = this.generateExpr(stmt.expr);
+            return `${this.indent()}${exprStr};`;
+          }
+          default:
+            return "";
         }
-        if (expr.modulePath && expr.modulePath.length > 0) {
-          const modHead = expr.modulePath[0];
-          const isStdMod = ALL_STDLIB_MODULE_SET.has(modHead) && !this.isLocalVar(modHead);
-          const modStr = isStdMod ? [`$${modHead}`, ...expr.modulePath.slice(1).map(sanitizeIdent)].join(".") : expr.modulePath.map(sanitizeIdent).join(".");
-          return `${modStr}.${isStdMod ? expr.name : sanitizeIdent(expr.name)}`;
-        }
-        return sanitizeIdent(expr.name);
       }
-      case "e_unary": {
-        const sub = this.generateExpr(expr.expr);
-        return `${expr.op}(${sub})`;
-      }
-      case "e_binary": {
-        const left = this.generateExpr(expr.left);
-        const right = this.generateExpr(expr.right);
-        let op = expr.op;
-        if (op === "==") op = "===";
-        if (op === "!=") op = "!==";
-        return `(${left} ${op} ${right})`;
-      }
-      case "e_assign": {
-        const val = this.generateExpr(expr.value);
-        const op = expr.op || "=";
-        if (expr.target.kind === "e_var") {
-          return `(${sanitizeIdent(expr.target.name)} ${op} ${val})`;
-        } else if (expr.target.kind === "e_field_access") {
-          const obj = this.generateExpr(expr.target.object);
-          return `(${obj}.${sanitizeIdent(expr.target.field)} ${op} ${val})`;
-        } else if (expr.target.kind === "e_index") {
-          const obj = this.generateExpr(expr.target.target);
-          const idx = this.generateExpr(expr.target.index);
-          return `(${obj}[${idx}] ${op} ${val})`;
-        }
-        return `(${val})`;
-      }
-      case "e_call": {
-        const callee = this.generateExpr(expr.callee);
-        const args = expr.args.map((a) => this.generateExpr(a)).join(", ");
-        const callExpr = `${callee}(${args})`;
-        return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
-      }
-      case "e_method_call": {
-        const obj = this.generateExpr(expr.object);
-        const args = expr.args.map((a) => this.generateExpr(a));
-        const nativeMethods = [
-          "push",
-          "pop",
-          "shift",
-          "unshift",
-          "splice",
-          "slice",
-          "indexOf",
-          "lastIndexOf",
-          "includes",
-          "join",
-          "concat",
-          "map",
-          "filter",
-          "reduce",
-          "forEach",
-          "find",
-          "findIndex",
-          "trim",
-          "toLowerCase",
-          "toUpperCase",
-          "replace",
-          "replaceAll",
-          "split",
-          "charAt",
-          "substring",
-          "startsWith",
-          "endsWith",
-          "toString",
-          "valueOf",
-          "addEventListener",
-          "removeEventListener",
-          "getAttribute",
-          "setAttribute",
-          "getElementById",
-          "querySelector",
-          "querySelectorAll",
-          "appendChild",
-          "removeChild",
-          "getContext",
-          "getBoundingClientRect",
-          "fill",
-          "stroke",
-          "beginPath",
-          "closePath",
-          "moveTo",
-          "lineTo",
-          "arc",
-          "rect",
-          "fillRect",
-          "strokeRect",
-          "clearRect",
-          "fillText",
-          "strokeText",
-          "setLineDash",
-          "getLineDash",
-          "measureText",
-          "clip",
-          "createLinearGradient",
-          "createRadialGradient",
-          "createPattern",
-          "drawImage",
-          "addColorStop",
-          "quadraticCurveTo",
-          "bezierCurveTo",
-          "ellipse",
-          "arcTo",
-          "save",
-          "restore",
-          "translate",
-          "rotate",
-          "scale",
-          "preventDefault",
-          "stopPropagation"
-        ];
-        const isStdReceiver = expr.object.kind === "e_var" && ALL_STDLIB_MODULE_SET.has(expr.object.name) && !this.isLocalVar(expr.object.name);
-        let callExpr;
-        if (nativeMethods.includes(expr.method) || expr.isModuleMethod || isStdReceiver || !this.includePrelude) {
-          const propName = isStdReceiver ? expr.method : sanitizeIdent(expr.method);
-          callExpr = `${obj}.${propName}(${args.join(", ")})`;
-        } else {
-          const safeMethod = JSON.stringify(sanitizeIdent(expr.method));
-          callExpr = args.length > 0 ? `$callMethod(${obj}, ${safeMethod}, ${args.join(", ")})` : `$callMethod(${obj}, ${safeMethod})`;
-        }
-        return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
-      }
-      case "e_field_access": {
-        const obj = this.generateExpr(expr.object);
-        return `${obj}.${sanitizeIdent(expr.field)}`;
-      }
-      case "e_index": {
-        const target = this.generateExpr(expr.target);
-        const idx = this.generateExpr(expr.index);
-        return `${target}[${idx}]`;
-      }
-      case "e_record": {
-        const fields = expr.fields.map((f) => `${sanitizeIdent(f.name)}: ${this.generateExpr(f.value)}`);
-        const methods = (expr.methods || []).map((m) => {
-          const selfP = sanitizeIdent(m.selfParam);
-          const params = [selfP, ...m.params.map((p) => sanitizeIdent(p.name))].join(", ");
-          this.pushScope([m.selfParam, ...m.params.map((p) => p.name)]);
-          const body = this.generateFunctionBody(m.body);
+      generateFunctionBody(body) {
+        this.indentLevel++;
+        if (body.kind === "e_block") {
+          this.pushScope();
+          const lines = [];
+          for (const s of body.statements) {
+            lines.push(this.generateStatement(s));
+          }
+          if (body.result) {
+            lines.push(`${this.indent()}return ${this.generateExpr(body.result)};`);
+          }
           this.popScope();
-          const fnStr = `function(${params}) {
+          this.indentLevel--;
+          return lines.join("\n");
+        }
+        const ret = `${this.indent()}return ${this.generateExpr(body)};`;
+        this.indentLevel--;
+        return ret;
+      }
+      generateExpr(expr) {
+        switch (expr.kind) {
+          case "e_literal":
+            if (expr.value === null) return "null";
+            if (typeof expr.value === "string") return JSON.stringify(expr.value);
+            return String(expr.value);
+          case "e_hole": {
+            const label = expr.name === "_" ? "_" : expr.name ? `?${expr.name}` : "?";
+            return `(() => { throw new Error(${JSON.stringify(`Reached unimplemented typed hole '${label}'`)}); })()`;
+          }
+          case "e_var": {
+            const isLocal = this.isLocalVar(expr.name);
+            const corePrimitives = ["print", "println", "eprintln", "to_string", "concat", "parse_int", "parse_float", "time_now", "flatMap", "char_code", "from_char_code", "args", "arg_count", "exit", "read_file", "write_file"];
+            const stdCtors = ["Some", "None", "Ok", "Err", "Left", "Right", "Less", "Equal", "Greater", "Valid", "Invalid"];
+            if (!isLocal && (!expr.modulePath || expr.modulePath.length === 0)) {
+              if (corePrimitives.includes(expr.name) || ALL_STDLIB_MODULE_SET.has(expr.name) || stdCtors.includes(expr.name)) {
+                return `$${expr.name}`;
+              }
+            }
+            if (expr.modulePath && expr.modulePath.length > 0) {
+              const modHead = expr.modulePath[0];
+              const isStdMod = ALL_STDLIB_MODULE_SET.has(modHead) && !this.isLocalVar(modHead);
+              const modStr = isStdMod ? [`$${modHead}`, ...expr.modulePath.slice(1).map(sanitizeIdent)].join(".") : expr.modulePath.map(sanitizeIdent).join(".");
+              return `${modStr}.${isStdMod ? expr.name : sanitizeIdent(expr.name)}`;
+            }
+            return sanitizeIdent(expr.name);
+          }
+          case "e_unary": {
+            const sub = this.generateExpr(expr.expr);
+            return `${expr.op}(${sub})`;
+          }
+          case "e_binary": {
+            const left = this.generateExpr(expr.left);
+            const right = this.generateExpr(expr.right);
+            let op = expr.op;
+            if (op === "==") op = "===";
+            if (op === "!=") op = "!==";
+            return `(${left} ${op} ${right})`;
+          }
+          case "e_assign": {
+            const val = this.generateExpr(expr.value);
+            const op = expr.op || "=";
+            if (expr.target.kind === "e_var") {
+              return `(${sanitizeIdent(expr.target.name)} ${op} ${val})`;
+            } else if (expr.target.kind === "e_field_access") {
+              const obj = this.generateExpr(expr.target.object);
+              return `(${obj}.${sanitizeIdent(expr.target.field)} ${op} ${val})`;
+            } else if (expr.target.kind === "e_index") {
+              const obj = this.generateExpr(expr.target.target);
+              const idx = this.generateExpr(expr.target.index);
+              return `(${obj}[${idx}] ${op} ${val})`;
+            }
+            return `(${val})`;
+          }
+          case "e_call": {
+            const callee = this.generateExpr(expr.callee);
+            const args = expr.args.map((a) => this.generateExpr(a)).join(", ");
+            const callExpr = `${callee}(${args})`;
+            return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
+          }
+          case "e_method_call": {
+            const obj = this.generateExpr(expr.object);
+            const args = expr.args.map((a) => this.generateExpr(a));
+            const nativeMethods = [
+              "push",
+              "pop",
+              "shift",
+              "unshift",
+              "splice",
+              "slice",
+              "indexOf",
+              "lastIndexOf",
+              "includes",
+              "join",
+              "concat",
+              "map",
+              "filter",
+              "reduce",
+              "forEach",
+              "find",
+              "findIndex",
+              "trim",
+              "toLowerCase",
+              "toUpperCase",
+              "replace",
+              "replaceAll",
+              "split",
+              "charAt",
+              "substring",
+              "startsWith",
+              "endsWith",
+              "toString",
+              "valueOf",
+              "addEventListener",
+              "removeEventListener",
+              "getAttribute",
+              "setAttribute",
+              "getElementById",
+              "querySelector",
+              "querySelectorAll",
+              "appendChild",
+              "removeChild",
+              "getContext",
+              "getBoundingClientRect",
+              "fill",
+              "stroke",
+              "beginPath",
+              "closePath",
+              "moveTo",
+              "lineTo",
+              "arc",
+              "rect",
+              "fillRect",
+              "strokeRect",
+              "clearRect",
+              "fillText",
+              "strokeText",
+              "setLineDash",
+              "getLineDash",
+              "measureText",
+              "clip",
+              "createLinearGradient",
+              "createRadialGradient",
+              "createPattern",
+              "drawImage",
+              "addColorStop",
+              "quadraticCurveTo",
+              "bezierCurveTo",
+              "ellipse",
+              "arcTo",
+              "save",
+              "restore",
+              "translate",
+              "rotate",
+              "scale",
+              "preventDefault",
+              "stopPropagation"
+            ];
+            const isStdReceiver = expr.object.kind === "e_var" && ALL_STDLIB_MODULE_SET.has(expr.object.name) && !this.isLocalVar(expr.object.name);
+            let callExpr;
+            if (nativeMethods.includes(expr.method) || expr.isModuleMethod || isStdReceiver || !this.includePrelude) {
+              const propName = isStdReceiver ? expr.method : sanitizeIdent(expr.method);
+              callExpr = `${obj}.${propName}(${args.join(", ")})`;
+            } else {
+              const safeMethod = JSON.stringify(sanitizeIdent(expr.method));
+              callExpr = args.length > 0 ? `$callMethod(${obj}, ${safeMethod}, ${args.join(", ")})` : `$callMethod(${obj}, ${safeMethod})`;
+            }
+            return this.isDirectAwaitCallExpr(expr) ? `(await ${callExpr})` : callExpr;
+          }
+          case "e_field_access": {
+            const obj = this.generateExpr(expr.object);
+            return `${obj}.${sanitizeIdent(expr.field)}`;
+          }
+          case "e_index": {
+            const target = this.generateExpr(expr.target);
+            const idx = this.generateExpr(expr.index);
+            return `${target}[${idx}]`;
+          }
+          case "e_record": {
+            const fields = expr.fields.map((f) => `${sanitizeIdent(f.name)}: ${this.generateExpr(f.value)}`);
+            const methods = (expr.methods || []).map((m) => {
+              const selfP = sanitizeIdent(m.selfParam);
+              const params = [selfP, ...m.params.map((p) => sanitizeIdent(p.name))].join(", ");
+              this.pushScope([m.selfParam, ...m.params.map((p) => p.name)]);
+              const body = this.generateFunctionBody(m.body);
+              this.popScope();
+              const fnStr = `function(${params}) {
 ${body}
 ${this.indent()}}`;
-          return this.includePrelude ? `${sanitizeIdent(m.name)}: $tlMethod(${fnStr})` : `${sanitizeIdent(m.name)}: Object.assign(${fnStr}, { $tlMethod: true })`;
-        });
-        const all = [...fields, ...methods];
-        if (all.length === 0) return "({})";
-        return `({ ${all.join(", ")} })`;
-      }
-      case "e_record_update": {
-        const base = this.generateExpr(expr.base);
-        const updates = expr.updates.map((u) => `${sanitizeIdent(u.name)}: ${this.generateExpr(u.value)}`).join(", ");
-        return updates ? `({ ...${base}, ${updates} })` : `({ ...${base} })`;
-      }
-      case "e_tuple": {
-        const elems = expr.elements.map((e) => this.generateExpr(e)).join(", ");
-        return `[${elems}]`;
-      }
-      case "e_lambda": {
-        const paramNames = expr.params.map((p) => sanitizeIdent(p.name));
-        this.pushScope(expr.params.map((p) => p.name));
-        const isAsyncLam = this.nodeContainsAwait(expr.body, false);
-        const asyncKw = isAsyncLam ? "async " : "";
-        let res;
-        if (expr.body.kind === "e_block") {
-          const body = this.generateFunctionBody(expr.body);
-          res = `(${asyncKw}(${paramNames.join(", ")}) => {
+              return this.includePrelude ? `${sanitizeIdent(m.name)}: $tlMethod(${fnStr})` : `${sanitizeIdent(m.name)}: Object.assign(${fnStr}, { $tlMethod: true })`;
+            });
+            const all = [...fields, ...methods];
+            if (all.length === 0) return "({})";
+            return `({ ${all.join(", ")} })`;
+          }
+          case "e_record_update": {
+            const base = this.generateExpr(expr.base);
+            const updates = expr.updates.map((u) => `${sanitizeIdent(u.name)}: ${this.generateExpr(u.value)}`).join(", ");
+            return updates ? `({ ...${base}, ${updates} })` : `({ ...${base} })`;
+          }
+          case "e_tuple": {
+            const elems = expr.elements.map((e) => this.generateExpr(e)).join(", ");
+            return `[${elems}]`;
+          }
+          case "e_lambda": {
+            const paramNames = expr.params.map((p) => sanitizeIdent(p.name));
+            this.pushScope(expr.params.map((p) => p.name));
+            const isAsyncLam = this.nodeContainsAwait(expr.body, false);
+            const asyncKw = isAsyncLam ? "async " : "";
+            let res;
+            if (expr.body.kind === "e_block") {
+              const body = this.generateFunctionBody(expr.body);
+              res = `(${asyncKw}(${paramNames.join(", ")}) => {
 ${this.indent()}  try {
 ${body}
 ${this.indent()}  } catch(e) { if (e instanceof __ReturnSignal) return e.value; else throw e; }
 ${this.indent()}})`;
-        } else {
-          res = `(${asyncKw}(${paramNames.join(", ")}) => ${this.generateExpr(expr.body)})`;
-        }
-        this.popScope();
-        return res;
-      }
-      case "e_if": {
-        const cond = this.generateExpr(expr.cond);
-        const thenE = this.generateExpr(expr.thenExpr);
-        if (expr.elseExpr) {
-          const elseE = this.generateExpr(expr.elseExpr);
-          return `(${cond} ? ${thenE} : ${elseE})`;
-        }
-        return `(${cond} ? ${thenE} : null)`;
-      }
-      case "e_block": {
-        const needsAwait = this.nodeContainsAwait(expr, false);
-        this.indentLevel++;
-        this.pushScope();
-        const stmts = expr.statements.map((s) => this.generateStatement(s));
-        const res = expr.result ? `${this.indent()}return ${this.generateExpr(expr.result)};` : "";
-        this.popScope();
-        this.indentLevel--;
-        const content = [...stmts, res].filter(Boolean).join("\n");
-        return needsAwait ? `(await (async () => {
+            } else {
+              res = `(${asyncKw}(${paramNames.join(", ")}) => ${this.generateExpr(expr.body)})`;
+            }
+            this.popScope();
+            return res;
+          }
+          case "e_if": {
+            const cond = this.generateExpr(expr.cond);
+            const thenE = this.generateExpr(expr.thenExpr);
+            if (expr.elseExpr) {
+              const elseE = this.generateExpr(expr.elseExpr);
+              return `(${cond} ? ${thenE} : ${elseE})`;
+            }
+            return `(${cond} ? ${thenE} : null)`;
+          }
+          case "e_block": {
+            const needsAwait = this.nodeContainsAwait(expr, false);
+            this.indentLevel++;
+            this.pushScope();
+            const stmts = expr.statements.map((s) => this.generateStatement(s));
+            const res = expr.result ? `${this.indent()}return ${this.generateExpr(expr.result)};` : "";
+            this.popScope();
+            this.indentLevel--;
+            const content = [...stmts, res].filter(Boolean).join("\n");
+            return needsAwait ? `(await (async () => {
 ${content}
 ${this.indent()}})())` : `(() => {
 ${content}
 ${this.indent()}})()`;
-      }
-      case "e_match": {
-        return this.generateMatchExpr(expr.scrutinee, expr.arms);
-      }
-      case "e_switch": {
-        const needsAwait = this.nodeContainsAwait(expr, false);
-        const discr = this.generateExpr(expr.discriminant);
-        let out = needsAwait ? `(await (async () => {
+          }
+          case "e_match": {
+            return this.generateMatchExpr(expr.scrutinee, expr.arms);
+          }
+          case "e_switch": {
+            const needsAwait = this.nodeContainsAwait(expr, false);
+            const discr = this.generateExpr(expr.discriminant);
+            let out = needsAwait ? `(await (async () => {
   const $discr = ${discr};
   let $matched = false, $fallthrough = false;
 ` : `(() => {
   const $discr = ${discr};
   let $matched = false, $fallthrough = false;
 `;
-        for (const c of expr.cases) {
-          const vals = c.values && c.values.length > 0 ? c.values : c.value ? [c.value] : [];
-          const conds = vals.map((v) => `$discr === (${this.generateExpr(v)})`).join(" || ");
-          out += `  if ($fallthrough || (${conds})) {
+            for (const c of expr.cases) {
+              const vals = c.values && c.values.length > 0 ? c.values : c.value ? [c.value] : [];
+              const conds = vals.map((v) => `$discr === (${this.generateExpr(v)})`).join(" || ");
+              out += `  if ($fallthrough || (${conds})) {
     $matched = true;
     $fallthrough = false;
     try {
@@ -40244,229 +40159,2083 @@ ${this.indent()}})()`;
     }
   }
 `;
-        }
-        if (expr.defaultCase) {
-          out += `  if ($fallthrough || !$matched) {
+            }
+            if (expr.defaultCase) {
+              out += `  if ($fallthrough || !$matched) {
     return ${this.generateExpr(expr.defaultCase)};
   }
 `;
-        }
-        out += needsAwait ? `})())` : `})()`;
-        return out;
-      }
-      case "e_range": {
-        const start = this.generateExpr(expr.start);
-        const end = this.generateExpr(expr.end);
-        const inc = expr.inclusive ? "true" : "false";
-        return `((s, e, inc) => { const res = []; if (s <= e) { const limit = inc ? e : e - 1; for (let i = s; i <= limit; i++) res.push(i); } else { const limit = inc ? e : e + 1; for (let i = s; i >= limit; i--) res.push(i); } return res; })(${start}, ${end}, ${inc})`;
-      }
-      case "e_list_comp": {
-        const iter = this.generateExpr(expr.iterable);
-        let res = `(Array.isArray(${iter}) ? ${iter} : [])`;
-        if (expr.condition) {
-          res += `.filter(${expr.param} => ${this.generateExpr(expr.condition)})`;
-        }
-        res += `.map(${expr.param} => ${this.generateExpr(expr.element)})`;
-        return res;
-      }
-      case "e_for": {
-        const needsAwait = this.nodeContainsAwait(expr, false);
-        return needsAwait ? `(await (async () => {
+            }
+            out += needsAwait ? `})())` : `})()`;
+            return out;
+          }
+          case "e_range": {
+            const start = this.generateExpr(expr.start);
+            const end = this.generateExpr(expr.end);
+            const inc = expr.inclusive ? "true" : "false";
+            return `((s, e, inc) => { const res = []; if (s <= e) { const limit = inc ? e : e - 1; for (let i = s; i <= limit; i++) res.push(i); } else { const limit = inc ? e : e + 1; for (let i = s; i >= limit; i--) res.push(i); } return res; })(${start}, ${end}, ${inc})`;
+          }
+          case "e_list_comp": {
+            const iter = this.generateExpr(expr.iterable);
+            let res = `(Array.isArray(${iter}) ? ${iter} : [])`;
+            if (expr.condition) {
+              res += `.filter(${expr.param} => ${this.generateExpr(expr.condition)})`;
+            }
+            res += `.map(${expr.param} => ${this.generateExpr(expr.element)})`;
+            return res;
+          }
+          case "e_for": {
+            const needsAwait = this.nodeContainsAwait(expr, false);
+            return needsAwait ? `(await (async () => {
 ${this.generateForStatement(expr)}
 })())` : `(() => {
 ${this.generateForStatement(expr)}
 })()`;
-      }
-      case "e_while": {
-        const needsAwait = this.nodeContainsAwait(expr, false);
-        return needsAwait ? `(await (async () => {
+          }
+          case "e_while": {
+            const needsAwait = this.nodeContainsAwait(expr, false);
+            return needsAwait ? `(await (async () => {
 ${this.generateWhileStatement(expr)}
 })())` : `(() => {
 ${this.generateWhileStatement(expr)}
 })()`;
-      }
-      case "e_break":
-        return "(function(){ throw new __BreakSignal(); })()";
-      case "e_continue":
-        return "(function(){ throw new __ContinueSignal(); })()";
-      case "e_return": {
-        const valStr = expr.value ? this.generateExpr(expr.value) : "null";
-        return `(function(){ throw new __ReturnSignal(${valStr}); })()`;
-      }
-      case "e_do": {
-        const desugared = desugarDo(expr);
-        return this.generateExpr(desugared);
-      }
-      case "e_where": {
-        const needsAwait = this.nodeContainsAwait(expr, false);
-        this.pushScope();
-        this.indentLevel++;
-        const stmts = expr.bindings.map((s) => this.generateStatement(s)).join("\n");
-        const res = `${this.indent()}return ${this.generateExpr(expr.expr)};`;
-        this.indentLevel--;
-        this.popScope();
-        return needsAwait ? `(await (async () => {
+          }
+          case "e_break":
+            return "(function(){ throw new __BreakSignal(); })()";
+          case "e_continue":
+            return "(function(){ throw new __ContinueSignal(); })()";
+          case "e_return": {
+            const valStr = expr.value ? this.generateExpr(expr.value) : "null";
+            return `(function(){ throw new __ReturnSignal(${valStr}); })()`;
+          }
+          case "e_do": {
+            const desugared = desugarDo(expr);
+            return this.generateExpr(desugared);
+          }
+          case "e_where": {
+            const needsAwait = this.nodeContainsAwait(expr, false);
+            this.pushScope();
+            this.indentLevel++;
+            const stmts = expr.bindings.map((s) => this.generateStatement(s)).join("\n");
+            const res = `${this.indent()}return ${this.generateExpr(expr.expr)};`;
+            this.indentLevel--;
+            this.popScope();
+            return needsAwait ? `(await (async () => {
 ${stmts}
 ${res}
 ${this.indent()}})())` : `(() => {
 ${stmts}
 ${res}
 ${this.indent()}})()`;
+          }
+          default:
+            return "null";
+        }
       }
-      default:
-        return "null";
-    }
-  }
-  generateForStatement(expr) {
-    this.pushScope();
-    let initStr = "";
-    if (expr.init) {
-      if (expr.init.kind === "s_let") {
-        const safeName = sanitizeIdent(expr.init.name);
-        this.addLocalVar(expr.init.name);
-        const initVal = this.generateExpr(expr.init.init);
-        initStr = `let ${safeName} = ${initVal}`;
-      } else if (expr.init.kind === "s_expr") {
-        initStr = this.generateExpr(expr.init.expr);
-      } else if (expr.init.kind.startsWith("e_")) {
-        initStr = this.generateExpr(expr.init);
-      }
-    }
-    const condStr = expr.cond ? this.generateExpr(expr.cond) : "";
-    const updateStr = expr.update ? this.generateExpr(expr.update) : "";
-    let bodyCode = "";
-    if (expr.body.kind === "e_block") {
-      this.indentLevel++;
-      const stmts = expr.body.statements.map((s) => this.generateStatement(s));
-      const res = expr.body.result ? `${this.indent()}${this.generateExpr(expr.body.result)};` : "";
-      this.indentLevel--;
-      bodyCode = `{
+      generateForStatement(expr) {
+        this.pushScope();
+        let initStr = "";
+        if (expr.init) {
+          if (expr.init.kind === "s_let") {
+            const safeName = sanitizeIdent(expr.init.name);
+            this.addLocalVar(expr.init.name);
+            const initVal = this.generateExpr(expr.init.init);
+            initStr = `let ${safeName} = ${initVal}`;
+          } else if (expr.init.kind === "s_expr") {
+            initStr = this.generateExpr(expr.init.expr);
+          } else if (expr.init.kind.startsWith("e_")) {
+            initStr = this.generateExpr(expr.init);
+          }
+        }
+        const condStr = expr.cond ? this.generateExpr(expr.cond) : "";
+        const updateStr = expr.update ? this.generateExpr(expr.update) : "";
+        let bodyCode = "";
+        if (expr.body.kind === "e_block") {
+          this.indentLevel++;
+          const stmts = expr.body.statements.map((s) => this.generateStatement(s));
+          const res = expr.body.result ? `${this.indent()}${this.generateExpr(expr.body.result)};` : "";
+          this.indentLevel--;
+          bodyCode = `{
 ${[...stmts, res].filter(Boolean).join("\n")}
 ${this.indent()}}`;
-    } else {
-      bodyCode = `{
+        } else {
+          bodyCode = `{
 ${this.indent()}  ${this.generateExpr(expr.body)};
 ${this.indent()}}`;
-    }
-    this.popScope();
-    return `${this.indent()}try { for (${initStr}; ${condStr}; ${updateStr}) { try ${bodyCode} catch(e) { if (e instanceof __ContinueSignal) continue; else throw e; } } } catch(e) { if (!(e instanceof __BreakSignal)) throw e; }`;
-  }
-  generateWhileStatement(expr) {
-    this.pushScope();
-    const condStr = this.generateExpr(expr.cond);
-    let bodyCode = "";
-    if (expr.body.kind === "e_block") {
-      this.indentLevel++;
-      const stmts = expr.body.statements.map((s) => this.generateStatement(s));
-      const res = expr.body.result ? `${this.indent()}${this.generateExpr(expr.body.result)};` : "";
-      this.indentLevel--;
-      bodyCode = `{
+        }
+        this.popScope();
+        return `${this.indent()}try { for (${initStr}; ${condStr}; ${updateStr}) { try ${bodyCode} catch(e) { if (e instanceof __ContinueSignal) continue; else throw e; } } } catch(e) { if (!(e instanceof __BreakSignal)) throw e; }`;
+      }
+      generateWhileStatement(expr) {
+        this.pushScope();
+        const condStr = this.generateExpr(expr.cond);
+        let bodyCode = "";
+        if (expr.body.kind === "e_block") {
+          this.indentLevel++;
+          const stmts = expr.body.statements.map((s) => this.generateStatement(s));
+          const res = expr.body.result ? `${this.indent()}${this.generateExpr(expr.body.result)};` : "";
+          this.indentLevel--;
+          bodyCode = `{
 ${[...stmts, res].filter(Boolean).join("\n")}
 ${this.indent()}}`;
-    } else {
-      bodyCode = `{
+        } else {
+          bodyCode = `{
 ${this.indent()}  ${this.generateExpr(expr.body)};
 ${this.indent()}}`;
-    }
-    this.popScope();
-    return `${this.indent()}try { while (${condStr}) { try ${bodyCode} catch(e) { if (e instanceof __ContinueSignal) continue; else throw e; } } } catch(e) { if (!(e instanceof __BreakSignal)) throw e; }`;
-  }
-  generateMatchExpr(scrutinee, arms) {
-    const needsAwait = this.nodeContainsAwait(scrutinee, false) || arms.some((a) => this.nodeContainsAwait(a.guard, false) || this.nodeContainsAwait(a.body, false));
-    const scrutineeStr = this.generateExpr(scrutinee);
-    const valVar = this.freshVar("_m");
-    this.indentLevel++;
-    const armBlocks = [];
-    for (const arm of arms) {
-      const matchConditions = [];
-      const bindings = [];
-      const boundVarNames = [];
-      this.compilePatternMatch(arm.pattern, valVar, matchConditions, bindings, boundVarNames);
-      this.pushScope(boundVarNames);
-      let guardCheck = "";
-      if (arm.guard) {
-        const guardExpr = this.generateExpr(arm.guard);
-        guardCheck = `if (${guardExpr}) `;
+        }
+        this.popScope();
+        return `${this.indent()}try { while (${condStr}) { try ${bodyCode} catch(e) { if (e instanceof __ContinueSignal) continue; else throw e; } } } catch(e) { if (!(e instanceof __BreakSignal)) throw e; }`;
       }
-      const cond = matchConditions.length > 0 ? matchConditions.join(" && ") : "true";
-      const bodyExpr = this.generateExpr(arm.body);
-      this.popScope();
-      const bindingLines = bindings.map((b) => `${this.indent()}  ${b};`).join("\n");
-      armBlocks.push(
-        `${this.indent()}if (${cond}) {
+      generateMatchExpr(scrutinee, arms) {
+        const needsAwait = this.nodeContainsAwait(scrutinee, false) || arms.some((a) => this.nodeContainsAwait(a.guard, false) || this.nodeContainsAwait(a.body, false));
+        const scrutineeStr = this.generateExpr(scrutinee);
+        const valVar = this.freshVar("_m");
+        this.indentLevel++;
+        const armBlocks = [];
+        for (const arm of arms) {
+          const matchConditions = [];
+          const bindings = [];
+          const boundVarNames = [];
+          this.compilePatternMatch(arm.pattern, valVar, matchConditions, bindings, boundVarNames);
+          this.pushScope(boundVarNames);
+          let guardCheck = "";
+          if (arm.guard) {
+            const guardExpr = this.generateExpr(arm.guard);
+            guardCheck = `if (${guardExpr}) `;
+          }
+          const cond = matchConditions.length > 0 ? matchConditions.join(" && ") : "true";
+          const bodyExpr = this.generateExpr(arm.body);
+          this.popScope();
+          const bindingLines = bindings.map((b) => `${this.indent()}  ${b};`).join("\n");
+          armBlocks.push(
+            `${this.indent()}if (${cond}) {
 ` + (bindingLines ? `${bindingLines}
 ` : "") + (guardCheck ? `${this.indent()}  if (${this.generateExpr(arm.guard)}) {
 ${this.indent()}    return ${bodyExpr};
 ${this.indent()}  }
 ` : `${this.indent()}  return ${bodyExpr};
 `) + `${this.indent()}}`
-      );
-    }
-    this.indentLevel--;
-    const fnHdr = needsAwait ? `async (${valVar}) =>` : `(${valVar}) =>`;
-    const body = `((${fnHdr} {
+          );
+        }
+        this.indentLevel--;
+        const fnHdr = needsAwait ? `async (${valVar}) =>` : `(${valVar}) =>`;
+        const body = `((${fnHdr} {
 ` + armBlocks.join("\n") + `
 ${this.indent()}  throw new Error("Unhandled pattern match in TypeLang");
 ${this.indent()}})(${scrutineeStr}))`;
-    return needsAwait ? `(await ${body})` : body;
-  }
-  compilePatternMatch(pat, currentAccessor, conditions, bindings, boundVarNames) {
-    switch (pat.kind) {
-      case "p_wildcard":
-      case "p_rest":
-        break;
-      case "p_var": {
-        const safeName = sanitizeIdent(pat.name);
-        bindings.push(`const ${safeName} = ${currentAccessor}`);
-        boundVarNames.push(pat.name);
-        break;
+        return needsAwait ? `(await ${body})` : body;
       }
-      case "p_literal": {
-        const lit = pat.value === null ? "null" : typeof pat.value === "string" ? JSON.stringify(pat.value) : String(pat.value);
-        conditions.push(`(${currentAccessor} === ${lit})`);
-        break;
-      }
-      case "p_as": {
-        const safeName = sanitizeIdent(pat.name);
-        bindings.push(`const ${safeName} = ${currentAccessor}`);
-        boundVarNames.push(pat.name);
-        this.compilePatternMatch(pat.pattern, currentAccessor, conditions, bindings, boundVarNames);
-        break;
-      }
-      case "p_ctor": {
-        conditions.push(`Boolean(${currentAccessor} && typeof ${currentAccessor} === 'object' && ${currentAccessor}.$tag === "${pat.name}")`);
-        for (let i = 0; i < pat.args.length; i++) {
-          const argAccessor = `(${currentAccessor} && ${currentAccessor}.$args ? ${currentAccessor}.$args[${i}] : (${currentAccessor} ? Object.values(${currentAccessor})[${i + 1}] : undefined))`;
-          this.compilePatternMatch(pat.args[i], argAccessor, conditions, bindings, boundVarNames);
-        }
-        break;
-      }
-      case "p_record": {
-        conditions.push(`Boolean(${currentAccessor} && typeof ${currentAccessor} === 'object')`);
-        for (const f of pat.fields) {
-          const fieldAccessor = `${currentAccessor}.${sanitizeIdent(f.name)}`;
-          if (f.pattern) {
-            this.compilePatternMatch(f.pattern, fieldAccessor, conditions, bindings, boundVarNames);
-          } else {
-            const rawVarName = f.alias || f.name;
-            const safeVarName = sanitizeIdent(rawVarName);
-            bindings.push(`const ${safeVarName} = ${fieldAccessor}`);
-            boundVarNames.push(rawVarName);
+      compilePatternMatch(pat, currentAccessor, conditions, bindings, boundVarNames) {
+        switch (pat.kind) {
+          case "p_wildcard":
+          case "p_rest":
+            break;
+          case "p_var": {
+            const safeName = sanitizeIdent(pat.name);
+            bindings.push(`const ${safeName} = ${currentAccessor}`);
+            boundVarNames.push(pat.name);
+            break;
+          }
+          case "p_literal": {
+            const lit = pat.value === null ? "null" : typeof pat.value === "string" ? JSON.stringify(pat.value) : String(pat.value);
+            conditions.push(`(${currentAccessor} === ${lit})`);
+            break;
+          }
+          case "p_as": {
+            const safeName = sanitizeIdent(pat.name);
+            bindings.push(`const ${safeName} = ${currentAccessor}`);
+            boundVarNames.push(pat.name);
+            this.compilePatternMatch(pat.pattern, currentAccessor, conditions, bindings, boundVarNames);
+            break;
+          }
+          case "p_ctor": {
+            conditions.push(`Boolean(${currentAccessor} && typeof ${currentAccessor} === 'object' && ${currentAccessor}.$tag === "${pat.name}")`);
+            for (let i = 0; i < pat.args.length; i++) {
+              const argAccessor = `(${currentAccessor} && ${currentAccessor}.$args ? ${currentAccessor}.$args[${i}] : (${currentAccessor} ? Object.values(${currentAccessor})[${i + 1}] : undefined))`;
+              this.compilePatternMatch(pat.args[i], argAccessor, conditions, bindings, boundVarNames);
+            }
+            break;
+          }
+          case "p_record": {
+            conditions.push(`Boolean(${currentAccessor} && typeof ${currentAccessor} === 'object')`);
+            for (const f of pat.fields) {
+              const fieldAccessor = `${currentAccessor}.${sanitizeIdent(f.name)}`;
+              if (f.pattern) {
+                this.compilePatternMatch(f.pattern, fieldAccessor, conditions, bindings, boundVarNames);
+              } else {
+                const rawVarName = f.alias || f.name;
+                const safeVarName = sanitizeIdent(rawVarName);
+                bindings.push(`const ${safeVarName} = ${fieldAccessor}`);
+                boundVarNames.push(rawVarName);
+              }
+            }
+            break;
+          }
+          case "p_tuple": {
+            conditions.push(`Array.isArray(${currentAccessor})`);
+            for (let i = 0; i < pat.elements.length; i++) {
+              const elemAccessor = `${currentAccessor}[${i}]`;
+              this.compilePatternMatch(pat.elements[i], elemAccessor, conditions, bindings, boundVarNames);
+            }
+            break;
           }
         }
-        break;
       }
-      case "p_tuple": {
-        conditions.push(`Array.isArray(${currentAccessor})`);
-        for (let i = 0; i < pat.elements.length; i++) {
-          const elemAccessor = `${currentAccessor}[${i}]`;
-          this.compilePatternMatch(pat.elements[i], elemAccessor, conditions, bindings, boundVarNames);
+    };
+  }
+});
+
+// src/cli/graphics_runner.ts
+import fs3 from "fs";
+import path3 from "path";
+import os from "os";
+import http from "http";
+import { spawnSync, spawn } from "child_process";
+import chalk3 from "chalk";
+function nodeUsesGraphics(node, seen = /* @__PURE__ */ new Set()) {
+  if (!node || typeof node !== "object") return false;
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    return node.some((item) => nodeUsesGraphics(item, seen));
+  }
+  const rec = node;
+  if (rec.kind === "s_import" && Array.isArray(rec.modulePath)) {
+    if (rec.modulePath.some((seg) => seg === "Raylib" || seg === "ImGui")) {
+      return true;
+    }
+  }
+  if (rec.kind === "e_var" && typeof rec.name === "string") {
+    if (rec.name === "Raylib" || rec.name === "ImGui" || rec.name.startsWith("Raylib_") || rec.name.startsWith("ImGui_")) {
+      return true;
+    }
+  }
+  for (const [k, v] of Object.entries(rec)) {
+    if (k === "loc" || k === "resolvedType") continue;
+    if (nodeUsesGraphics(v, seen)) return true;
+  }
+  return false;
+}
+function programUsesGraphics(ast) {
+  return nodeUsesGraphics(ast.statements);
+}
+function findRuntimeC() {
+  const candidates = [
+    path3.resolve(process.cwd(), "runtime", "tl_llvm_runtime.c"),
+    path3.resolve(path3.dirname(process.argv[1] || ""), "..", "runtime", "tl_llvm_runtime.c")
+  ];
+  for (const c of candidates) {
+    if (fs3.existsSync(c)) return c;
+  }
+  return null;
+}
+function findCompilerBin(names) {
+  for (const cmd of names) {
+    try {
+      const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
+      if (res.status === 0) return cmd;
+    } catch {
+    }
+  }
+  return null;
+}
+function hasDesktopDisplay() {
+  if (process.platform === "darwin" || process.platform === "win32") return true;
+  return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+}
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+async function runGraphicsWebPreview(ast, title) {
+  const jsCode = new JSCodeGenerator().generate(ast, { target: "browser", includePrelude: true });
+  const safeScript = jsCode.replace(/<\/script>/gi, "<\\/script>");
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)} \u2014 TypeLang Preview</title>
+  <style>
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at top, #0f172a 0%, #050914 70%);
+      color: #e2e8f0;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    #app-root { width: 100%; display: flex; justify-content: center; }
+    #tl-error-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+      font-family: monospace;
+      font-size: 13px;
+      max-width: 780px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-root"></div>
+  <pre id="tl-error-banner"></pre>
+  <script>
+    window.addEventListener("error", function(ev) {
+      var el = document.getElementById("tl-error-banner");
+      if (el) {
+        el.style.display = "block";
+        el.textContent = "Runtime error: " + (ev.message || String(ev.error || ev));
+      }
+    });
+  </script>
+  <script>
+${safeScript}
+  </script>
+</body>
+</html>`;
+  const server = http.createServer((req, res) => {
+    const reqPath = (req.url || "/").split("?")[0];
+    if (reqPath === "/" || reqPath === "/index.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(html);
+      return;
+    }
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+  const url = `http://127.0.0.1:${port}/`;
+  console.log(chalk3.cyan(`${icons.info} TypeLang Canvas/ImGui live preview running at `) + chalk3.bold.underline(url));
+  console.log(chalk3.dim("  Press Ctrl+C to stop the preview server."));
+  return await new Promise((resolve) => {
+    let closed = false;
+    const shutdown = () => {
+      if (closed) return;
+      closed = true;
+      process.off("SIGINT", onSig);
+      process.off("SIGTERM", onSig);
+      server.close(() => resolve(0));
+    };
+    const onSig = () => {
+      console.log(chalk3.dim("\nStopping preview server..."));
+      shutdown();
+    };
+    process.on("SIGINT", onSig);
+    process.on("SIGTERM", onSig);
+  });
+}
+async function runGraphicsNativeWindow(ast, forceNative) {
+  const runtimePath = findRuntimeC();
+  if (!runtimePath) {
+    if (forceNative) {
+      console.error(chalk3.red(`${icons.error} Native runtime file tl_llvm_runtime.c not found.`));
+      return 1;
+    }
+    return null;
+  }
+  const localClang = path3.join(os.homedir(), ".local", "bin", "clang");
+  const clangCc = findCompilerBin(["clang", localClang, "/usr/bin/clang", "/usr/local/bin/clang", "/opt/homebrew/bin/clang"]);
+  const gccCc = findCompilerBin(["gcc", "cc", "/usr/bin/gcc", "/usr/local/bin/gcc"]);
+  if (!clangCc && !gccCc) {
+    if (forceNative) {
+      console.error(chalk3.red(`${icons.error} No native C compiler (clang or gcc) found.`));
+      return 1;
+    }
+    return null;
+  }
+  const coreProgram = new CoreLowerer().lower(ast);
+  const tmpDir = fs3.mkdtempSync(path3.join(os.tmpdir(), "typelang-gfx-"));
+  const binPath = path3.join(tmpDir, process.platform === "win32" ? "app.exe" : "app");
+  try {
+    if (clangCc) {
+      const irPath = path3.join(tmpDir, "program.ll");
+      fs3.writeFileSync(irPath, new CoreLLVMCodeGen().generate(coreProgram, { target: "native" }), "utf8");
+      const args = [
+        "-O2",
+        "-Wno-override-module",
+        irPath,
+        runtimePath,
+        "-lm",
+        ...process.platform !== "win32" ? ["-lpthread"] : [],
+        ...process.platform === "linux" ? ["-ldl"] : [],
+        "-o",
+        binPath
+      ];
+      const ccRes = spawnSync(clangCc, args, { encoding: "utf8" });
+      if (ccRes.status !== 0) {
+        if (forceNative) {
+          console.error(chalk3.red(`${icons.error} Native LLVM link failed (${clangCc}):
+${ccRes.stderr || ""}`));
+          return 1;
+        }
+        return null;
+      }
+    } else if (gccCc) {
+      const cPath = path3.join(tmpDir, "program.c");
+      fs3.writeFileSync(cPath, new CoreCCodeGen().generate(coreProgram), "utf8");
+      const args = [
+        "-std=c11",
+        "-O2",
+        `-I${path3.dirname(runtimePath)}`,
+        cPath,
+        runtimePath,
+        "-lm",
+        ...process.platform !== "win32" ? ["-lpthread"] : [],
+        ...process.platform === "linux" ? ["-ldl"] : [],
+        "-o",
+        binPath
+      ];
+      const ccRes = spawnSync(gccCc, args, { encoding: "utf8" });
+      if (ccRes.status !== 0) {
+        if (forceNative) {
+          console.error(chalk3.red(`${icons.error} Native C11 link failed (${gccCc}):
+${ccRes.stderr || ""}`));
+          return 1;
+        }
+        return null;
+      }
+    }
+    return await new Promise((resolve) => {
+      const child = spawn(binPath, [], { stdio: "inherit", env: process.env });
+      child.on("exit", (code, signal) => {
+        if (signal === "SIGINT" || signal === "SIGTERM") {
+          resolve(0);
+          return;
+        }
+        resolve(code ?? 0);
+      });
+      child.on("error", (err) => {
+        console.error(chalk3.red(`${icons.error} Failed to launch native window: ${err.message}`));
+        resolve(1);
+      });
+    });
+  } finally {
+    try {
+      fs3.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+async function maybeRunGraphicsProgram(ast, title, ctx) {
+  if (!programUsesGraphics(ast)) return null;
+  const forceHeadless = Boolean(ctx.flags.headless) || process.env.TYPELANG_HEADLESS === "1" || process.env.TL_HEADLESS === "1" || Boolean(process.env.CI) || !process.stdout.isTTY;
+  const forceWeb = Boolean(ctx.flags.web);
+  const forceNative = Boolean(ctx.flags.native);
+  if (forceWeb) {
+    return runGraphicsWebPreview(ast, title);
+  }
+  if (forceNative) {
+    return runGraphicsNativeWindow(ast, true);
+  }
+  if (forceHeadless) {
+    return null;
+  }
+  if (hasDesktopDisplay()) {
+    const nativeRes = await runGraphicsNativeWindow(ast, false);
+    if (nativeRes !== null) return nativeRes;
+  }
+  return runGraphicsWebPreview(ast, title);
+}
+var init_graphics_runner = __esm({
+  "src/cli/graphics_runner.ts"() {
+    init_core_lower();
+    init_core_codegen_llvm();
+    init_core_codegen_c();
+    init_codegen_js();
+    init_terminal();
+  }
+});
+
+// src/cli/commands/run.ts
+var run_exports = {};
+__export(run_exports, {
+  executeRunWithWorkspace: () => executeRunWithWorkspace,
+  runCommand: () => runCommand
+});
+import chalk4 from "chalk";
+async function executeRunWithWorkspace(ctx, workspace, changedPath) {
+  const inlineCode = ctx.flags.eval ? String(ctx.flags.eval) : void 0;
+  const fileArg = ctx.args[0];
+  const engine = String(ctx.flags.engine || "llvm").toLowerCase();
+  const showTiming = Boolean(ctx.flags.time);
+  const noCache = Boolean(ctx.flags["no-cache"]);
+  const totalStart = performance.now();
+  try {
+    let programAst;
+    if (inlineCode) {
+      const lexer = new Lexer(inlineCode);
+      const tokens = lexer.tokenize();
+      const parser = new Parser(tokens);
+      programAst = parser.parseProgram();
+      const checker = new TypeChecker();
+      checker.checkProgram(programAst);
+      const errors = checker.diagnostics.filter((d) => d.severity === "error");
+      if (errors.length > 0) {
+        printDiagnostics(checker.diagnostics, inlineCode, "<eval>");
+        console.error(chalk4.red(`
+${icons.error} Run aborted due to type errors.`));
+        return 1;
+      }
+    } else {
+      const proj = compileCliProject(ctx.cwd, fileArg, {
+        workspace,
+        useCache: !noCache,
+        changedPath
+      });
+      const errors = proj.diagnostics.filter((d) => d.severity === "error");
+      if (errors.length > 0 || !proj.linkedProgram) {
+        if (proj.diagnostics.length > 0) {
+          printWorkspaceDiagnostics(proj.diagnostics, proj.host, ctx.cwd, proj.entryPath);
+        }
+        console.error(chalk4.red(`
+${icons.error} Run aborted due to type errors.`));
+        return 1;
+      }
+      programAst = proj.linkedProgram;
+    }
+    const gfxExit = await maybeRunGraphicsProgram(
+      programAst,
+      inlineCode ? "TypeLang App" : fileArg || "TypeLang Project",
+      ctx
+    );
+    if (gfxExit !== null) {
+      return gfxExit;
+    }
+    if (engine === "js") {
+      let streamed2 = false;
+      const evaluator = new Evaluator({
+        onStdout: (chunk) => {
+          streamed2 = true;
+          process.stdout.write(chunk);
+        }
+      });
+      const evalRes = evaluator.evalProgram(programAst);
+      if (!streamed2) {
+        for (const chunk of evalRes.stdout) {
+          process.stdout.write(chunk);
+        }
+      }
+      if (showTiming) {
+        console.log(chalk4.dim(`
+Finished in ${formatTime(performance.now() - totalStart)}`));
+      }
+      return 0;
+    }
+    const lowerer = new CoreLowerer();
+    const coreProgram = lowerer.lower(programAst);
+    const codegen = new CoreLLVMCodeGen();
+    const llvmIR = codegen.generate(coreProgram);
+    let streamed = false;
+    const interpreter = new LLVMInterpreter();
+    const execResult = interpreter.execute(llvmIR, {
+      onStdout: (chunk) => {
+        streamed = true;
+        process.stdout.write(chunk);
+      }
+    });
+    if (!streamed && execResult.stdout && execResult.stdout.length > 0) {
+      for (const line of execResult.stdout) {
+        process.stdout.write(line + "\n");
+      }
+    }
+    if (execResult.error) {
+      console.error(chalk4.red(`${icons.error} Runtime error: ${execResult.error}`));
+      return execResult.exitCode || 1;
+    }
+    if (showTiming) {
+      console.log(chalk4.dim(`
+Finished in ${formatTime(performance.now() - totalStart)} (exit code: ${execResult.exitCode})`));
+    }
+    return execResult.exitCode || 0;
+  } catch (err) {
+    console.error(chalk4.red(`${icons.error} Execution failed: ${err.message || String(err)}`));
+    return 1;
+  }
+}
+var runCommand;
+var init_run = __esm({
+  "src/cli/commands/run.ts"() {
+    init_lexer();
+    init_parser();
+    init_checker();
+    init_core_lower();
+    init_core_codegen_llvm();
+    init_llvm_interpreter();
+    init_evaluator();
+    init_workspace();
+    init_terminal();
+    init_project();
+    init_graphics_runner();
+    runCommand = {
+      name: "run",
+      aliases: ["r", "exec"],
+      description: "Compile and immediately execute TypeLang project, file, or inline expression",
+      usage: "typelang run [file.tl] [options]",
+      examples: [
+        "typelang run",
+        "typelang run main.tl",
+        "typelang run main.tl --engine llvm",
+        'typelang run -e "println(21 * 2);"',
+        "typelang run main.tl --engine js",
+        "typelang run main.tl --web",
+        "typelang run main.tl --headless",
+        "typelang run --watch"
+      ],
+      options: [
+        {
+          name: "eval",
+          short: "e",
+          type: "string",
+          description: "Evaluate inline TypeLang source code string directly"
+        },
+        {
+          name: "engine",
+          type: "string",
+          default: "llvm",
+          choices: ["llvm", "js"],
+          description: 'Execution engine: "llvm" (Core IR + SSA interpreter) or "js" (tree-walking evaluator)'
+        },
+        {
+          name: "headless",
+          type: "boolean",
+          description: "Run Raylib/ImGui programs headlessly for 1 frame and exit cleanly"
+        },
+        {
+          name: "web",
+          type: "boolean",
+          description: "Launch an interactive local HTML5 Canvas preview server for Raylib/ImGui apps"
+        },
+        {
+          name: "native",
+          type: "boolean",
+          description: "Compile and launch a native graphics window for Raylib/ImGui apps"
+        },
+        {
+          name: "time",
+          type: "boolean",
+          description: "Print compilation and execution timings"
+        },
+        {
+          name: "no-cache",
+          type: "boolean",
+          description: "Skip updating the incremental disk cache"
+        },
+        {
+          name: "watch",
+          short: "w",
+          type: "boolean",
+          description: "Watch project files and re-run on every save"
+        }
+      ],
+      async execute(ctx) {
+        if (ctx.flags.watch || ctx.flags.w) {
+          const { watchProjectLoop: watchProjectLoop2 } = await Promise.resolve().then(() => (init_watch(), watch_exports));
+          const persistentWorkspace = new ProjectWorkspace(new NodeSystemHost());
+          return watchProjectLoop2({
+            watchDir: ctx.cwd,
+            label: "run",
+            onTrigger: async (changedRelPath) => executeRunWithWorkspace(
+              {
+                ...ctx,
+                flags: { ...ctx.flags, watch: false, w: false }
+              },
+              persistentWorkspace,
+              changedRelPath
+            )
+          });
+        }
+        return executeRunWithWorkspace(ctx);
+      }
+    };
+  }
+});
+
+// src/cli/commands/watch.ts
+var watch_exports = {};
+__export(watch_exports, {
+  watchCommand: () => watchCommand,
+  watchProjectLoop: () => watchProjectLoop
+});
+import fs4 from "fs";
+import path4 from "path";
+import chalk5 from "chalk";
+function shouldTriggerForFile(relPath) {
+  const normalized = relPath.replace(/\\/g, "/");
+  const parts = normalized.split("/");
+  for (const part of parts) {
+    if (IGNORED_DIRS.has(part)) return false;
+  }
+  const base = parts[parts.length - 1] || "";
+  if (base.startsWith(".")) return false;
+  const ext = path4.extname(base).toLowerCase();
+  return WATCHED_EXTENSIONS.has(ext);
+}
+function collectWatchDirs(rootDir) {
+  const dirs = [];
+  const walk = (dir) => {
+    dirs.push(dir);
+    let entries = [];
+    try {
+      entries = fs4.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
+      walk(path4.join(dir, entry.name));
+    }
+  };
+  walk(rootDir);
+  return dirs;
+}
+function formatClock() {
+  const now = /* @__PURE__ */ new Date();
+  return now.toTimeString().slice(0, 8);
+}
+async function watchProjectLoop(options) {
+  const rootDir = path4.resolve(options.watchDir);
+  const debounceMs = Math.max(40, options.debounceMs ?? 160);
+  let isRunning = false;
+  let pendingFile = null;
+  let hasPending = false;
+  let debounceTimer = null;
+  const watchers = [];
+  let closed = false;
+  let resolveExit;
+  const exitPromise = new Promise((resolve) => {
+    resolveExit = resolve;
+  });
+  const cleanup = (code = 0) => {
+    if (closed) return;
+    closed = true;
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    for (const w of watchers) {
+      try {
+        w.close();
+      } catch {
+      }
+    }
+    watchers.length = 0;
+    process.off("SIGINT", onSig);
+    process.off("SIGTERM", onSig);
+    if (options.signal) {
+      options.signal.removeEventListener("abort", onAbort);
+    }
+    resolveExit(code);
+  };
+  const onSig = () => {
+    console.log(chalk5.dim("\nStopped watching."));
+    cleanup(0);
+  };
+  const onAbort = () => cleanup(0);
+  process.on("SIGINT", onSig);
+  process.on("SIGTERM", onSig);
+  if (options.signal) {
+    if (options.signal.aborted) {
+      cleanup(0);
+      return exitPromise;
+    }
+    options.signal.addEventListener("abort", onAbort, { once: true });
+  }
+  const runOnce = async (changedRel) => {
+    if (closed) return;
+    if (isRunning) {
+      hasPending = true;
+      pendingFile = changedRel;
+      return;
+    }
+    isRunning = true;
+    try {
+      if (changedRel !== null) {
+        console.log(chalk5.dim(`
+[${formatClock()}] File changed: ${changedRel} \u2014 re-running ${options.label}...`));
+      }
+      await options.onTrigger(changedRel);
+    } catch (err) {
+      console.error(chalk5.red(`${icons.error} Watch execution error: ${err?.message || String(err)}`));
+    } finally {
+      isRunning = false;
+      if (hasPending && !closed) {
+        const nextFile = pendingFile;
+        hasPending = false;
+        pendingFile = null;
+        void runOnce(nextFile);
+      }
+    }
+  };
+  const scheduleTrigger = (changedRel) => {
+    if (closed) return;
+    pendingFile = changedRel;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      const target = pendingFile;
+      pendingFile = null;
+      void runOnce(target);
+    }, debounceMs);
+  };
+  console.log(chalk5.cyan(`Watching ${rootDir} for changes (${options.label}). Press Ctrl+C to stop.
+`));
+  await runOnce(null);
+  const watchedSet = /* @__PURE__ */ new Set();
+  const registerDirWatcher = (dir) => {
+    if (watchedSet.has(dir) || closed) return;
+    watchedSet.add(dir);
+    try {
+      const watcher = fs4.watch(dir, (_event, filename) => {
+        if (closed || !filename) return;
+        const nameStr = filename.toString();
+        const abs = path4.join(dir, nameStr);
+        const rel = path4.relative(rootDir, abs);
+        try {
+          if (fs4.existsSync(abs) && fs4.statSync(abs).isDirectory()) {
+            if (!IGNORED_DIRS.has(nameStr) && !nameStr.startsWith(".")) {
+              registerDirWatcher(abs);
+            }
+            return;
+          }
+        } catch {
+        }
+        if (shouldTriggerForFile(rel)) {
+          scheduleTrigger(rel);
+        }
+      });
+      watcher.on("error", () => {
+      });
+      watchers.push(watcher);
+    } catch {
+    }
+  };
+  for (const dir of collectWatchDirs(rootDir)) {
+    registerDirWatcher(dir);
+  }
+  options.onReady?.();
+  return exitPromise;
+}
+var IGNORED_DIRS, WATCHED_EXTENSIONS, watchCommand;
+var init_watch = __esm({
+  "src/cli/commands/watch.ts"() {
+    init_terminal();
+    IGNORED_DIRS = /* @__PURE__ */ new Set([
+      "node_modules",
+      ".git",
+      "dist",
+      ".cache",
+      "vendor",
+      ".typelang"
+    ]);
+    WATCHED_EXTENSIONS = /* @__PURE__ */ new Set([".tl", ".typelang", ".toml", ".jsonc", ".lock"]);
+    watchCommand = {
+      name: "watch",
+      aliases: ["w"],
+      description: "Watch TypeLang project files and automatically re-run check or run on changes",
+      usage: "typelang watch [check|run] [file.tl] [options]",
+      examples: [
+        "typelang watch",
+        "typelang watch check",
+        "typelang watch run --engine llvm",
+        "typelang watch run src/main.tl --time"
+      ],
+      options: [
+        {
+          name: "strict",
+          short: "s",
+          type: "boolean",
+          description: "Treat warnings as errors (check mode)"
+        },
+        {
+          name: "engine",
+          type: "string",
+          default: "llvm",
+          choices: ["llvm", "js"],
+          description: "Execution engine when watching run"
+        },
+        {
+          name: "time",
+          type: "boolean",
+          description: "Print compilation and execution timings"
+        },
+        {
+          name: "no-cache",
+          type: "boolean",
+          description: "Skip updating the incremental disk cache"
+        }
+      ],
+      async execute(ctx) {
+        const first = (ctx.args[0] || "check").toLowerCase();
+        const isModeArg = first === "check" || first === "run" || first === "c" || first === "r";
+        const mode = first === "run" || first === "r" ? "run" : "check";
+        const fileArg = isModeArg ? ctx.args[1] : ctx.args[0];
+        const { executeCheckWithWorkspace: executeCheckWithWorkspace2 } = await Promise.resolve().then(() => (init_check(), check_exports));
+        const { executeRunWithWorkspace: executeRunWithWorkspace2 } = await Promise.resolve().then(() => (init_run(), run_exports));
+        const { NodeSystemHost: NodeSystemHost2, ProjectWorkspace: ProjectWorkspace2 } = await Promise.resolve().then(() => (init_workspace(), workspace_exports));
+        const persistentWorkspace = new ProjectWorkspace2(new NodeSystemHost2());
+        return watchProjectLoop({
+          watchDir: ctx.cwd,
+          label: mode === "run" ? "run" : "check",
+          onTrigger: async (changedRelPath) => {
+            const subCtx = {
+              ...ctx,
+              args: fileArg ? [fileArg] : [],
+              flags: { ...ctx.flags, watch: false, w: false }
+            };
+            return mode === "run" ? executeRunWithWorkspace2(subCtx, persistentWorkspace, changedRelPath) : executeCheckWithWorkspace2(subCtx, persistentWorkspace, changedRelPath);
+          }
+        });
+      }
+    };
+  }
+});
+
+// src/cli/commands/check.ts
+var check_exports = {};
+__export(check_exports, {
+  checkCommand: () => checkCommand,
+  executeCheckWithWorkspace: () => executeCheckWithWorkspace
+});
+import path5 from "path";
+import chalk6 from "chalk";
+async function executeCheckWithWorkspace(ctx, workspace, changedPath) {
+  const fileArg = ctx.args[0];
+  const startTime = performance.now();
+  const isStrict = Boolean(ctx.flags.strict);
+  const isJson = Boolean(ctx.flags.json);
+  const dumpAst = Boolean(ctx.flags["dump-ast"]);
+  const noCache = Boolean(ctx.flags["no-cache"]);
+  try {
+    if (!workspace && !dumpAst && !noCache) {
+      const hit = tryFastCheckFromDiskCache(ctx.cwd, fileArg);
+      if (hit) {
+        const entryName2 = path5.relative(ctx.cwd, hit.entryPath) || path5.basename(hit.entryPath);
+        const errors2 = hit.diagnostics.filter((d) => d.severity === "error");
+        const warnings2 = hit.diagnostics.filter((d) => d.severity === "warning");
+        const elapsed2 = formatTime(performance.now() - startTime);
+        if (isJson) {
+          console.log(JSON.stringify({
+            file: hit.entryPath,
+            filesChecked: hit.filesChecked,
+            cached: true,
+            passed: errors2.length === 0 && (!isStrict || warnings2.length === 0),
+            diagnostics: hit.diagnostics
+          }, null, 2));
+          return errors2.length > 0 || isStrict && warnings2.length > 0 ? 1 : 0;
+        }
+        if (hit.diagnostics.length > 0) {
+          printWorkspaceDiagnostics(hit.diagnostics, hit.host, ctx.cwd, hit.entryPath);
+        }
+        if (errors2.length > 0 || isStrict && warnings2.length > 0) {
+          console.log(
+            chalk6.red(`
+${icons.error} Check failed with ${errors2.length} error(s) and ${warnings2.length} warning(s) [${elapsed2}] `) + chalk6.dim("(cached)")
+          );
+          return 1;
+        }
+        const fileCountNote2 = hit.filesChecked > 1 ? `${hit.filesChecked} files, ` : "";
+        const warnNotice2 = warnings2.length > 0 ? chalk6.yellow(` (${warnings2.length} warning${warnings2.length > 1 ? "s" : ""})`) : "";
+        console.log(
+          chalk6.green(`${icons.success} Checked `) + chalk6.bold(entryName2) + chalk6.dim(` (${fileCountNote2}cached) in ${elapsed2}${warnNotice2}`)
+        );
+        return 0;
+      }
+    }
+    const proj = compileCliProject(ctx.cwd, fileArg, {
+      workspace,
+      useCache: !noCache,
+      changedPath
+    });
+    const entryName = path5.relative(ctx.cwd, proj.entryPath) || path5.basename(proj.entryPath);
+    const errors = proj.diagnostics.filter((d) => d.severity === "error");
+    const warnings = proj.diagnostics.filter((d) => d.severity === "warning");
+    if (isJson) {
+      console.log(JSON.stringify({
+        file: proj.entryPath,
+        filesChecked: proj.records.length || 1,
+        passed: errors.length === 0 && (!isStrict || warnings.length === 0),
+        diagnostics: proj.diagnostics
+      }, null, 2));
+      return errors.length > 0 || isStrict && warnings.length > 0 ? 1 : 0;
+    }
+    if (dumpAst && proj.linkedProgram) {
+      console.log(JSON.stringify(proj.linkedProgram, null, 2));
+    }
+    if (proj.diagnostics.length > 0) {
+      printWorkspaceDiagnostics(proj.diagnostics, proj.host, ctx.cwd, proj.entryPath);
+    }
+    const elapsed = formatTime(performance.now() - startTime);
+    if (errors.length > 0 || isStrict && warnings.length > 0) {
+      console.log(
+        chalk6.red(`
+${icons.error} Check failed with ${errors.length} error(s) and ${warnings.length} warning(s) [${elapsed}].`)
+      );
+      return 1;
+    }
+    const entrySource = proj.host.readFile(proj.entryPath) || "";
+    const tokenCount = new Lexer(entrySource).tokenize().length;
+    const declCount = proj.linkedProgram?.statements.length ?? 0;
+    const fileCountNote = proj.records.length > 1 ? `, ${proj.records.length} files` : "";
+    const warnNotice = warnings.length > 0 ? chalk6.yellow(` (${warnings.length} warning${warnings.length > 1 ? "s" : ""})`) : "";
+    console.log(
+      chalk6.green(`${icons.success} Checked `) + chalk6.bold(entryName) + chalk6.dim(` (${tokenCount} tokens, ${declCount} top-level decls${fileCountNote}) in ${elapsed}${warnNotice}`)
+    );
+    return 0;
+  } catch (err) {
+    console.error(chalk6.red(`${icons.error} Check error: ${err.message || String(err)}`));
+    return 1;
+  }
+}
+var checkCommand;
+var init_check = __esm({
+  "src/cli/commands/check.ts"() {
+    init_lexer();
+    init_workspace();
+    init_terminal();
+    init_project();
+    checkCommand = {
+      name: "check",
+      aliases: ["c"],
+      description: "Type-check and validate TypeLang source files or project manifest without generating code",
+      usage: "typelang check [file.tl] [options]",
+      examples: [
+        "typelang check",
+        "typelang check src/main.tl",
+        "typelang check src/main.tl --strict",
+        "typelang check src/main.tl --json",
+        "typelang check --no-cache",
+        "typelang check --watch"
+      ],
+      options: [
+        {
+          name: "strict",
+          short: "s",
+          type: "boolean",
+          description: "Treat warnings as errors"
+        },
+        {
+          name: "json",
+          type: "boolean",
+          description: "Output diagnostics in JSON format for IDE/CI tooling"
+        },
+        {
+          name: "dump-ast",
+          type: "boolean",
+          description: "Print AST structure on successful parse"
+        },
+        {
+          name: "no-cache",
+          type: "boolean",
+          description: "Bypass incremental disk cache for a clean full check"
+        },
+        {
+          name: "watch",
+          short: "w",
+          type: "boolean",
+          description: "Watch project files and re-check on every save"
+        }
+      ],
+      async execute(ctx) {
+        if (ctx.flags.watch || ctx.flags.w) {
+          const { watchProjectLoop: watchProjectLoop2 } = await Promise.resolve().then(() => (init_watch(), watch_exports));
+          const persistentWorkspace = new ProjectWorkspace(new NodeSystemHost());
+          return watchProjectLoop2({
+            watchDir: ctx.cwd,
+            label: "check",
+            onTrigger: async (changedRelPath) => executeCheckWithWorkspace(
+              {
+                ...ctx,
+                flags: { ...ctx.flags, watch: false, w: false }
+              },
+              persistentWorkspace,
+              changedRelPath
+            )
+          });
+        }
+        return executeCheckWithWorkspace(ctx);
+      }
+    };
+  }
+});
+
+// src/cli/index.ts
+import chalk27 from "chalk";
+import { isMainThread as isMainThread2, parentPort as parentPort3, workerData as workerData2 } from "node:worker_threads";
+
+// src/cli/registry.ts
+var CommandRegistry = class {
+  constructor() {
+    this.commands = /* @__PURE__ */ new Map();
+    this.aliases = /* @__PURE__ */ new Map();
+  }
+  register(command) {
+    this.commands.set(command.name.toLowerCase(), command);
+    if (command.aliases) {
+      for (const alias of command.aliases) {
+        this.aliases.set(alias.toLowerCase(), command.name.toLowerCase());
+      }
+    }
+    return this;
+  }
+  get(nameOrAlias) {
+    const key = nameOrAlias.toLowerCase();
+    const primaryName = this.aliases.get(key) || key;
+    return this.commands.get(primaryName);
+  }
+  has(nameOrAlias) {
+    return this.get(nameOrAlias) !== void 0;
+  }
+  getAll() {
+    return Array.from(this.commands.values());
+  }
+  getNames() {
+    return Array.from(this.commands.keys());
+  }
+};
+var cliRegistry = new CommandRegistry();
+
+// src/cli/args.ts
+function parseArgs(rawArgs, optionsConfig = []) {
+  const flags = {};
+  const positional = [];
+  const optByLong = /* @__PURE__ */ new Map();
+  const optByShort = /* @__PURE__ */ new Map();
+  const defaultCommonOptions = [
+    { name: "eval", short: "e", type: "string", description: "Inline code" },
+    { name: "output", short: "o", type: "string", description: "Output path" },
+    { name: "target", short: "t", type: "string", description: "Target" },
+    { name: "pipeline", short: "p", type: "string", description: "Pipeline" },
+    { name: "engine", type: "string", description: "Engine" },
+    { name: "help", short: "h", type: "boolean", description: "Help" },
+    { name: "version", short: "v", type: "boolean", description: "Version" }
+  ];
+  for (const opt of defaultCommonOptions) {
+    optByLong.set(opt.name, opt);
+    if (opt.short) optByShort.set(opt.short, opt);
+  }
+  for (const opt of optionsConfig) {
+    optByLong.set(opt.name, opt);
+    if (opt.short) {
+      optByShort.set(opt.short, opt);
+    }
+    if (opt.default !== void 0) {
+      flags[opt.name] = opt.default;
+    }
+  }
+  let i = 0;
+  while (i < rawArgs.length) {
+    const arg = rawArgs[i];
+    if (arg === "--") {
+      positional.push(...rawArgs.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const eqIdx = arg.indexOf("=");
+      let key;
+      let val;
+      if (eqIdx !== -1) {
+        key = arg.slice(2, eqIdx);
+        val = arg.slice(eqIdx + 1);
+      } else {
+        key = arg.slice(2);
+      }
+      const opt = optByLong.get(key);
+      if (key.startsWith("no-") && !opt) {
+        const negatedKey = key.slice(3);
+        flags[negatedKey] = false;
+      } else if (val !== void 0) {
+        if (opt?.type === "number") {
+          flags[key] = Number(val);
+        } else if (opt?.type === "boolean") {
+          flags[key] = val !== "false";
+        } else {
+          flags[key] = val;
+        }
+      } else if (opt?.type === "string" || opt?.type === "number") {
+        const nextArg = rawArgs[i + 1];
+        if (nextArg !== void 0 && !nextArg.startsWith("-")) {
+          flags[key] = opt.type === "number" ? Number(nextArg) : nextArg;
+          i++;
+        } else {
+          flags[key] = "";
+        }
+      } else {
+        flags[key] = true;
+      }
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      const shortChar = arg.slice(1);
+      const opt = optByShort.get(shortChar);
+      const key = opt ? opt.name : shortChar;
+      if (opt?.type === "string" || opt?.type === "number") {
+        const nextArg = rawArgs[i + 1];
+        if (nextArg !== void 0 && !nextArg.startsWith("-")) {
+          flags[key] = opt.type === "number" ? Number(nextArg) : nextArg;
+          i++;
+        } else {
+          flags[key] = "";
+        }
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positional.push(arg);
+    }
+    i++;
+  }
+  const command = positional[0];
+  const args = positional.slice(1);
+  return {
+    command,
+    args,
+    positional,
+    flags,
+    raw: rawArgs
+  };
+}
+
+// src/dap/session.ts
+init_workspace();
+init_bundler();
+init_manifest();
+init_evaluator();
+import fs from "node:fs";
+import path from "node:path";
+import { parentPort, receiveMessageOnPort } from "node:worker_threads";
+
+// src/lang/debugger.ts
+init_lexer();
+init_parser();
+init_evaluator();
+function normalizeDebugPath(p) {
+  return (p || "").replace(/\\/g, "/").replace(/\/+/g, "/");
+}
+function collectExecutableLines(program, defaultFile) {
+  const byFile = /* @__PURE__ */ new Map();
+  const record = (loc, fallbackFile) => {
+    if (!loc || typeof loc.line !== "number" || loc.line < 1) return;
+    const fp = normalizeDebugPath(loc.file || fallbackFile);
+    let set = byFile.get(fp);
+    if (!set) {
+      set = /* @__PURE__ */ new Set();
+      byFile.set(fp, set);
+    }
+    set.add(loc.line);
+  };
+  const visitExpr = (expr, fallbackFile) => {
+    if (!expr) return;
+    const f = expr.loc?.file || fallbackFile;
+    switch (expr.kind) {
+      case "e_block":
+        for (const s of expr.statements) visitStmt(s, f);
+        if (expr.result) {
+          if (expr.result.kind !== "e_block") record(expr.result.loc, f);
+          visitExpr(expr.result, f);
         }
         break;
+      case "e_if":
+        visitExpr(expr.cond, f);
+        if (expr.thenExpr.kind !== "e_block") record(expr.thenExpr.loc, f);
+        visitExpr(expr.thenExpr, f);
+        if (expr.elseExpr) {
+          if (expr.elseExpr.kind !== "e_block" && expr.elseExpr.kind !== "e_if") {
+            record(expr.elseExpr.loc, f);
+          }
+          visitExpr(expr.elseExpr, f);
+        }
+        break;
+      case "e_match":
+        visitExpr(expr.scrutinee, f);
+        for (const arm of expr.arms) {
+          visitExpr(arm.guard, f);
+          if (arm.body.kind !== "e_block") record(arm.body.loc, f);
+          visitExpr(arm.body, f);
+        }
+        break;
+      case "e_switch":
+        visitExpr(expr.discriminant, f);
+        for (const c of expr.cases) {
+          if (c.body.kind !== "e_block") record(c.body.loc, f);
+          visitExpr(c.body, f);
+        }
+        if (expr.defaultCase) {
+          if (expr.defaultCase.kind !== "e_block") record(expr.defaultCase.loc, f);
+          visitExpr(expr.defaultCase, f);
+        }
+        break;
+      case "e_for":
+        record(expr.body.loc, f);
+        visitExpr(expr.body, f);
+        break;
+      case "e_while":
+        record(expr.body.loc, f);
+        visitExpr(expr.body, f);
+        break;
+      case "e_lambda":
+        if (expr.body.kind !== "e_block") record(expr.body.loc, f);
+        visitExpr(expr.body, f);
+        break;
+      case "e_where":
+        for (const s of expr.bindings) visitStmt(s, f);
+        if (expr.expr.kind !== "e_block") record(expr.expr.loc, f);
+        visitExpr(expr.expr, f);
+        break;
+      case "e_call":
+        visitExpr(expr.callee, f);
+        for (const a of expr.args) visitExpr(a, f);
+        break;
+      case "e_method_call":
+        visitExpr(expr.object, f);
+        for (const a of expr.args) visitExpr(a, f);
+        break;
+      default:
+        break;
+    }
+  };
+  const visitStmt = (stmt, fallbackFile) => {
+    const f = stmt.loc?.file || fallbackFile;
+    if (stmt.kind === "s_module") {
+      for (const s of stmt.body) visitStmt(s, f);
+      return;
+    }
+    if (stmt.kind === "s_type_alias" || stmt.kind === "s_extern_type") {
+      return;
+    }
+    record(stmt.loc, f);
+    if (stmt.kind === "s_function") {
+      if (stmt.whereBindings) {
+        for (const w of stmt.whereBindings) visitStmt(w, f);
+      }
+      if (stmt.body.kind !== "e_block") record(stmt.body.loc, f);
+      visitExpr(stmt.body, f);
+    } else if (stmt.kind === "s_let") {
+      visitExpr(stmt.init, f);
+    } else if (stmt.kind === "s_expr") {
+      visitExpr(stmt.expr, f);
+    }
+  };
+  for (const stmt of program.statements) {
+    visitStmt(stmt, defaultFile);
+  }
+  return byFile;
+}
+function inferDebugTypeName(val) {
+  if (val === null || val === void 0) return "void";
+  if (typeof val === "boolean") return "boolean";
+  if (typeof val === "number") return "number";
+  if (typeof val === "string") return "string";
+  if (typeof val === "function") return "function";
+  if (Array.isArray(val)) return `Array<${val.length}>`;
+  if (typeof val === "object") {
+    if (val.$tag) return String(val.$tag);
+    return "record";
+  }
+  return typeof val;
+}
+function parseDebugExpression(exprText) {
+  const trimmed = exprText.trim();
+  if (!trimmed) {
+    throw new Error("Empty expression.");
+  }
+  const lexer = new Lexer(trimmed);
+  const tokens = lexer.tokenize();
+  const parser = new Parser(tokens);
+  const prog = parser.parseProgram();
+  const last = prog.statements[prog.statements.length - 1];
+  if (!last) {
+    throw new Error("Expression did not produce an AST node.");
+  }
+  if (last.kind === "s_expr") return last.expr;
+  if (last.kind === "s_let") return last.init;
+  throw new Error("Watch/condition must be a TypeLang expression.");
+}
+var DebugSessionController = class {
+  constructor(options) {
+    this.breakpoints = /* @__PURE__ */ new Map();
+    this.nextBpId = 1;
+    this.exceptionFilters = { all: false, uncaught: true };
+    this.frames = [];
+    this.nextFrameId = 1;
+    this.varHandles = /* @__PURE__ */ new Map();
+    this.nextVarRef = 1;
+    this.stepMode = "continue";
+    this.stepTargetDepth = 0;
+    this.stopOnEntry = false;
+    this.stoppedOnceOnEntry = false;
+    this.lastStopKey = "";
+    this.paused = false;
+    this.entryFile = normalizeDebugPath(options.entryFile);
+    this.evaluator = options.evaluator;
+    this.rootEnv = options.rootEnv;
+    this.stopOnEntry = Boolean(options.stopOnEntry);
+    this.onPause = options.onPause;
+    this.shouldInterrupt = options.shouldInterrupt;
+    this.onStdout = options.onStdout;
+    this.executableLines = collectExecutableLines(options.program, this.entryFile);
+    this.frames = [
+      {
+        id: this.nextFrameId++,
+        name: "<module>",
+        file: this.entryFile,
+        line: 1,
+        col: 1,
+        env: options.rootEnv,
+        baseEnv: options.rootEnv,
+        depth: 0
+      }
+    ];
+  }
+  createHook() {
+    return {
+      onStatement: (stmt, env) => this.handleStopCandidate(stmt.loc, env, stmt.kind === "s_import"),
+      onStepExpr: (expr, env) => this.handleStopCandidate(expr.loc, env, false),
+      onEnterFrame: (name, loc, env, callSiteLoc) => {
+        if (callSiteLoc && this.frames.length > 0) {
+          const caller = this.frames[this.frames.length - 1];
+          caller.file = normalizeDebugPath(callSiteLoc.file || caller.file);
+          caller.line = callSiteLoc.line || caller.line;
+          caller.col = callSiteLoc.col || caller.col;
+        }
+        const file = normalizeDebugPath(loc?.file || this.currentFile());
+        const frame = {
+          id: this.nextFrameId++,
+          name,
+          file,
+          line: loc?.line || 1,
+          col: loc?.col || 1,
+          env,
+          baseEnv: env,
+          depth: this.frames.length
+        };
+        this.frames.push(frame);
+      },
+      onExitFrame: () => {
+        if (this.frames.length > 1) {
+          this.frames.pop();
+        }
+      },
+      onThrow: (err, loc, env, isUncaught) => {
+        const shouldStop = isUncaught && this.exceptionFilters.uncaught || this.exceptionFilters.all;
+        if (!shouldStop) return;
+        const file = normalizeDebugPath(loc?.file || this.currentFile());
+        const line = loc?.line || this.currentLine();
+        const col = loc?.col || 1;
+        this.updateTopFrame(file, line, col, env);
+        const msg = err instanceof Error ? err.message : String(err);
+        this.lastExceptionText = msg;
+        this.enterPause({
+          reason: "exception",
+          description: isUncaught ? "Paused on uncaught exception" : "Paused on exception",
+          text: msg,
+          exceptionText: msg
+        });
+      },
+      onStdout: (chunk) => {
+        this.onStdout?.(chunk);
+      }
+    };
+  }
+  setBreakpoints(filePath, requests) {
+    const normFile = normalizeDebugPath(filePath);
+    const execLines = this.executableLines.get(normFile);
+    const fileMap = /* @__PURE__ */ new Map();
+    const results = [];
+    for (const req of requests) {
+      const requestedLine = Math.max(1, Math.floor(req.line));
+      let verifiedLine = requestedLine;
+      let verified = true;
+      let message;
+      if (execLines && execLines.size > 0 && !execLines.has(requestedLine)) {
+        const sorted = Array.from(execLines).sort((a, b) => a - b);
+        const nextExec = sorted.find((l) => l >= requestedLine && l <= requestedLine + 10);
+        if (nextExec !== void 0) {
+          verifiedLine = nextExec;
+          message = `Adjusted to executable line ${nextExec}.`;
+        } else {
+          verified = false;
+          message = "No executable statement at this line.";
+        }
+      }
+      const id = this.nextBpId++;
+      let compiledCondition;
+      let conditionError;
+      const condText = req.condition?.trim() || void 0;
+      if (condText) {
+        try {
+          compiledCondition = parseDebugExpression(condText);
+        } catch (err) {
+          conditionError = err?.message || "Invalid breakpoint condition.";
+          verified = false;
+          message = conditionError;
+        }
+      }
+      if (verified) {
+        fileMap.set(verifiedLine, {
+          id,
+          file: normFile,
+          line: verifiedLine,
+          condition: condText,
+          compiledCondition,
+          conditionError
+        });
+      }
+      results.push({
+        id,
+        file: normFile,
+        line: verifiedLine,
+        requestedLine,
+        verified,
+        condition: condText,
+        message
+      });
+    }
+    if (fileMap.size > 0) {
+      this.breakpoints.set(normFile, fileMap);
+    } else {
+      this.breakpoints.delete(normFile);
+    }
+    return results;
+  }
+  setExceptionFilters(filters) {
+    if (typeof filters.all === "boolean") this.exceptionFilters.all = filters.all;
+    if (typeof filters.uncaught === "boolean") this.exceptionFilters.uncaught = filters.uncaught;
+  }
+  setStepMode(mode) {
+    this.stepMode = mode;
+    this.stepTargetDepth = Math.max(0, this.frames.length - 1);
+    this.lastStopKey = "";
+  }
+  isPaused() {
+    return this.paused;
+  }
+  getLastExceptionText() {
+    return this.lastExceptionText;
+  }
+  getStackTrace() {
+    return [...this.frames].reverse().map((f) => ({
+      id: f.id,
+      name: f.name,
+      file: f.file,
+      line: f.line,
+      col: f.col
+    }));
+  }
+  getScopes(frameId) {
+    const frame = this.frames.find((f) => f.id === frameId) || this.frames[this.frames.length - 1];
+    if (!frame) return [];
+    const scopes = [];
+    const localEnvs = [];
+    let walk = frame.env;
+    while (walk) {
+      localEnvs.push(walk);
+      if (walk === frame.baseEnv || walk === this.rootEnv) break;
+      walk = walk.parent;
+    }
+    const localRef = localEnvs.length === 1 ? this.registerHandle({ kind: "env", env: localEnvs[0] }) : this.registerHandle({ kind: "closure", envs: localEnvs });
+    scopes.push({ name: "Locals", variablesReference: localRef, expensive: false });
+    const closureEnvs = [];
+    let moduleEnv = null;
+    let cur = frame.baseEnv.parent;
+    while (cur && cur !== this.rootEnv) {
+      if (cur.isModule && !moduleEnv) {
+        moduleEnv = cur;
+      } else if (!cur.isModule && cur.vars.size > 0) {
+        closureEnvs.push(cur);
+      }
+      cur = cur.parent;
+    }
+    if (closureEnvs.length > 0) {
+      const closureRef = this.registerHandle({ kind: "closure", envs: closureEnvs });
+      scopes.push({ name: "Closure", variablesReference: closureRef, expensive: false });
+    }
+    if (moduleEnv && moduleEnv.vars.size > 0) {
+      const modRef = this.registerHandle({ kind: "env", env: moduleEnv });
+      scopes.push({ name: "Module", variablesReference: modRef, expensive: false });
+    } else if (frame.env !== this.rootEnv) {
+      const userGlobals = /* @__PURE__ */ new Map();
+      this.rootEnv.vars.forEach((v, k) => {
+        if (typeof v !== "function") userGlobals.set(k, v);
+      });
+      if (userGlobals.size > 0) {
+        const modRef = this.registerHandle({
+          kind: "env",
+          env: { vars: userGlobals, modules: /* @__PURE__ */ new Map(), exports: /* @__PURE__ */ new Set() }
+        });
+        scopes.push({ name: "Module", variablesReference: modRef, expensive: true });
+      }
+    }
+    return scopes;
+  }
+  getVariables(variablesReference) {
+    const source = this.varHandles.get(variablesReference);
+    if (!source) return [];
+    const out = [];
+    if (source.kind === "env") {
+      const entries = Array.from(source.env.vars.entries()).sort(([a], [b]) => a.localeCompare(b));
+      for (const [name, val] of entries) {
+        out.push(this.toVariableInfo(name, val));
+      }
+      return out;
+    }
+    if (source.kind === "closure") {
+      const seen = /* @__PURE__ */ new Set();
+      for (const env of source.envs) {
+        for (const [name, val] of env.vars.entries()) {
+          if (seen.has(name)) continue;
+          seen.add(name);
+          out.push(this.toVariableInfo(name, val));
+        }
+      }
+      out.sort((a, b) => a.name.localeCompare(b.name));
+      return out;
+    }
+    const obj = source.value;
+    if (Array.isArray(obj)) {
+      const limit = Math.min(obj.length, 200);
+      for (let i = 0; i < limit; i++) {
+        out.push(this.toVariableInfo(String(i), obj[i]));
+      }
+      return out;
+    }
+    if (obj && typeof obj === "object") {
+      const keys = Object.keys(obj).filter((k) => k !== "$tag" && k !== "$args" && typeof obj[k] !== "function");
+      for (const key of keys) {
+        out.push(this.toVariableInfo(key, obj[key]));
+      }
+    }
+    return out;
+  }
+  evaluate(expression, frameId) {
+    const frame = (frameId !== void 0 ? this.frames.find((f) => f.id === frameId) : void 0) || this.frames[this.frames.length - 1];
+    if (!frame) {
+      return { result: "", type: "", variablesReference: 0, error: "No active stack frame." };
+    }
+    const prevDepth = this.evaluator.maxRecursionDepth;
+    this.evaluator.maxRecursionDepth = Math.min(prevDepth, 64);
+    try {
+      const exprAst = parseDebugExpression(expression);
+      const val = this.evaluator.evalExpression(exprAst, frame.env);
+      const info = this.toVariableInfo("", val);
+      return {
+        result: info.value,
+        type: info.type,
+        variablesReference: info.variablesReference
+      };
+    } catch (err) {
+      return {
+        result: "",
+        type: "error",
+        variablesReference: 0,
+        error: err?.message || String(err)
+      };
+    } finally {
+      this.evaluator.maxRecursionDepth = prevDepth;
+    }
+  }
+  toVariableInfo(name, val) {
+    const type = inferDebugTypeName(val);
+    const isExpandable = val !== null && typeof val === "object" && (Array.isArray(val) ? val.length > 0 : Object.keys(val).some((k) => k !== "$tag" && k !== "$args" && typeof val[k] !== "function"));
+    const variablesReference = isExpandable ? this.registerHandle({ kind: "object", value: val }) : 0;
+    return {
+      name,
+      value: formatValue(val),
+      type,
+      variablesReference
+    };
+  }
+  registerHandle(source) {
+    const id = this.nextVarRef++;
+    this.varHandles.set(id, source);
+    return id;
+  }
+  clearHandles() {
+    this.varHandles.clear();
+    this.nextVarRef = 1;
+  }
+  currentFile() {
+    return this.frames[this.frames.length - 1]?.file || this.entryFile;
+  }
+  currentLine() {
+    return this.frames[this.frames.length - 1]?.line || 1;
+  }
+  updateTopFrame(file, line, col, env) {
+    const top = this.frames[this.frames.length - 1];
+    if (!top) return;
+    top.file = file;
+    top.line = line;
+    top.col = col;
+    if (env && !env.isModule) {
+      top.env = env;
+    }
+  }
+  handleStopCandidate(loc, env, isSyntheticImport) {
+    if (!loc || typeof loc.line !== "number" || loc.line < 1) return;
+    const file = normalizeDebugPath(loc.file || this.currentFile());
+    const line = loc.line;
+    const col = loc.col || 1;
+    this.updateTopFrame(file, line, col, env);
+    if (isSyntheticImport) return;
+    const currentDepth = Math.max(0, this.frames.length - 1);
+    const stopKey = `${file}:${line}:${currentDepth}`;
+    if (this.shouldInterrupt && this.shouldInterrupt()) {
+      this.lastStopKey = stopKey;
+      this.enterPause({ reason: "pause", description: "Paused on request" });
+      return;
+    }
+    if (this.stopOnEntry && !this.stoppedOnceOnEntry) {
+      this.stoppedOnceOnEntry = true;
+      this.lastStopKey = stopKey;
+      this.enterPause({ reason: "entry", description: "Paused on entry" });
+      return;
+    }
+    const bp = this.breakpoints.get(file)?.get(line);
+    if (bp && stopKey !== this.lastStopKey) {
+      if (bp.compiledCondition) {
+        try {
+          const condVal = this.evaluator.evalExpression(bp.compiledCondition, env);
+          if (condVal) {
+            this.lastStopKey = stopKey;
+            this.enterPause({ reason: "breakpoint", description: "Hit conditional breakpoint" });
+            return;
+          }
+        } catch (err) {
+          this.onStdout?.(
+            `[TypeLang Debugger] Condition error at ${file}:${line} (${bp.condition}): ${err?.message || String(err)}
+`
+          );
+        }
+      } else {
+        this.lastStopKey = stopKey;
+        this.enterPause({ reason: "breakpoint", description: "Hit breakpoint" });
+        return;
+      }
+    }
+    if (this.stepMode !== "continue" && stopKey !== this.lastStopKey) {
+      const shouldStepStop = this.stepMode === "stepIn" || this.stepMode === "next" && currentDepth <= this.stepTargetDepth || this.stepMode === "stepOut" && currentDepth < this.stepTargetDepth;
+      if (shouldStepStop) {
+        this.lastStopKey = stopKey;
+        this.enterPause({ reason: "step", description: "Paused on step" });
       }
     }
   }
+  enterPause(ctx) {
+    this.clearHandles();
+    this.paused = true;
+    try {
+      this.onPause(ctx);
+    } finally {
+      this.paused = false;
+    }
+  }
 };
+
+// src/dap/session.ts
+init_diagnostics();
+var CTRL_WAKE = 0;
+var CTRL_PAUSE_REQ = 1;
+var CTRL_TERMINATE = 2;
+var CTRL_CONFIG_PENDING = 3;
+var CTRL_SLOT_COUNT = 4;
+var DebugTerminatedSignal = class {
+};
+function resolveProjectAndEntry(config) {
+  const host = new NodeSystemHost();
+  const baseCwd = path.resolve(config.cwd || process.cwd());
+  const absProgram = config.program ? path.resolve(baseCwd, config.program) : "";
+  if (config.projectRoot) {
+    const absRoot = path.resolve(baseCwd, config.projectRoot);
+    if (absProgram && fs.existsSync(absProgram) && fs.statSync(absProgram).isFile()) {
+      return { projectRoot: absRoot, entryFile: absProgram };
+    }
+    const manifest2 = findManifestInHost(host, absRoot);
+    if (manifest2?.manifest.entry) {
+      return { projectRoot: absRoot, entryFile: path.resolve(absRoot, manifest2.manifest.entry) };
+    }
+    return { projectRoot: absRoot, entryFile: absProgram || path.join(absRoot, "src", "main.tl") };
+  }
+  if (absProgram && fs.existsSync(absProgram)) {
+    const stat = fs.statSync(absProgram);
+    if (stat.isDirectory()) {
+      const manifest2 = findManifestInHost(host, absProgram);
+      if (manifest2?.manifest.entry) {
+        return { projectRoot: absProgram, entryFile: path.resolve(absProgram, manifest2.manifest.entry) };
+      }
+      return { projectRoot: absProgram, entryFile: path.join(absProgram, "src", "main.tl") };
+    }
+    return { projectRoot: path.dirname(absProgram), entryFile: absProgram };
+  }
+  const manifest = findManifestInHost(host, baseCwd);
+  if (manifest?.manifest.entry) {
+    return { projectRoot: baseCwd, entryFile: path.resolve(baseCwd, manifest.manifest.entry) };
+  }
+  throw new Error(`Could not resolve TypeLang entry file${absProgram ? `: ${absProgram}` : "."}`);
+}
+function runDapWorker(data) {
+  const port = parentPort;
+  const ctrl = new Int32Array(data.controlBuffer);
+  const cmdPort = data.cmdPort;
+  const post = (msg) => port.postMessage(msg);
+  let controller = null;
+  const drainConfigCommands = () => {
+    if (!controller) return;
+    while (true) {
+      const wrapped = receiveMessageOnPort(cmdPort);
+      if (!wrapped) break;
+      const cmd = wrapped.message;
+      if (cmd.kind === "setBreakpoints") {
+        const verified = controller.setBreakpoints(cmd.file, cmd.breakpoints);
+        post({ type: "reply", id: cmd.id, ok: true, data: verified });
+      } else if (cmd.kind === "setExceptionBreakpoints") {
+        controller.setExceptionFilters(cmd.filters);
+        post({ type: "reply", id: cmd.id, ok: true, data: true });
+      } else if (cmd.kind === "terminate") {
+        Atomics.store(ctrl, CTRL_TERMINATE, 1);
+        post({ type: "reply", id: cmd.id, ok: true, data: true });
+      } else {
+        post({ type: "reply", id: cmd.id, ok: false, error: "Program is not paused." });
+      }
+    }
+    Atomics.store(ctrl, CTRL_CONFIG_PENDING, 0);
+  };
+  try {
+    const { entryFile } = resolveProjectAndEntry(data.config);
+    if (!fs.existsSync(entryFile)) {
+      post({
+        type: "output",
+        category: "stderr",
+        output: `Entry file not found: ${entryFile}
+`
+      });
+      post({ type: "terminated", exitCode: 1, error: `Entry file not found: ${entryFile}` });
+      return;
+    }
+    const host = new NodeSystemHost();
+    const workspace = new ProjectWorkspace(host);
+    const bundled = compileAndBundleWorkspace(workspace, entryFile);
+    const errors = bundled.diagnostics.filter((d) => d.severity === "error");
+    if (errors.length > 0 && !data.config.noCheck) {
+      for (const diag of errors) {
+        const diagFile = diag.file || entryFile;
+        const src = host.readFile(diagFile) || "";
+        try {
+          post({
+            type: "output",
+            category: "stderr",
+            output: formatAriadneDiagnostic(diag, src, diagFile).ariadneReportPlain + "\n"
+          });
+        } catch {
+          post({
+            type: "output",
+            category: "stderr",
+            output: `${diagFile}:${diag.line}:${diag.col} error: ${diag.message}
+`
+          });
+        }
+      }
+      post({ type: "terminated", exitCode: 1, error: "Compilation failed." });
+      return;
+    }
+    if (!bundled.linkedProgram) {
+      post({ type: "output", category: "stderr", output: "Failed to link TypeLang program.\n" });
+      post({ type: "terminated", exitCode: 1, error: "Failed to link TypeLang program." });
+      return;
+    }
+    const stdout = [];
+    const rootEnv = createInitialRuntimeEnv(stdout, {
+      allowUnsafeEval: Boolean(data.config.allowUnsafeEval)
+    });
+    const evaluator = new Evaluator({
+      allowUnsafeEval: Boolean(data.config.allowUnsafeEval)
+    });
+    const onPause = (pauseCtx) => {
+      if (!controller) return;
+      Atomics.store(ctrl, CTRL_PAUSE_REQ, 0);
+      Atomics.store(ctrl, CTRL_WAKE, 0);
+      post({
+        type: "stopped",
+        reason: pauseCtx.reason,
+        description: pauseCtx.description,
+        text: pauseCtx.text,
+        exceptionText: pauseCtx.exceptionText
+      });
+      while (true) {
+        while (true) {
+          const wrapped = receiveMessageOnPort(cmdPort);
+          if (!wrapped) break;
+          const cmd = wrapped.message;
+          switch (cmd.kind) {
+            case "setBreakpoints": {
+              const verified = controller.setBreakpoints(cmd.file, cmd.breakpoints);
+              post({ type: "reply", id: cmd.id, ok: true, data: verified });
+              break;
+            }
+            case "setExceptionBreakpoints": {
+              controller.setExceptionFilters(cmd.filters);
+              post({ type: "reply", id: cmd.id, ok: true, data: true });
+              break;
+            }
+            case "stackTrace": {
+              post({ type: "reply", id: cmd.id, ok: true, data: controller.getStackTrace() });
+              break;
+            }
+            case "scopes": {
+              post({ type: "reply", id: cmd.id, ok: true, data: controller.getScopes(cmd.frameId) });
+              break;
+            }
+            case "variables": {
+              post({ type: "reply", id: cmd.id, ok: true, data: controller.getVariables(cmd.variablesReference) });
+              break;
+            }
+            case "evaluate": {
+              post({ type: "reply", id: cmd.id, ok: true, data: controller.evaluate(cmd.expression, cmd.frameId) });
+              break;
+            }
+            case "resume": {
+              controller.setStepMode(cmd.mode);
+              post({ type: "reply", id: cmd.id, ok: true, data: true });
+              post({ type: "continued" });
+              Atomics.store(ctrl, CTRL_CONFIG_PENDING, 0);
+              Atomics.store(ctrl, CTRL_WAKE, 0);
+              return;
+            }
+            case "terminate": {
+              Atomics.store(ctrl, CTRL_TERMINATE, 1);
+              post({ type: "reply", id: cmd.id, ok: true, data: true });
+              throw new DebugTerminatedSignal();
+            }
+          }
+        }
+        if (Atomics.load(ctrl, CTRL_TERMINATE) === 1) {
+          throw new DebugTerminatedSignal();
+        }
+        Atomics.store(ctrl, CTRL_WAKE, 0);
+        Atomics.wait(ctrl, CTRL_WAKE, 0, 100);
+      }
+    };
+    controller = new DebugSessionController({
+      program: bundled.linkedProgram,
+      entryFile: normalizeDebugPath(entryFile),
+      evaluator,
+      rootEnv,
+      stopOnEntry: data.config.stopOnEntry,
+      onPause,
+      shouldInterrupt: () => {
+        if (Atomics.load(ctrl, CTRL_TERMINATE) === 1) {
+          throw new DebugTerminatedSignal();
+        }
+        if (Atomics.load(ctrl, CTRL_CONFIG_PENDING) === 1) {
+          drainConfigCommands();
+        }
+        return Atomics.load(ctrl, CTRL_PAUSE_REQ) === 1;
+      },
+      onStdout: (chunk) => {
+        post({ type: "output", category: "stdout", output: chunk });
+      }
+    });
+    if (data.config.initialExceptionFilters) {
+      controller.setExceptionFilters(data.config.initialExceptionFilters);
+    }
+    const verifiedBreakpoints = [];
+    if (data.config.initialBreakpoints) {
+      for (const entry of data.config.initialBreakpoints) {
+        verifiedBreakpoints.push({
+          file: entry.file,
+          breakpoints: controller.setBreakpoints(entry.file, entry.breakpoints)
+        });
+      }
+    }
+    evaluator.debugHook = controller.createHook();
+    post({
+      type: "ready",
+      entryFile: normalizeDebugPath(entryFile),
+      executableFiles: bundled.records.map((r) => normalizeDebugPath(r.filePath)),
+      verifiedBreakpoints
+    });
+    evaluator.evalProgram(bundled.linkedProgram, rootEnv, stdout);
+    post({ type: "terminated", exitCode: 0 });
+  } catch (err) {
+    if (err instanceof DebugTerminatedSignal) {
+      post({ type: "terminated", exitCode: 0 });
+      return;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    post({ type: "output", category: "stderr", output: `${msg}
+` });
+    post({ type: "terminated", exitCode: 1, error: msg });
+  }
+}
+
+// src/cli/index.ts
+init_check();
+
+// src/cli/commands/build.ts
+init_lexer();
+init_parser();
+init_core_lower();
+import fs5 from "fs";
+import path6 from "path";
+import os2 from "os";
+import { spawnSync as spawnSync2 } from "child_process";
+import chalk7 from "chalk";
+
+// src/lang/core.ts
+function coreToString(program) {
+  const lines = [];
+  lines.push("--- TypeLang Core IR Program ---");
+  for (const ext of program.externDecls || []) {
+    const paramsStr = ext.params.map((p) => `${p.name}`).join(" ");
+    const alias = ext.cSymbol !== ext.name ? ` [c:${ext.cSymbol}]` : "";
+    lines.push(`extern ${ext.name} ${paramsStr}${alias}`);
+  }
+  for (const decl of program.decls) {
+    const paramsStr = decl.params.map((p) => `${p.name}`).join(" ");
+    lines.push(`letrec ${decl.name} ${paramsStr} = ${exprToString(decl.body)}`);
+  }
+  if (program.mainExpr) {
+    lines.push(`main = ${exprToString(program.mainExpr)}`);
+  }
+  return lines.join("\n");
+}
+function exprToString(expr) {
+  switch (expr.kind) {
+    case "e_var":
+      return expr.name;
+    case "e_lit":
+      return typeof expr.value === "string" ? `"${expr.value}"` : String(expr.value);
+    case "e_lam":
+      return `(\\${expr.param} -> ${exprToString(expr.body)})`;
+    case "e_app":
+      return `(${exprToString(expr.fn)} ${exprToString(expr.arg)})`;
+    case "e_let":
+      return `let ${expr.name} = ${exprToString(expr.val)} in ${exprToString(expr.body)}`;
+    case "e_con":
+      return `(${expr.name} ${expr.args.map(exprToString).join(" ")})`;
+    case "e_case":
+      return `case ${expr.scrutinee ? exprToString(expr.scrutinee) : "?"} of { ${expr.arms.map((a) => `${a.constructorName} ${a.boundVars.join(" ")} -> ${exprToString(a.body)}`).join("; ")} }`;
+    case "e_prim":
+      return `(${expr.op} ${expr.args.map(exprToString).join(" ")})`;
+  }
+}
+
+// src/cli/commands/build.ts
+init_core_codegen_llvm();
+init_core_codegen_c();
+init_codegen_js();
 
 // src/lang/wasm_loader.ts
 init_net_bridge();
@@ -40871,11 +42640,11 @@ function splitListFlag(val) {
 }
 function findRuntimeFile(fileName) {
   const candidates = [
-    path5.resolve(process.cwd(), "runtime", fileName),
-    path5.resolve(path5.dirname(process.argv[1] || ""), "..", "runtime", fileName)
+    path6.resolve(process.cwd(), "runtime", fileName),
+    path6.resolve(path6.dirname(process.argv[1] || ""), "..", "runtime", fileName)
   ];
   for (const c of candidates) {
-    if (fs4.existsSync(c)) return c;
+    if (fs5.existsSync(c)) return c;
   }
   return candidates[0];
 }
@@ -40883,11 +42652,11 @@ function findDefaultRuntimePath() {
   return findRuntimeFile("tl_llvm_runtime.c");
 }
 function findLlvmCompiler(explicitCc) {
-  const localClang = path5.join(os.homedir(), ".local", "bin", "clang");
+  const localClang = path6.join(os2.homedir(), ".local", "bin", "clang");
   const candidates = explicitCc ? [explicitCc] : ["clang", localClang, "/usr/bin/clang", "/usr/local/bin/clang", "/opt/homebrew/bin/clang"];
   for (const cmd of candidates) {
     try {
-      const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
+      const res = spawnSync2(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
       if (res.status === 0) return cmd;
     } catch {
     }
@@ -40897,25 +42666,25 @@ function findLlvmCompiler(explicitCc) {
 function findWasiSysroot() {
   const candidates = [
     process.env.WASI_SYSROOT,
-    path5.join(os.homedir(), ".local", "wasi-sdk", "share", "wasi-sysroot"),
+    path6.join(os2.homedir(), ".local", "wasi-sdk", "share", "wasi-sysroot"),
     "/opt/wasi-sdk/share/wasi-sysroot"
   ].filter((p) => Boolean(p && p.trim()));
   for (const dir of candidates) {
-    if (fs4.existsSync(dir)) return dir;
+    if (fs5.existsSync(dir)) return dir;
   }
   return null;
 }
 function findWasiClang() {
   const candidates = [
     process.env.WASI_CLANG,
-    path5.join(os.homedir(), ".local", "wasi-sdk", "bin", "clang"),
+    path6.join(os2.homedir(), ".local", "wasi-sdk", "bin", "clang"),
     "/opt/wasi-sdk/bin/clang",
     "wasm32-wasip1-clang",
     "wasm32-wasi-clang"
   ].filter((p) => Boolean(p && p.trim()));
   for (const cmd of candidates) {
     try {
-      const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
+      const res = spawnSync2(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
       if (res.status === 0) return cmd;
     } catch {
     }
@@ -40926,7 +42695,7 @@ function findCCompiler(explicitCc) {
   const candidates = explicitCc ? [explicitCc] : ["gcc", "clang", "cc", "/usr/bin/gcc", "/usr/bin/clang", "/usr/local/bin/gcc", "/opt/homebrew/bin/clang"];
   for (const cmd of candidates) {
     try {
-      const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
+      const res = spawnSync2(cmd, ["--version"], { encoding: "utf8", timeout: 3e3 });
       if (res.status === 0) return cmd;
     } catch {
     }
@@ -41052,8 +42821,8 @@ var buildCommand = {
     const startTime = performance.now();
     try {
       const resolved = resolveCliEntry(ctx.cwd, fileArg);
-      const filename = path5.relative(ctx.cwd, resolved.entryPath) || path5.basename(resolved.entryPath);
-      const sourceCode = fs4.readFileSync(resolved.entryPath, "utf8");
+      const filename = path6.relative(ctx.cwd, resolved.entryPath) || path6.basename(resolved.entryPath);
+      const sourceCode = fs5.readFileSync(resolved.entryPath, "utf8");
       if (emitTokens) {
         const tokens = new Lexer(sourceCode).tokenize();
         console.log(JSON.stringify(tokens, null, 2));
@@ -41070,7 +42839,7 @@ var buildCommand = {
           if (proj.diagnostics.length > 0) {
             printWorkspaceDiagnostics(proj.diagnostics, proj.host, ctx.cwd, proj.entryPath);
           }
-          console.error(chalk6.red(`
+          console.error(chalk7.red(`
 ${icons.error} Compilation aborted due to type errors.`));
           return 1;
         }
@@ -41088,9 +42857,9 @@ ${icons.error} Compilation aborted due to type errors.`));
           const lowerer = new CoreLowerer();
           const coreProgram = lowerer.lower(ast);
           if (emitCore) {
-            console.log(chalk6.cyan("--- Core IR ---"));
+            console.log(chalk7.cyan("--- Core IR ---"));
             console.log(coreToString(coreProgram));
-            console.log(chalk6.cyan("---------------\n"));
+            console.log(chalk7.cyan("---------------\n"));
           }
           const irProfile = ctx.flags["wasm-runtime"] === "js" ? "wasm-js" : ctx.flags["wasm-runtime"] === "wasi" ? "wasm-wasi" : "native";
           const codegen = new CoreLLVMCodeGen();
@@ -41105,28 +42874,28 @@ ${icons.error} Compilation aborted due to type errors.`));
           const lowerer = new CoreLowerer();
           const coreProgram = lowerer.lower(ast);
           if (emitCore) {
-            console.log(chalk6.cyan("--- Core IR ---"));
+            console.log(chalk7.cyan("--- Core IR ---"));
             console.log(coreToString(coreProgram));
-            console.log(chalk6.cyan("---------------\n"));
+            console.log(chalk7.cyan("---------------\n"));
           }
-          const baseOut = path5.resolve(
+          const baseOut = path6.resolve(
             ctx.cwd,
-            outputPath || `${path5.basename(resolved.entryPath, path5.extname(resolved.entryPath))}.wasm`
+            outputPath || `${path6.basename(resolved.entryPath, path6.extname(resolved.entryPath))}.wasm`
           );
-          fs4.mkdirSync(path5.dirname(baseOut), { recursive: true });
+          fs5.mkdirSync(path6.dirname(baseOut), { recursive: true });
           const irOnlyOut = baseOut.endsWith(".ll");
           const irOutPath = irOnlyOut ? baseOut : baseOut.endsWith(".wasm") ? baseOut.slice(0, -5) + ".ll" : `${baseOut}.ll`;
           const loaderOutPath = irOnlyOut ? baseOut.slice(0, -3) + ".mjs" : baseOut.endsWith(".wasm") ? baseOut.slice(0, -5) + ".mjs" : `${baseOut}.mjs`;
-          const runtimePath = ctx.flags.runtime ? path5.resolve(ctx.cwd, String(ctx.flags.runtime)) : effectiveProfile === "wasm-js" ? findRuntimeFile("tl_wasm_freestanding.c") : findDefaultRuntimePath();
+          const runtimePath = ctx.flags.runtime ? path6.resolve(ctx.cwd, String(ctx.flags.runtime)) : effectiveProfile === "wasm-js" ? findRuntimeFile("tl_wasm_freestanding.c") : findDefaultRuntimePath();
           const llvmIr = new CoreLLVMCodeGen().generate(coreProgram, { target: effectiveProfile });
           const keepIr = emitIr || irOnlyOut;
-          const tmpDir = keepIr ? null : fs4.mkdtempSync(path5.join(os.tmpdir(), "typelang-wasm-"));
-          const irPath = keepIr ? irOutPath : path5.join(tmpDir, "program.ll");
-          fs4.writeFileSync(irPath, llvmIr, "utf8");
+          const tmpDir = keepIr ? null : fs5.mkdtempSync(path6.join(os2.tmpdir(), "typelang-wasm-"));
+          const irPath = keepIr ? irOutPath : path6.join(tmpDir, "program.ll");
+          fs5.writeFileSync(irPath, llvmIr, "utf8");
           const explicitCc = typeof ctx.flags.cc === "string" && ctx.flags.cc.trim() ? ctx.flags.cc.trim() : void 0;
           const clangCc = explicitCc ? findLlvmCompiler(explicitCc) : effectiveProfile === "wasm-wasi" ? findWasiClang() || findLlvmCompiler() : findLlvmCompiler();
           const wasiSysroot = effectiveProfile === "wasm-wasi" ? findWasiSysroot() : null;
-          const extraCFiles = splitListFlag(ctx.flags["c-file"]).map((f) => path5.resolve(ctx.cwd, f));
+          const extraCFiles = splitListFlag(ctx.flags["c-file"]).map((f) => path6.resolve(ctx.cwd, f));
           const linkLibs = splitListFlag(ctx.flags["link-lib"]);
           const clangArgs = effectiveProfile === "wasm-js" ? [
             `--target=${triple}`,
@@ -41156,52 +42925,52 @@ ${icons.error} Compilation aborted due to type errors.`));
             baseOut
           ];
           if (effectiveProfile === "wasm-js" || emitLoader) {
-            fs4.writeFileSync(loaderOutPath, generateWasmJsLoader(path5.basename(baseOut.endsWith(".ll") ? baseOut.slice(0, -3) + ".wasm" : baseOut)), "utf8");
+            fs5.writeFileSync(loaderOutPath, generateWasmJsLoader(path6.basename(baseOut.endsWith(".ll") ? baseOut.slice(0, -3) + ".wasm" : baseOut)), "utf8");
           }
           if (irOnlyOut) {
             const elapsed3 = formatTime(performance.now() - startTime);
             console.log(
-              chalk6.green(`${icons.success} Emitted WebAssembly LLVM IR `) + chalk6.bold(filename) + chalk6.gray(" \u279C ") + chalk6.bold.cyan(path5.relative(ctx.cwd, irOutPath) || irOutPath) + chalk6.dim(` [target: ${effectiveProfile}, triple: ${triple}, ${elapsed3}]`)
+              chalk7.green(`${icons.success} Emitted WebAssembly LLVM IR `) + chalk7.bold(filename) + chalk7.gray(" \u279C ") + chalk7.bold.cyan(path6.relative(ctx.cwd, irOutPath) || irOutPath) + chalk7.dim(` [target: ${effectiveProfile}, triple: ${triple}, ${elapsed3}]`)
             );
             if (effectiveProfile === "wasm-js" || emitLoader) {
-              console.log(chalk6.dim(`  JS loader: ${path5.relative(ctx.cwd, loaderOutPath) || loaderOutPath}`));
+              console.log(chalk7.dim(`  JS loader: ${path6.relative(ctx.cwd, loaderOutPath) || loaderOutPath}`));
             }
             return 0;
           }
           if (!clangCc) {
-            if (tmpDir) fs4.rmSync(tmpDir, { recursive: true, force: true });
-            const printableCmd = ["clang", ...clangArgs.map((a) => a === irPath ? emitIr ? path5.relative(ctx.cwd, irOutPath) : "<program.ll>" : a)].join(" ");
+            if (tmpDir) fs5.rmSync(tmpDir, { recursive: true, force: true });
+            const printableCmd = ["clang", ...clangArgs.map((a) => a === irPath ? emitIr ? path6.relative(ctx.cwd, irOutPath) : "<program.ll>" : a)].join(" ");
             console.error(
-              chalk6.red(
-                `${icons.error} Clang/LLVM toolchain not found (${explicitCc || "clang"}). Cannot emit ${path5.basename(baseOut)} for ${triple}.
+              chalk7.red(
+                `${icons.error} Clang/LLVM toolchain not found (${explicitCc || "clang"}). Cannot emit ${path6.basename(baseOut)} for ${triple}.
   Install Clang + lld (and WASI sysroot for wasm-wasi), then run:
   ${printableCmd}` + (emitIr ? `
-  Emitted LLVM IR to ${path5.relative(ctx.cwd, irOutPath)}.` : "\n  Tip: pass --emit-ir to keep the .ll file.")
+  Emitted LLVM IR to ${path6.relative(ctx.cwd, irOutPath)}.` : "\n  Tip: pass --emit-ir to keep the .ll file.")
               )
             );
             return 1;
           }
-          const ccRes = spawnSync(clangCc, clangArgs, { encoding: "utf8" });
+          const ccRes = spawnSync2(clangCc, clangArgs, { encoding: "utf8" });
           if (tmpDir) {
             try {
-              fs4.rmSync(tmpDir, { recursive: true, force: true });
+              fs5.rmSync(tmpDir, { recursive: true, force: true });
             } catch {
             }
           }
           if (ccRes.status !== 0) {
-            console.error(chalk6.red(`${icons.error} WebAssembly link failed (${clangCc} --target=${triple}):`));
+            console.error(chalk7.red(`${icons.error} WebAssembly link failed (${clangCc} --target=${triple}):`));
             if (ccRes.stderr) console.error(ccRes.stderr);
             return 1;
           }
           const elapsed2 = formatTime(performance.now() - startTime);
           console.log(
-            chalk6.green(`${icons.success} Built WebAssembly module `) + chalk6.bold(filename) + chalk6.gray(" \u279C ") + chalk6.bold.cyan(path5.relative(ctx.cwd, baseOut) || baseOut) + chalk6.dim(` [target: ${effectiveProfile}, triple: ${triple}, cc: ${path5.basename(clangCc)}, ${elapsed2}]`)
+            chalk7.green(`${icons.success} Built WebAssembly module `) + chalk7.bold(filename) + chalk7.gray(" \u279C ") + chalk7.bold.cyan(path6.relative(ctx.cwd, baseOut) || baseOut) + chalk7.dim(` [target: ${effectiveProfile}, triple: ${triple}, cc: ${path6.basename(clangCc)}, ${elapsed2}]`)
           );
           if (emitIr) {
-            console.log(chalk6.dim(`  LLVM IR: ${path5.relative(ctx.cwd, irOutPath) || irOutPath}`));
+            console.log(chalk7.dim(`  LLVM IR: ${path6.relative(ctx.cwd, irOutPath) || irOutPath}`));
           }
           if (effectiveProfile === "wasm-js" || emitLoader) {
-            console.log(chalk6.dim(`  JS loader: ${path5.relative(ctx.cwd, loaderOutPath) || loaderOutPath}`));
+            console.log(chalk7.dim(`  JS loader: ${path6.relative(ctx.cwd, loaderOutPath) || loaderOutPath}`));
           }
           return 0;
         }
@@ -41209,9 +42978,9 @@ ${icons.error} Compilation aborted due to type errors.`));
           const lowerer = new CoreLowerer();
           const coreProgram = lowerer.lower(ast);
           if (emitCore) {
-            console.log(chalk6.cyan("--- Core IR ---"));
+            console.log(chalk7.cyan("--- Core IR ---"));
             console.log(coreToString(coreProgram));
-            console.log(chalk6.cyan("---------------\n"));
+            console.log(chalk7.cyan("---------------\n"));
           }
           generatedCode = new CoreCCodeGen().generate(coreProgram);
           break;
@@ -41220,39 +42989,39 @@ ${icons.error} Compilation aborted due to type errors.`));
           const lowerer = new CoreLowerer();
           const coreProgram = lowerer.lower(ast);
           if (emitCore) {
-            console.log(chalk6.cyan("--- Core IR ---"));
+            console.log(chalk7.cyan("--- Core IR ---"));
             console.log(coreToString(coreProgram));
-            console.log(chalk6.cyan("---------------\n"));
+            console.log(chalk7.cyan("---------------\n"));
           }
-          const outBin = path5.resolve(
+          const outBin = path6.resolve(
             ctx.cwd,
-            outputPath || path5.basename(resolved.entryPath, path5.extname(resolved.entryPath))
+            outputPath || path6.basename(resolved.entryPath, path6.extname(resolved.entryPath))
           );
-          fs4.mkdirSync(path5.dirname(outBin), { recursive: true });
-          const runtimePath = ctx.flags.runtime ? path5.resolve(ctx.cwd, String(ctx.flags.runtime)) : findDefaultRuntimePath();
-          if (!fs4.existsSync(runtimePath)) {
-            console.error(chalk6.red(`${icons.error} Native runtime not found: ${runtimePath}`));
+          fs5.mkdirSync(path6.dirname(outBin), { recursive: true });
+          const runtimePath = ctx.flags.runtime ? path6.resolve(ctx.cwd, String(ctx.flags.runtime)) : findDefaultRuntimePath();
+          if (!fs5.existsSync(runtimePath)) {
+            console.error(chalk7.red(`${icons.error} Native runtime not found: ${runtimePath}`));
             return 1;
           }
           const explicitCc = typeof ctx.flags.cc === "string" && ctx.flags.cc.trim() ? ctx.flags.cc.trim() : void 0;
           const clangCc = backend === "c" ? null : findLlvmCompiler(explicitCc);
           const useCBackend = backend === "c";
-          const extraCFiles = splitListFlag(ctx.flags["c-file"]).map((f) => path5.resolve(ctx.cwd, f));
+          const extraCFiles = splitListFlag(ctx.flags["c-file"]).map((f) => path6.resolve(ctx.cwd, f));
           const linkLibs = splitListFlag(ctx.flags["link-lib"]);
           if (useCBackend) {
             const cCode = new CoreCCodeGen().generate(coreProgram);
-            const tmpDir2 = emitC ? null : fs4.mkdtempSync(path5.join(os.tmpdir(), "typelang-native-c-"));
-            const cPath = emitC ? `${outBin}.c` : path5.join(tmpDir2, "program.c");
-            fs4.writeFileSync(cPath, cCode, "utf8");
+            const tmpDir2 = emitC ? null : fs5.mkdtempSync(path6.join(os2.tmpdir(), "typelang-native-c-"));
+            const cPath = emitC ? `${outBin}.c` : path6.join(tmpDir2, "program.c");
+            fs5.writeFileSync(cPath, cCode, "utf8");
             if (emitIr) {
-              fs4.writeFileSync(`${outBin}.ll`, new CoreLLVMCodeGen().generate(coreProgram), "utf8");
+              fs5.writeFileSync(`${outBin}.ll`, new CoreLLVMCodeGen().generate(coreProgram), "utf8");
             }
             const cCompiler = findCCompiler(explicitCc);
             if (!cCompiler) {
-              if (tmpDir2) fs4.rmSync(tmpDir2, { recursive: true, force: true });
+              if (tmpDir2) fs5.rmSync(tmpDir2, { recursive: true, force: true });
               console.error(
-                chalk6.red(
-                  `${icons.error} No native C compiler found (${explicitCc || "gcc/clang"}). Install gcc or clang` + (emitC ? `. Emitted C11 source to ${path5.relative(ctx.cwd, cPath)}.` : " or pass --emit-c to keep the .c output.")
+                chalk7.red(
+                  `${icons.error} No native C compiler found (${explicitCc || "gcc/clang"}). Install gcc or clang` + (emitC ? `. Emitted C11 source to ${path6.relative(ctx.cwd, cPath)}.` : " or pass --emit-c to keep the .c output.")
                 )
               );
               return 1;
@@ -41260,49 +43029,50 @@ ${icons.error} Compilation aborted due to type errors.`));
             const args2 = [
               "-std=c11",
               "-O2",
-              `-I${path5.dirname(runtimePath)}`,
+              `-I${path6.dirname(runtimePath)}`,
               cPath,
               runtimePath,
               ...extraCFiles,
               "-lm",
               ...process.platform !== "win32" && !linkLibs.includes("pthread") ? ["-lpthread"] : [],
+              ...process.platform === "linux" && !linkLibs.includes("dl") ? ["-ldl"] : [],
               ...linkLibs.map((l) => `-l${l}`),
               "-o",
               outBin
             ];
-            const ccRes2 = spawnSync(cCompiler, args2, { encoding: "utf8" });
+            const ccRes2 = spawnSync2(cCompiler, args2, { encoding: "utf8" });
             if (tmpDir2) {
               try {
-                fs4.rmSync(tmpDir2, { recursive: true, force: true });
+                fs5.rmSync(tmpDir2, { recursive: true, force: true });
               } catch {
               }
             }
             if (ccRes2.status !== 0) {
-              console.error(chalk6.red(`${icons.error} Native C11 link failed (${cCompiler}):`));
+              console.error(chalk7.red(`${icons.error} Native C11 link failed (${cCompiler}):`));
               if (ccRes2.stderr) console.error(ccRes2.stderr);
               return 1;
             }
             const elapsed3 = formatTime(performance.now() - startTime);
             console.log(
-              chalk6.green(`${icons.success} Built native binary `) + chalk6.bold(filename) + chalk6.gray(" \u279C ") + chalk6.bold.cyan(path5.relative(ctx.cwd, outBin) || outBin) + chalk6.dim(` [backend: c, cc: ${path5.basename(cCompiler)}, ${elapsed3}]`)
+              chalk7.green(`${icons.success} Built native binary `) + chalk7.bold(filename) + chalk7.gray(" \u279C ") + chalk7.bold.cyan(path6.relative(ctx.cwd, outBin) || outBin) + chalk7.dim(` [backend: c, cc: ${path6.basename(cCompiler)}, ${elapsed3}]`)
             );
             if (emitC) {
-              console.log(chalk6.dim(`  C11: ${path5.relative(ctx.cwd, cPath) || cPath}`));
+              console.log(chalk7.dim(`  C11: ${path6.relative(ctx.cwd, cPath) || cPath}`));
             }
             if (emitIr) {
-              console.log(chalk6.dim(`  LLVM IR: ${path5.relative(ctx.cwd, `${outBin}.ll`) || `${outBin}.ll`}`));
+              console.log(chalk7.dim(`  LLVM IR: ${path6.relative(ctx.cwd, `${outBin}.ll`) || `${outBin}.ll`}`));
             }
             return 0;
           }
           const llvmIr = new CoreLLVMCodeGen().generate(coreProgram);
-          const tmpDir = emitIr ? null : fs4.mkdtempSync(path5.join(os.tmpdir(), "typelang-native-"));
-          const irPath = emitIr ? `${outBin}.ll` : path5.join(tmpDir, "program.ll");
-          fs4.writeFileSync(irPath, llvmIr, "utf8");
+          const tmpDir = emitIr ? null : fs5.mkdtempSync(path6.join(os2.tmpdir(), "typelang-native-"));
+          const irPath = emitIr ? `${outBin}.ll` : path6.join(tmpDir, "program.ll");
+          fs5.writeFileSync(irPath, llvmIr, "utf8");
           if (!clangCc) {
-            if (tmpDir) fs4.rmSync(tmpDir, { recursive: true, force: true });
+            if (tmpDir) fs5.rmSync(tmpDir, { recursive: true, force: true });
             console.error(
-              chalk6.red(
-                `${icons.error} Native LLVM compiler not found (${explicitCc || "clang"}). Install LLVM/Clang (e.g. "apt install clang" or "brew install llvm"), use --backend c with gcc` + (emitIr ? `. Emitted LLVM IR to ${path5.relative(ctx.cwd, irPath)}.` : " or pass --emit-ir to keep the .ll output.")
+              chalk7.red(
+                `${icons.error} Native LLVM compiler not found (${explicitCc || "clang"}). Install LLVM/Clang (e.g. "apt install clang" or "brew install llvm"), use --backend c with gcc` + (emitIr ? `. Emitted LLVM IR to ${path6.relative(ctx.cwd, irPath)}.` : " or pass --emit-ir to keep the .ll output.")
               )
             );
             return 1;
@@ -41315,28 +43085,29 @@ ${icons.error} Compilation aborted due to type errors.`));
             ...extraCFiles,
             "-lm",
             ...process.platform !== "win32" && !linkLibs.includes("pthread") ? ["-lpthread"] : [],
+            ...process.platform === "linux" && !linkLibs.includes("dl") ? ["-ldl"] : [],
             ...linkLibs.map((l) => `-l${l}`),
             "-o",
             outBin
           ];
-          const ccRes = spawnSync(clangCc, args, { encoding: "utf8" });
+          const ccRes = spawnSync2(clangCc, args, { encoding: "utf8" });
           if (tmpDir) {
             try {
-              fs4.rmSync(tmpDir, { recursive: true, force: true });
+              fs5.rmSync(tmpDir, { recursive: true, force: true });
             } catch {
             }
           }
           if (ccRes.status !== 0) {
-            console.error(chalk6.red(`${icons.error} Native link failed (${clangCc}):`));
+            console.error(chalk7.red(`${icons.error} Native link failed (${clangCc}):`));
             if (ccRes.stderr) console.error(ccRes.stderr);
             return 1;
           }
           const elapsed2 = formatTime(performance.now() - startTime);
           console.log(
-            chalk6.green(`${icons.success} Built native binary `) + chalk6.bold(filename) + chalk6.gray(" \u279C ") + chalk6.bold.cyan(path5.relative(ctx.cwd, outBin) || outBin) + chalk6.dim(` [backend: llvm, cc: ${path5.basename(clangCc)}, ${elapsed2}]`)
+            chalk7.green(`${icons.success} Built native binary `) + chalk7.bold(filename) + chalk7.gray(" \u279C ") + chalk7.bold.cyan(path6.relative(ctx.cwd, outBin) || outBin) + chalk7.dim(` [backend: llvm, cc: ${path6.basename(clangCc)}, ${elapsed2}]`)
           );
           if (emitIr) {
-            console.log(chalk6.dim(`  LLVM IR: ${path5.relative(ctx.cwd, irPath) || irPath}`));
+            console.log(chalk7.dim(`  LLVM IR: ${path6.relative(ctx.cwd, irPath) || irPath}`));
           }
           return 0;
         }
@@ -41351,23 +43122,23 @@ ${icons.error} Compilation aborted due to type errors.`));
           break;
         }
         default:
-          console.error(chalk6.red(`${icons.error} Unknown target: "${target}". Valid targets: llvm, c, native, wasm, wasm-wasi, wasm-js, core, js, node`));
+          console.error(chalk7.red(`${icons.error} Unknown target: "${target}". Valid targets: llvm, c, native, wasm, wasm-wasi, wasm-js, core, js, node`));
           return 1;
       }
       const elapsed = formatTime(performance.now() - startTime);
       if (outputPath) {
-        const dest = path5.resolve(ctx.cwd, outputPath);
-        fs4.mkdirSync(path5.dirname(dest), { recursive: true });
-        fs4.writeFileSync(dest, generatedCode, "utf8");
+        const dest = path6.resolve(ctx.cwd, outputPath);
+        fs5.mkdirSync(path6.dirname(dest), { recursive: true });
+        fs5.writeFileSync(dest, generatedCode, "utf8");
         console.log(
-          chalk6.green(`${icons.success} Compiled `) + chalk6.bold(filename) + chalk6.gray(" \u279C ") + chalk6.bold.cyan(outputPath) + chalk6.dim(` [target: ${target}, ${elapsed}]`)
+          chalk7.green(`${icons.success} Compiled `) + chalk7.bold(filename) + chalk7.gray(" \u279C ") + chalk7.bold.cyan(outputPath) + chalk7.dim(` [target: ${target}, ${elapsed}]`)
         );
       } else {
         process.stdout.write(generatedCode + "\n");
       }
       return 0;
     } catch (err) {
-      console.error(chalk6.red(`${icons.error} Compilation failed: ${err.message || String(err)}`));
+      console.error(chalk7.red(`${icons.error} Compilation failed: ${err.message || String(err)}`));
       return 1;
     }
   }
@@ -41377,15 +43148,15 @@ ${icons.error} Compilation aborted due to type errors.`));
 init_run();
 
 // src/cli/commands/debug.ts
-import fs5 from "node:fs";
-import path7 from "node:path";
+import fs6 from "node:fs";
+import path8 from "node:path";
 import readline from "node:readline";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { Worker as Worker2, MessageChannel as MessageChannel2 } from "node:worker_threads";
-import chalk7 from "chalk";
+import chalk8 from "chalk";
 
 // src/dap/server.ts
-import path6 from "node:path";
+import path7 from "node:path";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort as parentPort2, workerData, Worker, MessageChannel } from "node:worker_threads";
 
@@ -41449,7 +43220,7 @@ function resolveWorkerEntry() {
   }
   const arg1 = process.argv[1];
   if (arg1) {
-    return pathToFileURL(path6.resolve(arg1));
+    return pathToFileURL(path7.resolve(arg1));
   }
   throw new Error("Unable to resolve TypeLang DAP worker entrypoint.");
 }
@@ -41784,7 +43555,7 @@ var DapDebugAdapterServer = class {
             line: f.line,
             column: f.col || 1,
             source: {
-              name: path6.basename(f.file),
+              name: path7.basename(f.file),
               path: f.file
             }
           }));
@@ -41930,21 +43701,21 @@ function resolveCliWorkerEntry() {
   }
   const arg1 = process.argv[1];
   if (arg1) {
-    return pathToFileURL2(path7.resolve(arg1));
+    return pathToFileURL2(path8.resolve(arg1));
   }
-  return pathToFileURL2(path7.resolve(process.cwd(), "src", "cli", "index.ts"));
+  return pathToFileURL2(path8.resolve(process.cwd(), "src", "cli", "index.ts"));
 }
 function showSourceSnippet(filePath, line) {
   try {
-    const raw = fs5.readFileSync(filePath, "utf8");
+    const raw = fs6.readFileSync(filePath, "utf8");
     const lines = raw.split(/\r?\n/);
     const start = Math.max(1, line - 1);
     const end = Math.min(lines.length, line + 1);
     const out = [];
     for (let i = start; i <= end; i++) {
-      const marker = i === line ? chalk7.cyan(">") : " ";
+      const marker = i === line ? chalk8.cyan(">") : " ";
       const num = String(i).padStart(4, " ");
-      const text = i === line ? chalk7.white(lines[i - 1] ?? "") : chalk7.dim(lines[i - 1] ?? "");
+      const text = i === line ? chalk8.white(lines[i - 1] ?? "") : chalk8.dim(lines[i - 1] ?? "");
       out.push(`${marker} ${num} | ${text}`);
     }
     return out.join("\n");
@@ -41958,14 +43729,14 @@ async function runInteractiveDebugger(ctx) {
   let program = "";
   let projectRoot;
   if (targetArg) {
-    const resolved = path7.resolve(ctx.cwd, targetArg);
-    if (fs5.existsSync(resolved) && fs5.statSync(resolved).isDirectory()) {
+    const resolved = path8.resolve(ctx.cwd, targetArg);
+    if (fs6.existsSync(resolved) && fs6.statSync(resolved).isDirectory()) {
       projectRoot = resolved;
       const manifest = findManifestInHost(host, resolved);
       if (manifest?.manifest.entry) {
-        program = path7.resolve(resolved, manifest.manifest.entry);
+        program = path8.resolve(resolved, manifest.manifest.entry);
       } else {
-        program = path7.join(resolved, "src", "main.tl");
+        program = path8.join(resolved, "src", "main.tl");
       }
     } else {
       program = resolved;
@@ -41974,14 +43745,14 @@ async function runInteractiveDebugger(ctx) {
     const manifest = findManifestInHost(host, ctx.cwd);
     if (manifest?.manifest.entry) {
       projectRoot = ctx.cwd;
-      program = path7.resolve(ctx.cwd, manifest.manifest.entry);
+      program = path8.resolve(ctx.cwd, manifest.manifest.entry);
     } else {
-      ctx.error(chalk7.red("No target file or project manifest found. Usage: typelang debug <file.tl>"));
+      ctx.error(chalk8.red("No target file or project manifest found. Usage: typelang debug <file.tl>"));
       return 1;
     }
   }
-  if (!fs5.existsSync(program)) {
-    ctx.error(chalk7.red(`File not found: ${program}`));
+  if (!fs6.existsSync(program)) {
+    ctx.error(chalk8.red(`File not found: ${program}`));
     return 1;
   }
   const controlBuffer = new SharedArrayBuffer(CTRL_SLOT_COUNT * Int32Array.BYTES_PER_ELEMENT);
@@ -41991,7 +43762,7 @@ async function runInteractiveDebugger(ctx) {
   if (typeof ctx.flags.break === "string" && ctx.flags.break.trim()) {
     const parts = ctx.flags.break.split(":");
     const lineNum = Number(parts[parts.length - 1]);
-    const bpFile = parts.length > 1 ? path7.resolve(ctx.cwd, parts.slice(0, -1).join(":")) : program;
+    const bpFile = parts.length > 1 ? path8.resolve(ctx.cwd, parts.slice(0, -1).join(":")) : program;
     if (!Number.isNaN(lineNum) && lineNum > 0) {
       initialBpSpecs.set(normalizeDebugPath(bpFile), [{ line: lineNum }]);
     }
@@ -42047,15 +43818,15 @@ async function runInteractiveDebugger(ctx) {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
-    prompt: chalk7.cyan("tl-dbg> ")
+    prompt: chalk8.cyan("tl-dbg> ")
   });
-  ctx.log(chalk7.bold.cyan("TypeLang Interactive Debugger"));
-  ctx.log(chalk7.dim("Commands: break <line> | cond <line> <expr> | c | n | s | o | bt | locals | p <expr> | catch <all|uncaught|off> | q\n"));
+  ctx.log(chalk8.bold.cyan("TypeLang Interactive Debugger"));
+  ctx.log(chalk8.dim("Commands: break <line> | cond <line> <expr> | c | n | s | o | bt | locals | p <expr> | catch <all|uncaught|off> | q\n"));
   const exitPromise = new Promise((resolve) => {
     worker.on("message", async (msg) => {
       switch (msg.type) {
         case "output": {
-          const prefix = msg.category === "stderr" ? chalk7.red("[stderr] ") : "";
+          const prefix = msg.category === "stderr" ? chalk8.red("[stderr] ") : "";
           process.stdout.write(prefix + msg.output);
           break;
         }
@@ -42069,13 +43840,13 @@ async function runInteractiveDebugger(ctx) {
               activeFrameId = top.id;
               ctx.log(
                 `
-${chalk7.yellow("\u25CF")} ${msg.description || msg.reason} at ${chalk7.bold(`${path7.relative(ctx.cwd, top.file) || top.file}:${top.line}`)} (${top.name})`
+${chalk8.yellow("\u25CF")} ${msg.description || msg.reason} at ${chalk8.bold(`${path8.relative(ctx.cwd, top.file) || top.file}:${top.line}`)} (${top.name})`
               );
               const snippet = showSourceSnippet(top.file, top.line);
               if (snippet) ctx.log(snippet);
             }
             if (msg.text) {
-              ctx.log(chalk7.red(`  ${msg.text}`));
+              ctx.log(chalk8.red(`  ${msg.text}`));
             }
           } catch {
           }
@@ -42105,7 +43876,7 @@ ${chalk7.yellow("\u25CF")} ${msg.description || msg.reason} at ${chalk7.bold(`${
           }
           void worker.terminate().catch(() => {
           });
-          ctx.log(chalk7.dim(`
+          ctx.log(chalk8.dim(`
 Debug session exited (code ${msg.exitCode}).`));
           resolve(msg.exitCode);
           break;
@@ -42113,7 +43884,7 @@ Debug session exited (code ${msg.exitCode}).`));
       }
     });
     worker.on("error", (err) => {
-      ctx.error(chalk7.red(`Debugger worker error: ${err.message}`));
+      ctx.error(chalk8.red(`Debugger worker error: ${err.message}`));
       rl.close();
       resolve(1);
     });
@@ -42154,10 +43925,10 @@ Debug session exited (code ${msg.exitCode}).`));
             break;
           }
           const colonIdx = argStr.lastIndexOf(":");
-          const bpFile = colonIdx >= 0 ? normalizeDebugPath(path7.resolve(ctx.cwd, argStr.slice(0, colonIdx))) : currentFile;
+          const bpFile = colonIdx >= 0 ? normalizeDebugPath(path8.resolve(ctx.cwd, argStr.slice(0, colonIdx))) : currentFile;
           const bpLine = Number(colonIdx >= 0 ? argStr.slice(colonIdx + 1) : argStr);
           if (!Number.isInteger(bpLine) || bpLine < 1) {
-            ctx.log(chalk7.red("Invalid line number."));
+            ctx.log(chalk8.red("Invalid line number."));
             break;
           }
           const existing = initialBpSpecs.get(bpFile) || [];
@@ -42166,7 +43937,7 @@ Debug session exited (code ${msg.exitCode}).`));
           const verified = await sendCmd({ kind: "setBreakpoints", file: bpFile, breakpoints: nextList });
           const match = verified.find((v) => v.line === bpLine || v.requestedLine === bpLine);
           ctx.log(
-            match?.verified ? chalk7.green(`Breakpoint set at ${path7.relative(ctx.cwd, bpFile)}:${match.line}`) : chalk7.yellow(match?.message || "Breakpoint unverified.")
+            match?.verified ? chalk8.green(`Breakpoint set at ${path8.relative(ctx.cwd, bpFile)}:${match.line}`) : chalk8.yellow(match?.message || "Breakpoint unverified.")
           );
           break;
         }
@@ -42184,7 +43955,7 @@ Debug session exited (code ${msg.exitCode}).`));
           const verified = await sendCmd({ kind: "setBreakpoints", file: currentFile, breakpoints: nextList });
           const match = verified.find((v) => v.line === bpLine || v.requestedLine === bpLine);
           ctx.log(
-            match?.verified ? chalk7.green(`Conditional breakpoint at line ${match.line}: ${condition}`) : chalk7.yellow(match?.message || "Invalid conditional breakpoint.")
+            match?.verified ? chalk8.green(`Conditional breakpoint at line ${match.line}: ${condition}`) : chalk8.yellow(match?.message || "Invalid conditional breakpoint.")
           );
           break;
         }
@@ -42198,7 +43969,7 @@ Debug session exited (code ${msg.exitCode}).`));
         case "stack": {
           const frames = await sendCmd({ kind: "stackTrace" });
           frames.forEach((f, idx) => {
-            ctx.log(`  #${idx} ${chalk7.bold(f.name)} \u2014 ${path7.relative(ctx.cwd, f.file) || f.file}:${f.line}`);
+            ctx.log(`  #${idx} ${chalk8.bold(f.name)} \u2014 ${path8.relative(ctx.cwd, f.file) || f.file}:${f.line}`);
           });
           break;
         }
@@ -42206,11 +43977,11 @@ Debug session exited (code ${msg.exitCode}).`));
         case "locals": {
           const scopes = await sendCmd({ kind: "scopes", frameId: activeFrameId });
           for (const scope of scopes) {
-            ctx.log(chalk7.cyan(`${scope.name}:`));
+            ctx.log(chalk8.cyan(`${scope.name}:`));
             const vars = await sendCmd({ kind: "variables", variablesReference: scope.variablesReference });
-            if (vars.length === 0) ctx.log(chalk7.dim("  (empty)"));
+            if (vars.length === 0) ctx.log(chalk8.dim("  (empty)"));
             for (const v of vars) {
-              ctx.log(`  ${v.name} = ${chalk7.yellow(v.value)} ${chalk7.dim(`(${v.type})`)}`);
+              ctx.log(`  ${v.name} = ${chalk8.yellow(v.value)} ${chalk8.dim(`(${v.type})`)}`);
             }
           }
           break;
@@ -42226,8 +43997,8 @@ Debug session exited (code ${msg.exitCode}).`));
             expression: argStr,
             frameId: activeFrameId
           });
-          if (res.error) ctx.log(chalk7.red(res.error));
-          else ctx.log(`${chalk7.yellow(res.result)} ${chalk7.dim(`(${res.type})`)}`);
+          if (res.error) ctx.log(chalk8.red(res.error));
+          else ctx.log(`${chalk8.yellow(res.result)} ${chalk8.dim(`(${res.type})`)}`);
           break;
         }
         case "catch": {
@@ -42253,10 +44024,10 @@ Debug session exited (code ${msg.exitCode}).`));
           ctx.log("Commands: break [file:]<line>, cond <line> <expr>, clear, c, n, s, o, bt, locals, p <expr>, catch <all|uncaught|off>, q");
           break;
         default:
-          ctx.log(chalk7.dim(`Unknown command "${cmd}". Type "help" for commands.`));
+          ctx.log(chalk8.dim(`Unknown command "${cmd}". Type "help" for commands.`));
       }
     } catch (err) {
-      ctx.log(chalk7.red(err?.message || String(err)));
+      ctx.log(chalk8.red(err?.message || String(err)));
     }
     if (paused) rl.prompt();
   });
@@ -42296,8 +44067,8 @@ init_lexer();
 init_parser();
 init_checker();
 init_core_lower();
-import fs6 from "fs";
-import chalk8 from "chalk";
+import fs7 from "fs";
+import chalk9 from "chalk";
 init_terminal();
 init_project();
 var coreCommand = {
@@ -42342,14 +44113,14 @@ var coreCommand = {
           const errors = checker.diagnostics.filter((d) => d.severity === "error");
           if (errors.length > 0) {
             printDiagnostics(checker.diagnostics, inlineCode, "<eval>");
-            console.error(chalk8.red(`
+            console.error(chalk9.red(`
 ${icons.error} Core lowering aborted due to type errors.`));
             return 1;
           }
         }
       } else if (ctx.flags["no-check"]) {
         const resolved = resolveCliEntry(ctx.cwd, fileArg);
-        const sourceCode = fs6.readFileSync(resolved.entryPath, "utf8");
+        const sourceCode = fs7.readFileSync(resolved.entryPath, "utf8");
         ast = new Parser(new Lexer(sourceCode).tokenize()).parseProgram();
       } else {
         const proj = compileCliProject(ctx.cwd, fileArg);
@@ -42358,7 +44129,7 @@ ${icons.error} Core lowering aborted due to type errors.`));
           if (proj.diagnostics.length > 0) {
             printWorkspaceDiagnostics(proj.diagnostics, proj.host, ctx.cwd, proj.entryPath);
           }
-          console.error(chalk8.red(`
+          console.error(chalk9.red(`
 ${icons.error} Core lowering aborted due to type errors.`));
           return 1;
         }
@@ -42370,19 +44141,19 @@ ${icons.error} Core lowering aborted due to type errors.`));
       console.log(formatted);
       if (ctx.flags.stats) {
         const stats = computeCoreStats(coreProg);
-        console.log(chalk8.dim("\n" + "\u2500".repeat(40)));
-        console.log(chalk8.bold.cyan("\u{1F4CA} TypeLang Core IR Statistics:"));
+        console.log(chalk9.dim("\n" + "\u2500".repeat(40)));
+        console.log(chalk9.bold.cyan("\u{1F4CA} TypeLang Core IR Statistics:"));
         console.log(`  Declarations:     ${stats.decls}`);
         console.log(`  Lambdas (\u03BB):      ${stats.lambdas}`);
         console.log(`  Applications (@): ${stats.apps}`);
         console.log(`  Case / Matches:   ${stats.cases}`);
         console.log(`  Constructors:     ${stats.constructors}`);
         console.log(`  Let bindings:     ${stats.lets}`);
-        console.log(chalk8.dim("\u2500".repeat(40)));
+        console.log(chalk9.dim("\u2500".repeat(40)));
       }
       return 0;
     } catch (err) {
-      console.error(chalk8.red(`${icons.error} Core lowering failed: ${err.message || String(err)}`));
+      console.error(chalk9.red(`${icons.error} Core lowering failed: ${err.message || String(err)}`));
       return 1;
     }
   }
@@ -42439,9 +44210,9 @@ function computeCoreStats(prog) {
 }
 
 // src/cli/commands/format.ts
-import fs7 from "fs";
-import path8 from "path";
-import chalk9 from "chalk";
+import fs8 from "fs";
+import path9 from "path";
+import chalk10 from "chalk";
 
 // src/lang/formatter.ts
 init_lexer();
@@ -42936,8 +44707,8 @@ var formatCommand = {
   async execute(ctx) {
     const files = ctx.args;
     if (files.length === 0) {
-      console.error(chalk9.red(`${icons.error} Error: No files specified to format.`));
-      console.log(chalk9.dim(`Usage: ${this.usage}`));
+      console.error(chalk10.red(`${icons.error} Error: No files specified to format.`));
+      console.log(chalk10.dim(`Usage: ${this.usage}`));
       return 1;
     }
     const isWrite = Boolean(ctx.flags.write);
@@ -42946,42 +44717,42 @@ var formatCommand = {
     let unformattedCount = 0;
     let formattedCount = 0;
     for (const file of files) {
-      const resolved = path8.resolve(ctx.cwd, file);
-      if (!fs7.existsSync(resolved)) {
-        console.error(chalk9.yellow(`${icons.warning} File not found: ${file}`));
+      const resolved = path9.resolve(ctx.cwd, file);
+      if (!fs8.existsSync(resolved)) {
+        console.error(chalk10.yellow(`${icons.warning} File not found: ${file}`));
         continue;
       }
-      const content = fs7.readFileSync(resolved, "utf8");
+      const content = fs8.readFileSync(resolved, "utf8");
       const formatted = formatter.format(content);
       if (content !== formatted) {
         unformattedCount++;
         if (isWrite) {
-          fs7.writeFileSync(resolved, formatted, "utf8");
-          console.log(chalk9.green(`${icons.success} Formatted `) + chalk9.bold(file));
+          fs8.writeFileSync(resolved, formatted, "utf8");
+          console.log(chalk10.green(`${icons.success} Formatted `) + chalk10.bold(file));
           formattedCount++;
         } else if (isCheck) {
-          console.log(chalk9.red(`${icons.error} Needs formatting: `) + chalk9.bold(file));
+          console.log(chalk10.red(`${icons.error} Needs formatting: `) + chalk10.bold(file));
         } else {
           if (files.length === 1) {
             process.stdout.write(formatted);
             return 0;
           } else {
-            console.log(chalk9.yellow(`${icons.bullet} ${file} has formatting differences`));
+            console.log(chalk10.yellow(`${icons.bullet} ${file} has formatting differences`));
           }
         }
       } else {
         if (!isCheck) {
-          console.log(chalk9.dim(`${icons.bullet} ${file} is already formatted`));
+          console.log(chalk10.dim(`${icons.bullet} ${file} is already formatted`));
         }
       }
     }
     if (isCheck) {
       if (unformattedCount > 0) {
-        console.error(chalk9.red(`
+        console.error(chalk10.red(`
 ${icons.error} ${unformattedCount} file(s) need formatting.`));
         return 1;
       } else {
-        console.log(chalk9.green(`${icons.success} All files are properly formatted.`));
+        console.log(chalk10.green(`${icons.success} All files are properly formatted.`));
         return 0;
       }
     }
@@ -42997,7 +44768,7 @@ init_types();
 init_evaluator();
 init_core_lower();
 import readline2 from "readline";
-import chalk10 from "chalk";
+import chalk11 from "chalk";
 init_core_codegen_llvm();
 init_llvm_interpreter();
 init_terminal();
@@ -43050,13 +44821,13 @@ var replCommand = {
   ],
   async execute(ctx) {
     const engine = String(ctx.flags.engine || "llvm").toLowerCase();
-    console.log(chalk10.bold.hex("#38bdf8")("TypeLang Interactive REPL"));
-    console.log(chalk10.dim(`Engine: ${engine} | Type :help for commands, :quit to exit`));
+    console.log(chalk11.bold.hex("#38bdf8")("TypeLang Interactive REPL"));
+    console.log(chalk11.dim(`Engine: ${engine} | Type :help for commands, :quit to exit`));
     console.log("");
     const rl = readline2.createInterface({
       input: process.stdin,
       output: process.stdout,
-      prompt: chalk10.bold.hex("#818cf8")("tl> ")
+      prompt: chalk11.bold.hex("#818cf8")("tl> ")
     });
     let buffer = "";
     let typeEnv = createInitialEnv();
@@ -43083,13 +44854,13 @@ var replCommand = {
             case ":q":
             case ":quit":
             case ":exit":
-              console.log(chalk10.dim("Bye!"));
+              console.log(chalk11.dim("Bye!"));
               rl.close();
               finish();
               return;
             case ":help":
             case ":h":
-              console.log(chalk10.bold("REPL Commands:"));
+              console.log(chalk11.bold("REPL Commands:"));
               console.log("  :t, :type <expr>   Inspect the type of an expression");
               console.log("  :core <expr>       Show desugared Core IR representation");
               console.log("  :ast <expr>        Dump AST structure");
@@ -43102,12 +44873,12 @@ var replCommand = {
               replStdout.length = 0;
               runtimeEnv = createInitialRuntimeEnv(replStdout);
               llvmSessionStmts = [];
-              console.log(chalk10.dim("Session reset."));
+              console.log(chalk11.dim("Session reset."));
               break;
             case ":t":
             case ":type": {
               if (!argStr) {
-                console.log(chalk10.yellow("Usage: :type <expression>"));
+                console.log(chalk11.yellow("Usage: :type <expression>"));
               } else {
                 try {
                   const pTokens = new Lexer(`let _it_ = ${argStr};`).tokenize();
@@ -43119,18 +44890,18 @@ var replCommand = {
                   } else {
                     const symType = scopedEnv.vars.get("_it_");
                     if (symType) {
-                      console.log(chalk10.cyan(argStr) + chalk10.dim(" : ") + chalk10.bold.green(typeToString(symType)));
+                      console.log(chalk11.cyan(argStr) + chalk11.dim(" : ") + chalk11.bold.green(typeToString(symType)));
                     }
                   }
                 } catch (e) {
-                  console.error(chalk10.red(`Error: ${e.message}`));
+                  console.error(chalk11.red(`Error: ${e.message}`));
                 }
               }
               break;
             }
             case ":core": {
               if (!argStr) {
-                console.log(chalk10.yellow("Usage: :core <expression>"));
+                console.log(chalk11.yellow("Usage: :core <expression>"));
               } else {
                 try {
                   const pTokens = new Lexer(argStr).tokenize();
@@ -43140,27 +44911,27 @@ var replCommand = {
                   });
                   console.log(coreToString(cProg));
                 } catch (e) {
-                  console.error(chalk10.red(`Error: ${e.message}`));
+                  console.error(chalk11.red(`Error: ${e.message}`));
                 }
               }
               break;
             }
             case ":ast": {
               if (!argStr) {
-                console.log(chalk10.yellow("Usage: :ast <expression>"));
+                console.log(chalk11.yellow("Usage: :ast <expression>"));
               } else {
                 try {
                   const pTokens = new Lexer(argStr).tokenize();
                   const pAst = new Parser(pTokens).parseProgram();
                   console.log(JSON.stringify(pAst, null, 2));
                 } catch (e) {
-                  console.error(chalk10.red(`Error: ${e.message}`));
+                  console.error(chalk11.red(`Error: ${e.message}`));
                 }
               }
               break;
             }
             default:
-              console.log(chalk10.yellow(`Unknown REPL command "${cmd}". Type :help for commands.`));
+              console.log(chalk11.yellow(`Unknown REPL command "${cmd}". Type :help for commands.`));
           }
           rl.prompt();
           return;
@@ -43173,11 +44944,11 @@ var replCommand = {
         const openBrackets = (buffer.match(/\[/g) || []).length;
         const closeBrackets = (buffer.match(/\]/g) || []).length;
         if (openBraces > closeBraces || openParens > closeParens || openBrackets > closeBrackets) {
-          rl.setPrompt(chalk10.dim("... "));
+          rl.setPrompt(chalk11.dim("... "));
           rl.prompt();
           return;
         }
-        rl.setPrompt(chalk10.bold.hex("#818cf8")("tl> "));
+        rl.setPrompt(chalk11.bold.hex("#818cf8")("tl> "));
         const codeToRun = buffer.trim();
         buffer = "";
         if (!codeToRun) {
@@ -43206,7 +44977,7 @@ var replCommand = {
             } else if (ast.statements.length === 1 && !isPrintOrVoidControlExpr(ast.statements[0]) && evalRes.result !== void 0 && evalRes.result !== null) {
               const toStr = runtimeEnv.vars.get("to_string");
               const formatted = typeof toStr === "function" ? toStr(evalRes.result) : String(evalRes.result);
-              console.log(chalk10.dim("\u279C ") + formatted);
+              console.log(chalk11.dim("\u279C ") + formatted);
             }
           } else {
             let execStmts = ast.statements;
@@ -43250,7 +45021,7 @@ var replCommand = {
               }
             }
             if (res.error) {
-              console.error(chalk10.red(`Error: ${res.error}`));
+              console.error(chalk11.red(`Error: ${res.error}`));
             } else {
               for (const stmt of ast.statements) {
                 if (isPersistentSessionStmt(stmt)) {
@@ -43260,7 +45031,7 @@ var replCommand = {
             }
           }
         } catch (err) {
-          console.error(chalk10.red(`Parse error: ${err.message}`));
+          console.error(chalk11.red(`Parse error: ${err.message}`));
         }
         rl.prompt();
       });
@@ -43274,7 +45045,7 @@ var replCommand = {
 // src/cli/commands/docs.ts
 init_stdlibDocs();
 init_terminal();
-import chalk11 from "chalk";
+import chalk12 from "chalk";
 var docsCommand = {
   name: "docs",
   aliases: ["doc"],
@@ -43289,41 +45060,41 @@ var docsCommand = {
   async execute(ctx) {
     const query = ctx.args[0];
     if (!query) {
-      console.log(chalk11.bold.hex("#38bdf8")("\u{1F4DA} TypeLang Standard Library Modules\n"));
+      console.log(chalk12.bold.hex("#38bdf8")("\u{1F4DA} TypeLang Standard Library Modules\n"));
       for (const mod of STDLIB_MODULES) {
         console.log(
-          chalk11.bold.green(`  ${mod.name.padEnd(16)} `) + chalk11.dim(`[${mod.category}] `) + chalk11.gray(mod.tagline)
+          chalk12.bold.green(`  ${mod.name.padEnd(16)} `) + chalk12.dim(`[${mod.category}] `) + chalk12.gray(mod.tagline)
         );
       }
-      console.log(chalk11.dim("\nRun `typelang docs <ModuleName>` to inspect functions and laws."));
+      console.log(chalk12.dim("\nRun `typelang docs <ModuleName>` to inspect functions and laws."));
       return 0;
     }
     const modMatch = STDLIB_MODULES.find((m) => m.name.toLowerCase() === query.toLowerCase() || m.id.toLowerCase() === query.toLowerCase());
     if (modMatch) {
-      console.log(chalk11.bold.hex("#38bdf8")(`
+      console.log(chalk12.bold.hex("#38bdf8")(`
 \u{1F4E6} Module: ${modMatch.name} (${modMatch.category})
 `));
-      console.log(chalk11.gray(modMatch.description) + "\n");
+      console.log(chalk12.gray(modMatch.description) + "\n");
       if (modMatch.typeDefinition) {
-        console.log(chalk11.bold("Type Definition:"));
-        console.log(chalk11.cyan(modMatch.typeDefinition.trim()) + "\n");
+        console.log(chalk12.bold("Type Definition:"));
+        console.log(chalk12.cyan(modMatch.typeDefinition.trim()) + "\n");
       }
       if (modMatch.functions && modMatch.functions.length > 0) {
-        console.log(chalk11.bold(`Functions (${modMatch.functions.length}):`));
+        console.log(chalk12.bold(`Functions (${modMatch.functions.length}):`));
         for (const fn of modMatch.functions) {
-          console.log(chalk11.bold.green(`  ${fn.signature || fn.name}`));
-          console.log(chalk11.dim(`    ${fn.description}`));
+          console.log(chalk12.bold.green(`  ${fn.signature || fn.name}`));
+          console.log(chalk12.dim(`    ${fn.description}`));
           if (fn.example) {
-            console.log(chalk11.gray(`    Example: ${fn.example}`));
+            console.log(chalk12.gray(`    Example: ${fn.example}`));
           }
           console.log("");
         }
       }
       if (modMatch.lawsDoc) {
-        console.log(chalk11.bold("Algebraic / Monadic Laws:"));
+        console.log(chalk12.bold("Algebraic / Monadic Laws:"));
         for (const [law, desc] of Object.entries(modMatch.lawsDoc)) {
           if (desc) {
-            console.log(chalk11.cyan(`  \u2022 ${law}: `) + chalk11.dim(desc));
+            console.log(chalk12.cyan(`  \u2022 ${law}: `) + chalk12.dim(desc));
           }
         }
         console.log("");
@@ -43332,9 +45103,9 @@ var docsCommand = {
     }
     const builtinDoc = getRootBuiltinDoc(query);
     if (builtinDoc) {
-      console.log(chalk11.bold.green(`
+      console.log(chalk12.bold.green(`
 \u2699 Built-in: ${query}`));
-      console.log(chalk11.gray(builtinDoc));
+      console.log(chalk12.gray(builtinDoc));
       return 0;
     }
     const matchingFns = [];
@@ -43346,24 +45117,24 @@ var docsCommand = {
       }
     }
     if (matchingFns.length > 0) {
-      console.log(chalk11.bold.hex("#38bdf8")(`
+      console.log(chalk12.bold.hex("#38bdf8")(`
 \u{1F50D} Found ${matchingFns.length} result(s) for "${query}":
 `));
       for (const { moduleName, fn } of matchingFns) {
-        console.log(chalk11.bold.green(`  ${moduleName}.${fn.signature || fn.name}`));
-        console.log(chalk11.dim(`    ${fn.description}
+        console.log(chalk12.bold.green(`  ${moduleName}.${fn.signature || fn.name}`));
+        console.log(chalk12.dim(`    ${fn.description}
 `));
       }
       return 0;
     }
-    console.log(chalk11.yellow(`${icons.warning} No documentation found for "${query}".`));
-    console.log(chalk11.dim("Run `typelang docs` to list all available standard library modules."));
+    console.log(chalk12.yellow(`${icons.warning} No documentation found for "${query}".`));
+    console.log(chalk12.dim("Run `typelang docs` to list all available standard library modules."));
     return 1;
   }
 };
 
 // src/cli/commands/examples.ts
-import chalk12 from "chalk";
+import chalk13 from "chalk";
 
 // src/lang/examples/01_gadt_eval.ts
 var example01GadtEval = {
@@ -69144,7 +70915,9 @@ init_parser();
 init_core_lower();
 init_core_codegen_llvm();
 init_llvm_interpreter();
+init_evaluator();
 init_terminal();
+init_graphics_runner();
 var examplesCommand = {
   name: "examples",
   aliases: ["ex"],
@@ -69153,34 +70926,60 @@ var examplesCommand = {
   examples: [
     "typelang examples list",
     "typelang examples cat 01",
-    "typelang examples run 01"
+    "typelang examples run 01",
+    "typelang examples run 58 --web",
+    "typelang examples run 58 --headless"
+  ],
+  options: [
+    {
+      name: "engine",
+      type: "string",
+      default: "llvm",
+      choices: ["llvm", "js"],
+      description: 'Execution engine for `examples run`: "llvm" or "js"'
+    },
+    {
+      name: "headless",
+      type: "boolean",
+      description: "Run Raylib/ImGui examples headlessly for 1 frame and exit cleanly"
+    },
+    {
+      name: "web",
+      type: "boolean",
+      description: "Launch an interactive local HTML5 Canvas preview server for Raylib/ImGui examples"
+    },
+    {
+      name: "native",
+      type: "boolean",
+      description: "Compile and launch a native graphics window for Raylib/ImGui examples"
+    }
   ],
   async execute(ctx) {
     const subAction = ctx.args[0] || "list";
     const targetId = ctx.args[1];
     if (subAction === "list") {
-      console.log(chalk12.bold.hex("#38bdf8")("\u{1F4C1} TypeLang Built-in Examples\n"));
+      console.log(chalk13.bold.hex("#38bdf8")("\u{1F4C1} TypeLang Built-in Examples\n"));
       EXAMPLES.forEach((ex, idx) => {
         const numStr = String(idx + 1).padStart(2, "0");
         console.log(
-          chalk12.bold.green(`  [${numStr}] `) + chalk12.white(ex.name) + chalk12.dim(` (${ex.category || "general"})`)
+          chalk13.bold.green(`  [${numStr}] `) + chalk13.white(ex.name) + chalk13.dim(` (${ex.category || "general"})`)
         );
       });
-      console.log(chalk12.dim("\nRun `typelang examples cat <number>` to view source code."));
-      console.log(chalk12.dim("Run `typelang examples run <number>` to execute directly."));
+      console.log(chalk13.dim("\nRun `typelang examples cat <number>` to view source code."));
+      console.log(chalk13.dim("Run `typelang examples run <number>` to execute directly."));
       return 0;
     }
     if (subAction === "cat") {
       if (!targetId) {
-        console.error(chalk12.red(`${icons.error} Error: Specify example number or id (e.g. \`typelang examples cat 1\`)`));
+        console.error(chalk13.red(`${icons.error} Error: Specify example number or id (e.g. \`typelang examples cat 1\`)`));
         return 1;
       }
       const ex = findExample(targetId);
       if (!ex) {
-        console.error(chalk12.red(`${icons.error} Error: Example "${targetId}" not found.`));
+        console.error(chalk13.red(`${icons.error} Error: Example "${targetId}" not found.`));
         return 1;
       }
-      console.log(chalk12.bold.hex("#38bdf8")(`// Example: ${ex.name}
+      console.log(chalk13.bold.hex("#38bdf8")(`// Example: ${ex.name}
 `));
       const code = ex.files && ex.files.length > 0 ? ex.files.map((f) => `// File: ${f.name}
 ${f.content}`).join("\n\n") : ex.code || "";
@@ -69189,21 +70988,42 @@ ${f.content}`).join("\n\n") : ex.code || "";
     }
     if (subAction === "run") {
       if (!targetId) {
-        console.error(chalk12.red(`${icons.error} Error: Specify example number or id (e.g. \`typelang examples run 1\`)`));
+        console.error(chalk13.red(`${icons.error} Error: Specify example number or id (e.g. \`typelang examples run 1\`)`));
         return 1;
       }
       const ex = findExample(targetId);
       if (!ex) {
-        console.error(chalk12.red(`${icons.error} Error: Example "${targetId}" not found.`));
+        console.error(chalk13.red(`${icons.error} Error: Example "${targetId}" not found.`));
         return 1;
       }
-      console.log(chalk12.bold.hex("#38bdf8")(`\u{1F680} Running Example: ${ex.name}...
+      console.log(chalk13.bold.hex("#38bdf8")(`\u{1F680} Running Example: ${ex.name}...
 `));
       const code = ex.files && ex.files.length > 0 ? ex.files.map((f) => `// File: ${f.name}
 ${f.content}`).join("\n\n") : ex.code || "";
       try {
         const tokens = new Lexer(code).tokenize();
         const ast = new Parser(tokens).parseProgram();
+        const gfxExit = await maybeRunGraphicsProgram(ast, ex.name, ctx);
+        if (gfxExit !== null) {
+          return gfxExit;
+        }
+        const engine = String(ctx.flags.engine || "llvm").toLowerCase();
+        if (engine === "js") {
+          let streamed = false;
+          const evaluator = new Evaluator({
+            onStdout: (chunk) => {
+              streamed = true;
+              process.stdout.write(chunk);
+            }
+          });
+          const evalRes = evaluator.evalProgram(ast);
+          if (!streamed) {
+            for (const chunk of evalRes.stdout) {
+              process.stdout.write(chunk);
+            }
+          }
+          return 0;
+        }
         const coreProg = new CoreLowerer().lower(ast);
         const llvmIR = new CoreLLVMCodeGen().generate(coreProg);
         const interpreter = new LLVMInterpreter();
@@ -69214,16 +71034,16 @@ ${f.content}`).join("\n\n") : ex.code || "";
           }
         }
         if (res.error) {
-          console.error(chalk12.red(`${icons.error} Error: ${res.error}`));
+          console.error(chalk13.red(`${icons.error} Error: ${res.error}`));
           return 1;
         }
         return res.exitCode || 0;
       } catch (err) {
-        console.error(chalk12.red(`${icons.error} Execution failed: ${err.message}`));
+        console.error(chalk13.red(`${icons.error} Execution failed: ${err.message}`));
         return 1;
       }
     }
-    console.error(chalk12.red(`${icons.error} Unknown action "${subAction}". Valid actions: list, cat, run`));
+    console.error(chalk13.red(`${icons.error} Unknown action "${subAction}". Valid actions: list, cat, run`));
     return 1;
   }
 };
@@ -69236,14 +71056,15 @@ function findExample(id) {
 }
 
 // src/cli/commands/verify.ts
-import path9 from "path";
-import chalk13 from "chalk";
+import path10 from "path";
+import chalk14 from "chalk";
 
 // src/lang/parity.ts
 init_lexer();
 init_parser();
 init_checker();
 init_evaluator();
+init_codegen_js();
 
 // src/lang/js_runtime.ts
 var JSSandbox = class _JSSandbox {
@@ -70068,34 +71889,34 @@ var SMOKE_IDS = /* @__PURE__ */ new Set([
   "45_typechecker_stress_test"
 ]);
 function formatBackendBadge(label, rep) {
-  if (rep.status === "pass") return chalk13.green(`${label}:ok(${rep.durationMs}ms)`);
-  if (rep.status === "skipped") return chalk13.dim(`${label}:skip`);
-  return chalk13.red(`${label}:FAIL`);
+  if (rep.status === "pass") return chalk14.green(`${label}:ok(${rep.durationMs}ms)`);
+  if (rep.status === "skipped") return chalk14.dim(`${label}:skip`);
+  return chalk14.red(`${label}:FAIL`);
 }
 function printReportDiff(report) {
   const d = report.diff;
   if (!d) return;
-  console.log(chalk13.red(`    Cause (${d.mismatchKind}): ${d.message}`));
+  console.log(chalk14.red(`    Cause (${d.mismatchKind}): ${d.message}`));
   if (d.lineIndex !== void 0) {
-    console.log(chalk13.dim(`    Divergence at line ${d.lineIndex + 1}:`));
+    console.log(chalk14.dim(`    Divergence at line ${d.lineIndex + 1}:`));
     if (d.expected !== void 0) {
-      console.log(chalk13.cyan(`      Expected:  ${JSON.stringify(d.expected)}`));
+      console.log(chalk14.cyan(`      Expected:  ${JSON.stringify(d.expected)}`));
     }
     if (d.evaluator !== void 0) {
-      console.log(chalk13.yellow(`      Evaluator: ${JSON.stringify(d.evaluator)}`));
+      console.log(chalk14.yellow(`      Evaluator: ${JSON.stringify(d.evaluator)}`));
     }
     if (d.js !== void 0) {
-      console.log(chalk13.blue(`      JS:        ${JSON.stringify(d.js)}`));
+      console.log(chalk14.blue(`      JS:        ${JSON.stringify(d.js)}`));
     }
     if (d.llvm !== void 0) {
-      console.log(chalk13.magenta(`      LLVM:      ${JSON.stringify(d.llvm)}`));
+      console.log(chalk14.magenta(`      LLVM:      ${JSON.stringify(d.llvm)}`));
     }
   } else {
     const maxPreview = 4;
     if (report.evaluator.lines.length > 0 || report.js.lines.length > 0 || report.llvm.lines.length > 0) {
-      console.log(chalk13.yellow(`      Evaluator (${report.evaluator.lines.length}L): ${JSON.stringify(report.evaluator.lines.slice(0, maxPreview))}`));
-      console.log(chalk13.blue(`      JS        (${report.js.lines.length}L): ${JSON.stringify(report.js.lines.slice(0, maxPreview))}`));
-      console.log(chalk13.magenta(`      LLVM      (${report.llvm.lines.length}L): ${JSON.stringify(report.llvm.lines.slice(0, maxPreview))}`));
+      console.log(chalk14.yellow(`      Evaluator (${report.evaluator.lines.length}L): ${JSON.stringify(report.evaluator.lines.slice(0, maxPreview))}`));
+      console.log(chalk14.blue(`      JS        (${report.js.lines.length}L): ${JSON.stringify(report.js.lines.slice(0, maxPreview))}`));
+      console.log(chalk14.magenta(`      LLVM      (${report.llvm.lines.length}L): ${JSON.stringify(report.llvm.lines.slice(0, maxPreview))}`));
     }
   }
 }
@@ -70163,7 +71984,7 @@ var verifyCommand = {
         if (isJson) {
           console.log(JSON.stringify({ total: 0, passed: 0, failed: 0, durationMs: 0, reports: [] }, null, 2));
         } else {
-          console.error(chalk13.red(`${icons.error} No examples matched filter "${filterRaw}".`));
+          console.error(chalk14.red(`${icons.error} No examples matched filter "${filterRaw}".`));
         }
         return 1;
       }
@@ -70187,22 +72008,22 @@ var verifyCommand = {
         );
         return failedCount > 0 ? 1 : 0;
       }
-      console.log(chalk13.bold.hex("#38bdf8")(`
+      console.log(chalk14.bold.hex("#38bdf8")(`
 TypeLang 3-Way Codegen Parity Verification (${reports.length} examples)
 `));
       for (const r of reports) {
-        const icon = r.passed ? chalk13.green(icons.success) : chalk13.red(icons.error);
-        const kindTag = chalk13.dim(`[${r.kind}]`);
+        const icon = r.passed ? chalk14.green(icons.success) : chalk14.red(icons.error);
+        const kindTag = chalk14.dim(`[${r.kind}]`);
         const badges = [
           formatBackendBadge("EV", r.evaluator),
           formatBackendBadge("JS", r.js),
           formatBackendBadge("LLVM", r.llvm)
         ].join("  ");
-        console.log(`  ${icon} ${kindTag} ${chalk13.bold(r.name)}  ${badges}`);
+        console.log(`  ${icon} ${kindTag} ${chalk14.bold(r.name)}  ${badges}`);
         if (!r.passed) {
           printReportDiff(r);
         } else if (isVerbose && r.kind === "console" && r.llvm.lines.length > 0) {
-          console.log(chalk13.dim(`    stdout (${r.llvm.lines.length}L): ${r.llvm.lines.slice(0, 3).join(" | ")}`));
+          console.log(chalk14.dim(`    stdout (${r.llvm.lines.length}L): ${r.llvm.lines.slice(0, 3).join(" | ")}`));
         }
       }
       const consoleCount = reports.filter((r) => r.kind === "console").length;
@@ -70211,7 +72032,7 @@ TypeLang 3-Way Codegen Parity Verification (${reports.length} examples)
       const elapsed2 = formatTime(totalDurationMs);
       if (failedCount > 0) {
         console.log(
-          chalk13.red(
+          chalk14.red(
             `
 ${icons.error} Parity verification failed: ${failedCount}/${reports.length} mismatch(es) (${elapsed2}).`
           )
@@ -70219,7 +72040,7 @@ ${icons.error} Parity verification failed: ${failedCount}/${reports.length} mism
         return 1;
       }
       console.log(
-        chalk13.green(
+        chalk14.green(
           `
 ${icons.success} All ${passedCount}/${reports.length} examples passed parity (${consoleCount} console 3-way, ${domCount} dom codegen, ${errorCount} error checks) in ${elapsed2}.`
         )
@@ -70232,7 +72053,7 @@ ${icons.success} All ${passedCount}/${reports.length} examples passed parity (${
     let report;
     if (evalCode !== void 0) {
       if (evalCode.length === 0) {
-        console.error(chalk13.red(`${icons.error} Error: Empty inline code supplied to -e.`));
+        console.error(chalk14.red(`${icons.error} Error: Empty inline code supplied to -e.`));
         return 1;
       }
       report = verifyProgramParity(evalCode, { id: "inline", name: label });
@@ -70241,10 +72062,10 @@ ${icons.success} All ${passedCount}/${reports.length} examples passed parity (${
       try {
         proj = compileCliProject(ctx.cwd, filePath);
       } catch (err) {
-        console.error(chalk13.red(`${icons.error} ${err?.message || String(err)}`));
+        console.error(chalk14.red(`${icons.error} ${err?.message || String(err)}`));
         return 1;
       }
-      label = path9.relative(ctx.cwd, proj.entryPath) || path9.basename(proj.entryPath);
+      label = path10.relative(ctx.cwd, proj.entryPath) || path10.basename(proj.entryPath);
       const allSources = proj.records.length > 0 ? proj.records.map((r) => proj.host.readFile(r.filePath) ?? "").join("\n") : proj.host.readFile(proj.entryPath) ?? "";
       const errorDiags = proj.diagnostics.filter((d) => d.severity === "error");
       report = verifyCheckedAstParity(
@@ -70260,7 +72081,7 @@ ${icons.success} All ${passedCount}/${reports.length} examples passed parity (${
       return report.passed ? 0 : 1;
     }
     const elapsed = formatTime(report.durationMs);
-    console.log(chalk13.bold.hex("#38bdf8")(`
+    console.log(chalk14.bold.hex("#38bdf8")(`
 Parity Report: ${label} [${report.kind}] (${elapsed})`));
     console.log(`  Evaluator : ${formatBackendBadge("EV", report.evaluator)} (${report.evaluator.lines.length} lines)`);
     console.log(`  JavaScript: ${formatBackendBadge("JS", report.js)} (${report.js.lines.length} lines)`);
@@ -70268,23 +72089,23 @@ Parity Report: ${label} [${report.kind}] (${elapsed})`));
     if (!report.passed) {
       console.log("");
       printReportDiff(report);
-      console.log(chalk13.red(`
+      console.log(chalk14.red(`
 ${icons.error} Parity verification failed for ${label}.`));
       return 1;
     }
     if (report.kind === "console") {
       const linesToShow = isVerbose ? report.llvm.lines : report.llvm.lines.slice(0, 8);
       if (linesToShow.length > 0) {
-        console.log(chalk13.dim("\n  Synchronized stdout:"));
+        console.log(chalk14.dim("\n  Synchronized stdout:"));
         for (const l of linesToShow) {
           console.log(`    ${l}`);
         }
         if (!isVerbose && report.llvm.lines.length > linesToShow.length) {
-          console.log(chalk13.dim(`    ... (${report.llvm.lines.length - linesToShow.length} more line(s))`));
+          console.log(chalk14.dim(`    ... (${report.llvm.lines.length - linesToShow.length} more line(s))`));
         }
       }
     }
-    console.log(chalk13.green(`
+    console.log(chalk14.green(`
 ${icons.success} All backends agree for ${label}.`));
     return 0;
   }
@@ -70294,10 +72115,10 @@ ${icons.success} All backends agree for ${label}.`));
 init_manifest();
 init_version();
 init_terminal();
-import fs8 from "fs";
-import path10 from "path";
+import fs9 from "fs";
+import path11 from "path";
 import readline3 from "readline";
-import chalk14 from "chalk";
+import chalk15 from "chalk";
 function askPrompt(rl, question) {
   return new Promise((resolve) => {
     rl.question(question, (answer) => resolve(answer.trim()));
@@ -70306,16 +72127,16 @@ function askPrompt(rl, question) {
 function findExistingEntrypoint(cwd) {
   const candidates = ["src/main.tl", "main.tl", "src/index.tl", "index.tl", "app.tl"];
   for (const rel of candidates) {
-    if (fs8.existsSync(path10.join(cwd, rel))) {
+    if (fs9.existsSync(path11.join(cwd, rel))) {
       return rel;
     }
   }
   try {
-    const entries = fs8.readdirSync(cwd);
+    const entries = fs9.readdirSync(cwd);
     const tlFile = entries.find((e) => e.endsWith(".tl") || e.endsWith(".typelang"));
     if (tlFile) return tlFile;
-    if (fs8.existsSync(path10.join(cwd, "src"))) {
-      const srcFiles = fs8.readdirSync(path10.join(cwd, "src"));
+    if (fs9.existsSync(path11.join(cwd, "src"))) {
+      const srcFiles = fs9.readdirSync(path11.join(cwd, "src"));
       const srcTl = srcFiles.find((e) => e.endsWith(".tl") || e.endsWith(".typelang"));
       if (srcTl) return `src/${srcTl}`;
     }
@@ -70367,13 +72188,13 @@ var initCommand = {
   ],
   async execute(ctx) {
     const cwd = ctx.cwd;
-    const defaultPkgName = (path10.basename(cwd) || "typelang-app").toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") || "typelang-app";
-    const existingManifest = MANIFEST_FILENAMES.find((f) => fs8.existsSync(path10.join(cwd, f)));
+    const defaultPkgName = (path11.basename(cwd) || "typelang-app").toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") || "typelang-app";
+    const existingManifest = MANIFEST_FILENAMES.find((f) => fs9.existsSync(path11.join(cwd, f)));
     if (existingManifest && !ctx.flags.force) {
       console.error(
-        chalk14.red(`${icons.error} Project already initialized: found '${existingManifest}' in ${cwd}.`)
+        chalk15.red(`${icons.error} Project already initialized: found '${existingManifest}' in ${cwd}.`)
       );
-      console.log(chalk14.dim("Pass `--force` to regenerate the project manifest."));
+      console.log(chalk15.dim("Pass `--force` to regenerate the project manifest."));
       return 1;
     }
     const detectedEntry = findExistingEntrypoint(cwd);
@@ -70386,27 +72207,27 @@ var initCommand = {
     let configureAlias = true;
     const nonInteractive = Boolean(ctx.flags.yes) || !process.stdin.isTTY;
     if (!nonInteractive) {
-      console.log(chalk14.bold.hex("#38bdf8")("\nTypeLang Project Setup\n"));
+      console.log(chalk15.bold.hex("#38bdf8")("\nTypeLang Project Setup\n"));
       const rl = readline3.createInterface({ input: process.stdin, output: process.stdout });
       try {
         if (!formatArg) {
           const fmtAns = await askPrompt(
             rl,
-            `Manifest format ${chalk14.dim("[1] typelang.toml (default) / [2] typelang.jsonc (JSONC with comments)")}: `
+            `Manifest format ${chalk15.dim("[1] typelang.toml (default) / [2] typelang.jsonc (JSONC with comments)")}: `
           );
           if (fmtAns === "2" || fmtAns.toLowerCase() === "jsonc" || fmtAns.toLowerCase() === "json") {
             format = "jsonc";
           }
         }
         if (!ctx.flags.name) {
-          const nameAns = await askPrompt(rl, `Package name ${chalk14.dim(`(${pkgName})`)}: `);
+          const nameAns = await askPrompt(rl, `Package name ${chalk15.dim(`(${pkgName})`)}: `);
           if (nameAns) pkgName = nameAns;
         }
         if (!ctx.flags.entry) {
-          const entryAns = await askPrompt(rl, `Entry file ${chalk14.dim(`(${entry})`)}: `);
+          const entryAns = await askPrompt(rl, `Entry file ${chalk15.dim(`(${entry})`)}: `);
           if (entryAns) entry = entryAns;
         }
-        const aliasAns = await askPrompt(rl, `Enable @/* -> src/* path alias? ${chalk14.dim("(Y/n)")}: `);
+        const aliasAns = await askPrompt(rl, `Enable @/* -> src/* path alias? ${chalk15.dim("(Y/n)")}: `);
         if (aliasAns.toLowerCase() === "n" || aliasAns.toLowerCase() === "no") {
           configureAlias = false;
         }
@@ -70415,10 +72236,10 @@ var initCommand = {
       }
     }
     const manifestFilename = format === "toml" ? "typelang.toml" : "typelang.jsonc";
-    const manifestPath = path10.join(cwd, manifestFilename);
+    const manifestPath = path11.join(cwd, manifestFilename);
     const pathsMap = {};
     if (configureAlias) {
-      const entryDir = path10.posix.dirname(entry.replace(/\\/g, "/"));
+      const entryDir = path11.posix.dirname(entry.replace(/\\/g, "/"));
       const aliasTarget = entryDir === "." ? "*" : `${entryDir}/*`;
       pathsMap["@/*"] = aliasTarget;
     }
@@ -70431,15 +72252,15 @@ var initCommand = {
       dependencies: {}
     };
     const manifestContent = format === "toml" ? stringifyTomlManifest(manifest, true) : stringifyJsoncManifest(manifest, true);
-    fs8.writeFileSync(manifestPath, manifestContent, "utf8");
+    fs9.writeFileSync(manifestPath, manifestContent, "utf8");
     const createdFiles = [manifestFilename];
-    if (!hasExistingSources && !fs8.existsSync(path10.join(cwd, entry))) {
-      const entryAbs = path10.join(cwd, entry);
-      const entryDir = path10.dirname(entryAbs);
-      fs8.mkdirSync(entryDir, { recursive: true });
-      const helperPath = path10.join(entryDir, "greet.tl");
-      if (!fs8.existsSync(helperPath)) {
-        fs8.writeFileSync(
+    if (!hasExistingSources && !fs9.existsSync(path11.join(cwd, entry))) {
+      const entryAbs = path11.join(cwd, entry);
+      const entryDir = path11.dirname(entryAbs);
+      fs9.mkdirSync(entryDir, { recursive: true });
+      const helperPath = path11.join(entryDir, "greet.tl");
+      if (!fs9.existsSync(helperPath)) {
+        fs9.writeFileSync(
           helperPath,
           `/// Greeting helper exported from greet module
 export function greet(name: string): string {
@@ -70448,10 +72269,10 @@ export function greet(name: string): string {
 `,
           "utf8"
         );
-        createdFiles.push(path10.relative(cwd, helperPath));
+        createdFiles.push(path11.relative(cwd, helperPath));
       }
       const importPath = configureAlias ? "@/greet" : "./greet";
-      fs8.writeFileSync(
+      fs9.writeFileSync(
         entryAbs,
         `import { greet } from "${importPath}";
 
@@ -70459,33 +72280,33 @@ println(greet("${pkgName}"));
 `,
         "utf8"
       );
-      createdFiles.push(path10.relative(cwd, entryAbs));
+      createdFiles.push(path11.relative(cwd, entryAbs));
     }
-    console.log(chalk14.green(`
-${icons.success} Initialized TypeLang project `) + chalk14.bold(pkgName));
+    console.log(chalk15.green(`
+${icons.success} Initialized TypeLang project `) + chalk15.bold(pkgName));
     for (const f of createdFiles) {
-      console.log(`  ${icons.bullet} Created ${chalk14.cyan(f)}`);
+      console.log(`  ${icons.bullet} Created ${chalk15.cyan(f)}`);
     }
     if (hasExistingSources) {
-      console.log(chalk14.dim(`  Existing source files preserved (entry set to '${entry}').`));
+      console.log(chalk15.dim(`  Existing source files preserved (entry set to '${entry}').`));
     }
-    console.log(chalk14.dim("\nNext steps:"));
-    console.log(chalk14.dim("  typelang run                         # Type-check and run entrypoint"));
-    console.log(chalk14.dim("  typelang check                       # Validate types across all imported files"));
-    console.log(chalk14.dim("  typelang install <github.com/u/repo> # Add & lock a Git dependency"));
+    console.log(chalk15.dim("\nNext steps:"));
+    console.log(chalk15.dim("  typelang run                         # Type-check and run entrypoint"));
+    console.log(chalk15.dim("  typelang check                       # Validate types across all imported files"));
+    console.log(chalk15.dim("  typelang install <github.com/u/repo> # Add & lock a Git dependency"));
     return 0;
   }
 };
 
 // src/cli/commands/install.ts
-import path12 from "path";
-import chalk15 from "chalk";
+import path13 from "path";
+import chalk16 from "chalk";
 
 // src/cli/package_manager.ts
 init_workspace();
 init_manifest();
-import fs9 from "fs";
-import path11 from "path";
+import fs10 from "fs";
+import path12 from "path";
 import crypto from "crypto";
 import { execFileSync } from "child_process";
 var INTEGRITY_MARKER = ".typelang-integrity";
@@ -70552,24 +72373,24 @@ function resolveRemoteRefToCommit(cloneUrl, requestedRef) {
   return headSha.toLowerCase();
 }
 function assertPathInside(parentDir, candidate, label) {
-  const resolvedParent = path11.resolve(parentDir);
-  const resolvedCandidate = path11.resolve(candidate);
-  if (resolvedCandidate !== resolvedParent && !resolvedCandidate.startsWith(resolvedParent + path11.sep)) {
+  const resolvedParent = path12.resolve(parentDir);
+  const resolvedCandidate = path12.resolve(candidate);
+  if (resolvedCandidate !== resolvedParent && !resolvedCandidate.startsWith(resolvedParent + path12.sep)) {
     throw new Error(`Unsafe ${label} path traversal detected: '${candidate}' escapes '${parentDir}'.`);
   }
   return resolvedCandidate;
 }
 function copyDirectoryClean(srcDir, dstDir) {
-  fs9.mkdirSync(dstDir, { recursive: true });
-  const entries = fs9.readdirSync(srcDir, { withFileTypes: true });
+  fs10.mkdirSync(dstDir, { recursive: true });
+  const entries = fs10.readdirSync(srcDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name === ".git" || entry.name === "node_modules") continue;
-    const srcPath = path11.join(srcDir, entry.name);
-    const dstPath = path11.join(dstDir, entry.name);
+    const srcPath = path12.join(srcDir, entry.name);
+    const dstPath = path12.join(dstDir, entry.name);
     if (entry.isDirectory()) {
       copyDirectoryClean(srcPath, dstPath);
     } else if (entry.isFile()) {
-      fs9.copyFileSync(srcPath, dstPath);
+      fs10.copyFileSync(srcPath, dstPath);
     }
   }
 }
@@ -70588,16 +72409,16 @@ function ensureCachedSnapshot(cacheRoot, canonical, cloneUrl, requestedRef, lock
     commit = resolveRemoteRefToCommit(cloneUrl, requestedRef);
   }
   const isShortSha = requestedRef?.kind === "rev" && /^[0-9a-f]{7,39}$/i.test(requestedRef.value) && !lockedCommit;
-  const commitDir = !isShortSha ? assertPathInside(cacheRoot, path11.join(cacheRoot, ...safeCanonicalSegments, commit), "cache snapshot") : null;
-  if (commitDir && fs9.existsSync(commitDir)) {
-    const actualIntegrity = computeDirectorySha256(fs9, path11, crypto, commitDir);
+  const commitDir = !isShortSha ? assertPathInside(cacheRoot, path12.join(cacheRoot, ...safeCanonicalSegments, commit), "cache snapshot") : null;
+  if (commitDir && fs10.existsSync(commitDir)) {
+    const actualIntegrity = computeDirectorySha256(fs10, path12, crypto, commitDir);
     if (expectedIntegrity && actualIntegrity !== expectedIntegrity) {
       if (offline) {
         throw new Error(
           `Integrity check failed in offline mode for cached package '${canonical}@${commit.slice(0, 7)}'. Expected ${expectedIntegrity}, got ${actualIntegrity}.`
         );
       }
-      fs9.rmSync(commitDir, { recursive: true, force: true });
+      fs10.rmSync(commitDir, { recursive: true, force: true });
     } else {
       return {
         snapshotDir: commitDir,
@@ -70613,9 +72434,9 @@ function ensureCachedSnapshot(cacheRoot, canonical, cloneUrl, requestedRef, lock
     );
   }
   const safeUrl = validateGitCloneUrl(cloneUrl);
-  const stagingRoot = path11.join(cacheRoot, ".staging");
-  fs9.mkdirSync(stagingRoot, { recursive: true });
-  const tempCloneDir = fs9.mkdtempSync(path11.join(stagingRoot, "git-"));
+  const stagingRoot = path12.join(cacheRoot, ".staging");
+  fs10.mkdirSync(stagingRoot, { recursive: true });
+  const tempCloneDir = fs10.mkdtempSync(path12.join(stagingRoot, "git-"));
   try {
     runGit(["clone", "--quiet", safeUrl, tempCloneDir]);
     const targetRev = isShortSha ? requestedRef.value : commit;
@@ -70626,25 +72447,25 @@ function ensureCachedSnapshot(cacheRoot, canonical, cloneUrl, requestedRef, lock
     const resolvedFullSha = runGit(["rev-parse", "HEAD"], tempCloneDir).toLowerCase();
     const finalDir = assertPathInside(
       cacheRoot,
-      path11.join(cacheRoot, ...safeCanonicalSegments, resolvedFullSha),
+      path12.join(cacheRoot, ...safeCanonicalSegments, resolvedFullSha),
       "cache snapshot"
     );
-    const tempExportDir = fs9.mkdtempSync(path11.join(stagingRoot, "snap-"));
+    const tempExportDir = fs10.mkdtempSync(path12.join(stagingRoot, "snap-"));
     try {
       copyDirectoryClean(tempCloneDir, tempExportDir);
-      const integrity = computeDirectorySha256(fs9, path11, crypto, tempExportDir);
+      const integrity = computeDirectorySha256(fs10, path12, crypto, tempExportDir);
       if (expectedIntegrity && integrity !== expectedIntegrity) {
         throw new Error(
           `Fetched package '${canonical}@${resolvedFullSha.slice(0, 7)}' failed lockfile integrity check! Expected ${expectedIntegrity}, got ${integrity}.`
         );
       }
-      fs9.writeFileSync(path11.join(tempExportDir, INTEGRITY_MARKER), `${integrity}
+      fs10.writeFileSync(path12.join(tempExportDir, INTEGRITY_MARKER), `${integrity}
 `, "utf8");
-      fs9.mkdirSync(path11.dirname(finalDir), { recursive: true });
-      if (fs9.existsSync(finalDir)) {
-        fs9.rmSync(finalDir, { recursive: true, force: true });
+      fs10.mkdirSync(path12.dirname(finalDir), { recursive: true });
+      if (fs10.existsSync(finalDir)) {
+        fs10.rmSync(finalDir, { recursive: true, force: true });
       }
-      fs9.renameSync(tempExportDir, finalDir);
+      fs10.renameSync(tempExportDir, finalDir);
       return {
         snapshotDir: finalDir,
         commit: resolvedFullSha,
@@ -70652,12 +72473,12 @@ function ensureCachedSnapshot(cacheRoot, canonical, cloneUrl, requestedRef, lock
         status: "fetched"
       };
     } finally {
-      if (fs9.existsSync(tempExportDir)) {
-        fs9.rmSync(tempExportDir, { recursive: true, force: true });
+      if (fs10.existsSync(tempExportDir)) {
+        fs10.rmSync(tempExportDir, { recursive: true, force: true });
       }
     }
   } finally {
-    fs9.rmSync(tempCloneDir, { recursive: true, force: true });
+    fs10.rmSync(tempCloneDir, { recursive: true, force: true });
   }
 }
 function buildDependencySpecFromInstallFlags(opts) {
@@ -70692,8 +72513,8 @@ async function installProjectDependencies(opts) {
     );
   }
   const rootDir = manifestRes.rootDir;
-  const lockfilePath = path11.join(rootDir, LOCKFILE_FILENAME);
-  const existingLockfile = fs9.existsSync(lockfilePath) ? parseLockfile(fs9.readFileSync(lockfilePath, "utf8")) : { version: 1, packages: {} };
+  const lockfilePath = path12.join(rootDir, LOCKFILE_FILENAME);
+  const existingLockfile = fs10.existsSync(lockfilePath) ? parseLockfile(fs10.readFileSync(lockfilePath, "utf8")) : { version: 1, packages: {} };
   if (opts.frozenLockfile && opts.packageSpec) {
     throw new Error("Cannot add a new dependency when `--frozen-lockfile` is enabled.");
   }
@@ -70725,7 +72546,7 @@ async function installProjectDependencies(opts) {
     throw new Error("Unable to determine global TypeLang cache directory (~/.typelang/cache/git).");
   }
   const useVendor = Boolean(opts.vendor || manifest.vendor);
-  const vendorRoot = path11.join(rootDir, "vendor");
+  const vendorRoot = path12.join(rootDir, "vendor");
   const nextPackages = {};
   const events = [];
   const visitedCanonicals = /* @__PURE__ */ new Set();
@@ -70746,13 +72567,13 @@ async function installProjectDependencies(opts) {
           `Frozen lockfile mismatch for '${alias}' (${canonical}). Update ${LOCKFILE_FILENAME} locally with \`typelang install\`.`
         );
       }
-      const vendoredPkgDir = assertPathInside(vendorRoot, path11.join(vendorRoot, ...canonical.split("/")), "vendor dir");
+      const vendoredPkgDir = assertPathInside(vendorRoot, path12.join(vendorRoot, ...canonical.split("/")), "vendor dir");
       let resolvedDir = "";
       let resolvedCommit = "";
       let resolvedIntegrity = "";
       let eventStatus = "cached";
-      if (opts.offline && priorLocked && fs9.existsSync(vendoredPkgDir)) {
-        const vendoredIntegrity = computeDirectorySha256(fs9, path11, crypto, vendoredPkgDir);
+      if (opts.offline && priorLocked && fs10.existsSync(vendoredPkgDir)) {
+        const vendoredIntegrity = computeDirectorySha256(fs10, path12, crypto, vendoredPkgDir);
         if (vendoredIntegrity !== priorLocked.integrity) {
           throw new Error(
             `Integrity mismatch for vendored package '${canonical}'. Expected ${priorLocked.integrity}, got ${vendoredIntegrity}.`
@@ -70779,16 +72600,16 @@ async function installProjectDependencies(opts) {
       }
       if (useVendor) {
         if (resolvedDir !== vendoredPkgDir) {
-          if (fs9.existsSync(vendoredPkgDir)) {
-            fs9.rmSync(vendoredPkgDir, { recursive: true, force: true });
+          if (fs10.existsSync(vendoredPkgDir)) {
+            fs10.rmSync(vendoredPkgDir, { recursive: true, force: true });
           }
           copyDirectoryClean(resolvedDir, vendoredPkgDir);
-          fs9.writeFileSync(path11.join(vendoredPkgDir, INTEGRITY_MARKER), `${resolvedIntegrity}
+          fs10.writeFileSync(path12.join(vendoredPkgDir, INTEGRITY_MARKER), `${resolvedIntegrity}
 `, "utf8");
         }
         eventStatus = "vendored";
       }
-      const depSubRoot = parsed.subdir ? assertPathInside(resolvedDir, path11.join(resolvedDir, parsed.subdir), "subdir") : resolvedDir;
+      const depSubRoot = parsed.subdir ? assertPathInside(resolvedDir, path12.join(resolvedDir, parsed.subdir), "subdir") : resolvedDir;
       const depHost = new NodeSystemHost(void 0, void 0, cacheRoot);
       const transitiveDepsMap = {};
       let nestedManifest;
@@ -70832,10 +72653,10 @@ async function installProjectDependencies(opts) {
     packages: nextPackages
   };
   if (pendingManifestWrite !== null) {
-    fs9.writeFileSync(manifestRes.filePath, pendingManifestWrite, "utf8");
+    fs10.writeFileSync(manifestRes.filePath, pendingManifestWrite, "utf8");
   }
   if (!opts.frozenLockfile) {
-    fs9.writeFileSync(lockfilePath, stringifyLockfile(nextLockfile), "utf8");
+    fs10.writeFileSync(lockfilePath, stringifyLockfile(nextLockfile), "utf8");
   }
   return {
     manifestPath: manifestRes.filePath,
@@ -70846,12 +72667,12 @@ async function installProjectDependencies(opts) {
   };
 }
 function pruneUnreferencedVendorDirs(vendorRoot, keepCanonicals) {
-  if (!fs9.existsSync(vendorRoot)) return;
+  if (!fs10.existsSync(vendorRoot)) return;
   const walk = (dir, relPrefix) => {
-    const entries = fs9.readdirSync(dir, { withFileTypes: true });
+    const entries = fs10.readdirSync(dir, { withFileTypes: true });
     let hasKeptChild = false;
     for (const entry of entries) {
-      const abs = path11.join(dir, entry.name);
+      const abs = path12.join(dir, entry.name);
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       if (keepCanonicals.has(rel)) {
         hasKeptChild = true;
@@ -70860,7 +72681,7 @@ function pruneUnreferencedVendorDirs(vendorRoot, keepCanonicals) {
       if (entry.isDirectory()) {
         const subKept = walk(abs, rel);
         if (!subKept) {
-          fs9.rmSync(abs, { recursive: true, force: true });
+          fs10.rmSync(abs, { recursive: true, force: true });
         } else {
           hasKeptChild = true;
         }
@@ -70879,8 +72700,8 @@ async function updateProjectDependencies(opts) {
     );
   }
   const rootDir = manifestRes.rootDir;
-  const lockfilePath = path11.join(rootDir, LOCKFILE_FILENAME);
-  const oldLockfile = fs9.existsSync(lockfilePath) ? parseLockfile(fs9.readFileSync(lockfilePath, "utf8")) : { version: 1, packages: {} };
+  const lockfilePath = path12.join(rootDir, LOCKFILE_FILENAME);
+  const oldLockfile = fs10.existsSync(lockfilePath) ? parseLockfile(fs10.readFileSync(lockfilePath, "utf8")) : { version: 1, packages: {} };
   const manifest = manifestRes.manifest;
   const deps = manifest.dependencies || {};
   const targetFilter = opts.targets && opts.targets.length > 0 ? new Set(opts.targets) : null;
@@ -70902,8 +72723,8 @@ async function updateProjectDependencies(opts) {
       Object.entries(oldLockfile.packages).filter(([k]) => !refreshCanonicals.has(k))
     )
   };
-  if (fs9.existsSync(lockfilePath)) {
-    fs9.writeFileSync(lockfilePath, stringifyLockfile(seedLock), "utf8");
+  if (fs10.existsSync(lockfilePath)) {
+    fs10.writeFileSync(lockfilePath, stringifyLockfile(seedLock), "utf8");
   }
   let installRes;
   try {
@@ -70915,7 +72736,7 @@ async function updateProjectDependencies(opts) {
     });
   } catch (err) {
     if (Object.keys(oldLockfile.packages).length > 0) {
-      fs9.writeFileSync(lockfilePath, stringifyLockfile(oldLockfile), "utf8");
+      fs10.writeFileSync(lockfilePath, stringifyLockfile(oldLockfile), "utf8");
     }
     throw err;
   }
@@ -70933,7 +72754,7 @@ async function updateProjectDependencies(opts) {
   });
   if (installRes.vendored) {
     const reachable = collectReachableCanonicals(manifest, installRes.lockfile);
-    pruneUnreferencedVendorDirs(path11.join(rootDir, "vendor"), reachable);
+    pruneUnreferencedVendorDirs(path12.join(rootDir, "vendor"), reachable);
   }
   return {
     manifestPath: installRes.manifestPath,
@@ -70962,12 +72783,12 @@ async function removeProjectDependency(opts) {
   } catch {
     removedCanonical = void 0;
   }
-  fs9.writeFileSync(manifestRes.filePath, updatedText, "utf8");
+  fs10.writeFileSync(manifestRes.filePath, updatedText, "utf8");
   const rootDir = manifestRes.rootDir;
-  const lockfilePath = path11.join(rootDir, LOCKFILE_FILENAME);
+  const lockfilePath = path12.join(rootDir, LOCKFILE_FILENAME);
   const prunedCanonicals = [];
-  if (opts.prune !== false && fs9.existsSync(lockfilePath)) {
-    const lockfile = parseLockfile(fs9.readFileSync(lockfilePath, "utf8"));
+  if (opts.prune !== false && fs10.existsSync(lockfilePath)) {
+    const lockfile = parseLockfile(fs10.readFileSync(lockfilePath, "utf8"));
     const nextManifest = {
       ...manifestRes.manifest,
       dependencies: Object.fromEntries(
@@ -70983,8 +72804,8 @@ async function removeProjectDependency(opts) {
         prunedCanonicals.push(k);
       }
     }
-    fs9.writeFileSync(lockfilePath, stringifyLockfile({ version: 1, packages: nextPackages }), "utf8");
-    pruneUnreferencedVendorDirs(path11.join(rootDir, "vendor"), reachable);
+    fs10.writeFileSync(lockfilePath, stringifyLockfile({ version: 1, packages: nextPackages }), "utf8");
+    pruneUnreferencedVendorDirs(path12.join(rootDir, "vendor"), reachable);
   }
   return {
     manifestPath: manifestRes.filePath,
@@ -71003,8 +72824,8 @@ async function checkOutdatedDependencies(opts) {
     );
   }
   const rootDir = manifestRes.rootDir;
-  const lockfilePath = path11.join(rootDir, LOCKFILE_FILENAME);
-  const lockfile = fs9.existsSync(lockfilePath) ? parseLockfile(fs9.readFileSync(lockfilePath, "utf8")) : { version: 1, packages: {} };
+  const lockfilePath = path12.join(rootDir, LOCKFILE_FILENAME);
+  const lockfile = fs10.existsSync(lockfilePath) ? parseLockfile(fs10.readFileSync(lockfilePath, "utf8")) : { version: 1, packages: {} };
   const entries = [];
   for (const [alias, spec] of Object.entries(manifestRes.manifest.dependencies || {})) {
     const parsed = parseGitDependencySpec(spec);
@@ -71117,41 +72938,41 @@ var installCommand = {
         verbose: Boolean(ctx.flags.verbose)
       });
       const elapsed = formatTime(performance.now() - startTime);
-      const manifestName = path12.basename(res.manifestPath);
+      const manifestName = path13.basename(res.manifestPath);
       if (res.events.length === 0) {
         console.log(
-          chalk15.green(`${icons.success} All dependencies up to date`) + chalk15.dim(` (${manifestName}, ${elapsed})`)
+          chalk16.green(`${icons.success} All dependencies up to date`) + chalk16.dim(` (${manifestName}, ${elapsed})`)
         );
         return 0;
       }
-      console.log(chalk15.bold.hex("#38bdf8")(`
+      console.log(chalk16.bold.hex("#38bdf8")(`
 Resolved ${res.events.length} package(s) [${manifestName}]
 `));
       for (const ev of res.events) {
-        const badge = ev.status === "fetched" ? chalk15.cyan("[fetched]") : ev.status === "vendored" ? chalk15.magenta("[vendored]") : ev.status === "verified" ? chalk15.green("[verified]") : chalk15.dim("[cached]");
-        const aliasPart = ev.alias ? chalk15.bold(`${ev.alias} -> `) : "";
+        const badge = ev.status === "fetched" ? chalk16.cyan("[fetched]") : ev.status === "vendored" ? chalk16.magenta("[vendored]") : ev.status === "verified" ? chalk16.green("[verified]") : chalk16.dim("[cached]");
+        const aliasPart = ev.alias ? chalk16.bold(`${ev.alias} -> `) : "";
         const shaShort = ev.commit.slice(0, 7);
-        console.log(`  ${badge} ${aliasPart}${ev.canonical} ${chalk15.dim(`@${shaShort}`)}`);
+        console.log(`  ${badge} ${aliasPart}${ev.canonical} ${chalk16.dim(`@${shaShort}`)}`);
         if (ctx.flags.verbose) {
-          console.log(chalk15.dim(`           commit: ${ev.commit}`));
-          console.log(chalk15.dim(`           integrity: ${ev.integrity}`));
+          console.log(chalk16.dim(`           commit: ${ev.commit}`));
+          console.log(chalk16.dim(`           integrity: ${ev.integrity}`));
         }
       }
       console.log(
-        chalk15.green(`
-${icons.success} Updated typelang.lock`) + (res.vendored ? chalk15.dim(" & synced ./vendor/") : "") + chalk15.dim(` in ${elapsed}`)
+        chalk16.green(`
+${icons.success} Updated typelang.lock`) + (res.vendored ? chalk16.dim(" & synced ./vendor/") : "") + chalk16.dim(` in ${elapsed}`)
       );
       return 0;
     } catch (err) {
-      console.error(chalk15.red(`${icons.error} Install failed: ${err?.message || String(err)}`));
+      console.error(chalk16.red(`${icons.error} Install failed: ${err?.message || String(err)}`));
       return 1;
     }
   }
 };
 
 // src/cli/commands/update.ts
-import path13 from "path";
-import chalk16 from "chalk";
+import path14 from "path";
+import chalk17 from "chalk";
 init_terminal();
 var updateCommand = {
   name: "update",
@@ -71185,35 +73006,35 @@ var updateCommand = {
         verbose: Boolean(ctx.flags.verbose)
       });
       const elapsed = formatTime(performance.now() - startTime);
-      const manifestName = path13.basename(res.manifestPath);
+      const manifestName = path14.basename(res.manifestPath);
       const changedCount = res.events.filter((e) => e.status === "updated" || e.status === "added").length;
       if (res.events.length === 0) {
-        console.log(chalk16.green(`${icons.success} No dependencies declared (${manifestName}, ${elapsed})`));
+        console.log(chalk17.green(`${icons.success} No dependencies declared (${manifestName}, ${elapsed})`));
         return 0;
       }
-      console.log(chalk16.bold.hex("#38bdf8")(`
+      console.log(chalk17.bold.hex("#38bdf8")(`
 Checked ${res.events.length} package(s) [${manifestName}]
 `));
       for (const ev of res.events) {
-        const badge = ev.status === "updated" ? chalk16.cyan("[updated]") : ev.status === "added" ? chalk16.green("[added]") : chalk16.dim("[up-to-date]");
-        const aliasLabel = ev.alias ? chalk16.bold(`${ev.alias} -> `) : "";
+        const badge = ev.status === "updated" ? chalk17.cyan("[updated]") : ev.status === "added" ? chalk17.green("[added]") : chalk17.dim("[up-to-date]");
+        const aliasLabel = ev.alias ? chalk17.bold(`${ev.alias} -> `) : "";
         const diff = ev.oldCommit && ev.oldCommit !== ev.newCommit ? `${ev.oldCommit.slice(0, 7)} -> ${ev.newCommit.slice(0, 7)}` : `@${ev.newCommit.slice(0, 7)}`;
-        console.log(`  ${badge} ${aliasLabel}${ev.canonical} ${chalk16.dim(diff)}`);
+        console.log(`  ${badge} ${aliasLabel}${ev.canonical} ${chalk17.dim(diff)}`);
         if (ctx.flags.verbose) {
-          console.log(chalk16.dim(`           commit: ${ev.newCommit}`));
-          console.log(chalk16.dim(`           integrity: ${ev.integrity}`));
+          console.log(chalk17.dim(`           commit: ${ev.newCommit}`));
+          console.log(chalk17.dim(`           integrity: ${ev.integrity}`));
         }
       }
       console.log(
-        chalk16.green(
+        chalk17.green(
           changedCount > 0 ? `
 ${icons.success} Updated ${changedCount} package(s) in typelang.lock` : `
 ${icons.success} All dependencies already at latest locked commits`
-        ) + (res.vendored ? chalk16.dim(" & synced ./vendor/") : "") + chalk16.dim(` in ${elapsed}`)
+        ) + (res.vendored ? chalk17.dim(" & synced ./vendor/") : "") + chalk17.dim(` in ${elapsed}`)
       );
       return 0;
     } catch (err) {
-      console.error(chalk16.red(`${icons.error} Update failed: ${err?.message || String(err)}`));
+      console.error(chalk17.red(`${icons.error} Update failed: ${err?.message || String(err)}`));
       return 1;
     }
   }
@@ -71221,16 +73042,17 @@ ${icons.success} All dependencies already at latest locked commits`
 
 // src/cli/commands/upgrade.ts
 init_version();
-import chalk17 from "chalk";
+import path17 from "path";
+import chalk20 from "chalk";
 
 // src/cli/version_manager.ts
 init_manifest();
 init_workspace();
 init_version();
-import fs10 from "fs";
-import os2 from "os";
-import path14 from "path";
-import http from "http";
+import fs11 from "fs";
+import os3 from "os";
+import path15 from "path";
+import http2 from "http";
 import https from "https";
 import crypto2 from "crypto";
 import { execFileSync as execFileSync2 } from "child_process";
@@ -71298,31 +73120,31 @@ function getHostPlatformId() {
 }
 function getTypeLangHome() {
   if (process.env.TYPELANG_HOME && process.env.TYPELANG_HOME.trim()) {
-    return path14.resolve(process.env.TYPELANG_HOME.trim());
+    return path15.resolve(process.env.TYPELANG_HOME.trim());
   }
   if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA || path14.join(os2.homedir(), "AppData", "Local");
-    return path14.join(localAppData, "TypeLang");
+    const localAppData = process.env.LOCALAPPDATA || path15.join(os3.homedir(), "AppData", "Local");
+    return path15.join(localAppData, "TypeLang");
   }
-  return path14.join(os2.homedir(), ".local", "share", "typelang");
+  return path15.join(os3.homedir(), ".local", "share", "typelang");
 }
 function getTypeLangBinDir() {
   if (process.env.TYPELANG_BIN_DIR && process.env.TYPELANG_BIN_DIR.trim()) {
-    return path14.resolve(process.env.TYPELANG_BIN_DIR.trim());
+    return path15.resolve(process.env.TYPELANG_BIN_DIR.trim());
   }
   if (process.platform === "win32") {
-    return path14.join(getTypeLangHome(), "bin");
+    return path15.join(getTypeLangHome(), "bin");
   }
-  return path14.join(os2.homedir(), ".local", "bin");
+  return path15.join(os3.homedir(), ".local", "bin");
 }
 function getVersionsDir() {
-  return path14.join(getTypeLangHome(), "versions");
+  return path15.join(getTypeLangHome(), "versions");
 }
 function getCurrentLinkPath() {
-  return path14.join(getTypeLangHome(), "current");
+  return path15.join(getTypeLangHome(), "current");
 }
 function getStatePath() {
-  return path14.join(getTypeLangHome(), "state.json");
+  return path15.join(getTypeLangHome(), "state.json");
 }
 function getReleaseRepo() {
   const custom = process.env.TYPELANG_RELEASE_REPO?.trim();
@@ -71384,7 +73206,7 @@ function httpGetBuffer(rawUrl, options = {}) {
   const parsed = validateDownloadUrl(rawUrl);
   const redirects = options.redirects ?? 0;
   const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-  const client = parsed.protocol === "https:" ? https : http;
+  const client = parsed.protocol === "https:" ? https : http2;
   return new Promise((resolve, reject) => {
     const req = client.get(
       parsed,
@@ -71430,8 +73252,8 @@ async function downloadToFile(rawUrl, destPath, options = {}) {
   const parsed = validateDownloadUrl(rawUrl);
   const redirects = options.redirects ?? 0;
   const timeoutMs = options.timeoutMs ?? 6e4;
-  const client = parsed.protocol === "https:" ? https : http;
-  fs10.mkdirSync(path14.dirname(destPath), { recursive: true });
+  const client = parsed.protocol === "https:" ? https : http2;
+  fs11.mkdirSync(path15.dirname(destPath), { recursive: true });
   return new Promise((resolve, reject) => {
     const req = client.get(
       parsed,
@@ -71457,7 +73279,7 @@ async function downloadToFile(rawUrl, destPath, options = {}) {
         const total = totalHeader ? Number(totalHeader) : void 0;
         let received = 0;
         const hash = crypto2.createHash("sha256");
-        const out = fs10.createWriteStream(destPath);
+        const out = fs11.createWriteStream(destPath);
         res.on("data", (chunk) => {
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
           received += buf.length;
@@ -71475,11 +73297,11 @@ async function downloadToFile(rawUrl, destPath, options = {}) {
             const expected = options.expectedSha256.trim().toLowerCase().replace(/^sha256:/, "");
             if (sha256.toLowerCase() !== expected) {
               try {
-                fs10.unlinkSync(destPath);
+                fs11.unlinkSync(destPath);
               } catch {
               }
               reject(new Error(
-                `SHA-256 verification failed for ${path14.basename(destPath)}.
+                `SHA-256 verification failed for ${path15.basename(destPath)}.
   Expected: ${expected}
   Actual:   ${sha256}`
               ));
@@ -71742,28 +73564,41 @@ async function fetchManifestFallbackRelease() {
 }
 async function fetchRemoteReleases(options = {}) {
   const repo = getReleaseRepo();
-  const apiUrl = `${getApiBaseUrl()}/repos/${repo}/releases?per_page=30`;
+  const baseApiUrl = `${getApiBaseUrl()}/repos/${repo}/releases`;
   let fallbackReason;
   try {
-    const rawList = await httpGetJson(apiUrl);
-    if (Array.isArray(rawList) && rawList.length > 0) {
-      const releases = [];
+    const releases = [];
+    const seenVersions = /* @__PURE__ */ new Set();
+    const perPage = 100;
+    const maxPages = 5;
+    for (let page = 1; page <= maxPages; page++) {
+      const apiUrl = `${baseApiUrl}?per_page=${perPage}&page=${page}`;
+      const rawList = await httpGetJson(apiUrl);
+      if (!Array.isArray(rawList) || rawList.length === 0) {
+        break;
+      }
       for (const relObj of rawList) {
         if (!options.includePrerelease && relObj?.prerelease) continue;
         const parsed = buildReleaseFromGitHubReleaseObject(relObj);
-        if (!parsed) continue;
+        if (!parsed || seenVersions.has(parsed.version)) continue;
         if (Object.keys(parsed.platformAssets).length > 0 || Object.keys(parsed.assets).length > 0) {
-          releases.push(await enrichGitHubReleaseWithManifestDigests(relObj, parsed));
+          seenVersions.add(parsed.version);
+          if (options.skipManifestEnrichment) {
+            releases.push(parsed);
+          } else {
+            releases.push(await enrichGitHubReleaseWithManifestDigests(relObj, parsed));
+          }
         }
       }
-      if (releases.length > 0) {
-        releases.sort((a, b) => compareSemver(b.version, a.version));
-        return { releases, source: "github-release" };
+      if (rawList.length < perPage) {
+        break;
       }
-      fallbackReason = "No GitHub Releases with compiler assets found";
-    } else {
-      fallbackReason = "No published GitHub Releases yet";
     }
+    if (releases.length > 0) {
+      releases.sort((a, b) => compareSemver(b.version, a.version));
+      return { releases, source: "github-release" };
+    }
+    fallbackReason = "No published GitHub Releases with compiler assets found";
   } catch (err) {
     fallbackReason = err?.message || String(err);
   }
@@ -71813,7 +73648,7 @@ function ensureSafeArchiveEntry(entryPath) {
   return norm;
 }
 function extractArchiveSafely(archivePath, format, destDir) {
-  fs10.mkdirSync(destDir, { recursive: true });
+  fs11.mkdirSync(destDir, { recursive: true });
   if (format === "tar.gz") {
     const listing = execFileSync2("tar", ["-tzf", archivePath], {
       encoding: "utf8",
@@ -71827,90 +73662,90 @@ function extractArchiveSafely(archivePath, format, destDir) {
       stdio: ["ignore", "pipe", "pipe"]
     });
   } else {
-    const zipBytes = new Uint8Array(fs10.readFileSync(archivePath));
+    const zipBytes = new Uint8Array(fs11.readFileSync(archivePath));
     const files = unzipSync(zipBytes);
-    const rootResolved = path14.resolve(destDir);
+    const rootResolved = path15.resolve(destDir);
     for (const [rawName, data] of Object.entries(files)) {
       const safeName = ensureSafeArchiveEntry(rawName);
       if (safeName.endsWith("/")) {
-        fs10.mkdirSync(path14.join(destDir, safeName), { recursive: true });
+        fs11.mkdirSync(path15.join(destDir, safeName), { recursive: true });
         continue;
       }
-      const target = path14.resolve(destDir, safeName);
-      if (!target.startsWith(rootResolved + path14.sep)) {
+      const target = path15.resolve(destDir, safeName);
+      if (!target.startsWith(rootResolved + path15.sep)) {
         throw new Error(`Archive entry escapes destination: '${rawName}'`);
       }
-      fs10.mkdirSync(path14.dirname(target), { recursive: true });
-      fs10.writeFileSync(target, Buffer.from(data));
+      fs11.mkdirSync(path15.dirname(target), { recursive: true });
+      fs11.writeFileSync(target, Buffer.from(data));
       if (safeName.includes("/bin/") || safeName.endsWith("/install.sh")) {
         if (process.platform !== "win32") {
           try {
-            fs10.chmodSync(target, 493);
+            fs11.chmodSync(target, 493);
           } catch {
           }
         }
       }
     }
   }
-  const topEntries = fs10.readdirSync(destDir, { withFileTypes: true }).filter((e) => !e.name.startsWith("."));
+  const topEntries = fs11.readdirSync(destDir, { withFileTypes: true }).filter((e) => !e.name.startsWith("."));
   if (topEntries.length === 1 && topEntries[0].isDirectory()) {
-    return path14.join(destDir, topEntries[0].name);
+    return path15.join(destDir, topEntries[0].name);
   }
   return destDir;
 }
 function readStoreState() {
   const p = getStatePath();
-  if (!fs10.existsSync(p)) return {};
+  if (!fs11.existsSync(p)) return {};
   try {
-    return JSON.parse(fs10.readFileSync(p, "utf8"));
+    return JSON.parse(fs11.readFileSync(p, "utf8"));
   } catch {
     return {};
   }
 }
 function writeStoreState(state) {
   const home = getTypeLangHome();
-  fs10.mkdirSync(home, { recursive: true });
+  fs11.mkdirSync(home, { recursive: true });
   const p = getStatePath();
   const tmp = `${p}.tmp.${process.pid}`;
-  fs10.writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", "utf8");
-  fs10.renameSync(tmp, p);
+  fs11.writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", "utf8");
+  fs11.renameSync(tmp, p);
 }
 function readInstallRecord(versionDir) {
-  const p = path14.join(versionDir, "install.json");
-  if (!fs10.existsSync(p)) return null;
+  const p = path15.join(versionDir, "install.json");
+  if (!fs11.existsSync(p)) return null;
   try {
-    return JSON.parse(fs10.readFileSync(p, "utf8"));
+    return JSON.parse(fs11.readFileSync(p, "utf8"));
   } catch {
     return null;
   }
 }
 function writeInstallRecord(versionDir, record) {
-  fs10.mkdirSync(versionDir, { recursive: true });
-  const p = path14.join(versionDir, "install.json");
+  fs11.mkdirSync(versionDir, { recursive: true });
+  const p = path15.join(versionDir, "install.json");
   const tmp = `${p}.tmp.${process.pid}`;
-  fs10.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", "utf8");
-  fs10.renameSync(tmp, p);
+  fs11.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", "utf8");
+  fs11.renameSync(tmp, p);
 }
 function computeDirSizeBytes(dir) {
-  if (!fs10.existsSync(dir)) return 0;
+  if (!fs11.existsSync(dir)) return 0;
   let total = 0;
   const stack = [dir];
   while (stack.length > 0) {
     const cur = stack.pop();
     let entries;
     try {
-      entries = fs10.readdirSync(cur, { withFileTypes: true });
+      entries = fs11.readdirSync(cur, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const ent of entries) {
-      const full = path14.join(cur, ent.name);
+      const full = path15.join(cur, ent.name);
       if (ent.isSymbolicLink()) continue;
       if (ent.isDirectory()) {
         stack.push(full);
       } else if (ent.isFile()) {
         try {
-          total += fs10.statSync(full).size;
+          total += fs11.statSync(full).size;
         } catch {
         }
       }
@@ -71921,11 +73756,11 @@ function computeDirSizeBytes(dir) {
 function getManagedActiveVersion() {
   const currentLink = getCurrentLinkPath();
   try {
-    if (fs10.existsSync(currentLink)) {
-      const real = fs10.realpathSync(currentLink);
-      const versionsRoot = fs10.existsSync(getVersionsDir()) ? fs10.realpathSync(getVersionsDir()) : getVersionsDir();
-      if (path14.dirname(real) === versionsRoot) {
-        const base = path14.basename(real);
+    if (fs11.existsSync(currentLink)) {
+      const real = fs11.realpathSync(currentLink);
+      const versionsRoot = fs11.existsSync(getVersionsDir()) ? fs11.realpathSync(getVersionsDir()) : getVersionsDir();
+      if (path15.dirname(real) === versionsRoot) {
+        const base = path15.basename(real);
         if (normalizeVersion(base)) return normalizeVersion(base);
       }
     }
@@ -71940,12 +73775,12 @@ function getManagedActiveVersion() {
 function isVersionInstalled(version) {
   const norm = normalizeVersion(version);
   if (!norm) return false;
-  const dir = path14.join(getVersionsDir(), norm);
-  return fs10.existsSync(dir) && fs10.statSync(dir).isDirectory();
+  const dir = path15.join(getVersionsDir(), norm);
+  return fs11.existsSync(dir) && fs11.statSync(dir).isDirectory();
 }
 function detectVersionFromFlatInstall(homeDir) {
-  const cliPath = path14.join(homeDir, "lib", "typelang.cjs");
-  if (fs10.existsSync(cliPath)) {
+  const cliPath = path15.join(homeDir, "lib", "typelang.cjs");
+  if (fs11.existsSync(cliPath)) {
     try {
       const out = execFileSync2(process.execPath, [cliPath, "--version"], {
         encoding: "utf8",
@@ -71961,19 +73796,19 @@ function detectVersionFromFlatInstall(homeDir) {
 }
 function migrateFlatInstallIfNeeded() {
   const home = getTypeLangHome();
-  const flatCli = path14.join(home, "lib", "typelang.cjs");
+  const flatCli = path15.join(home, "lib", "typelang.cjs");
   const currentLink = getCurrentLinkPath();
-  if (!fs10.existsSync(flatCli) || fs10.existsSync(currentLink)) return null;
+  if (!fs11.existsSync(flatCli) || fs11.existsSync(currentLink)) return null;
   const detected = detectVersionFromFlatInstall(home);
-  const targetDir = path14.join(getVersionsDir(), detected);
-  fs10.mkdirSync(targetDir, { recursive: true });
+  const targetDir = path15.join(getVersionsDir(), detected);
+  fs11.mkdirSync(targetDir, { recursive: true });
   const itemsToMove = ["bin", "lib", "runtime", "selfhost", "README.md"];
   for (const item of itemsToMove) {
-    const src = path14.join(home, item);
-    const dst = path14.join(targetDir, item);
-    if (fs10.existsSync(src) && !fs10.existsSync(dst)) {
-      fs10.cpSync(src, dst, { recursive: true });
-      fs10.rmSync(src, { recursive: true, force: true });
+    const src = path15.join(home, item);
+    const dst = path15.join(targetDir, item);
+    if (fs11.existsSync(src) && !fs11.existsSync(dst)) {
+      fs11.cpSync(src, dst, { recursive: true });
+      fs11.rmSync(src, { recursive: true, force: true });
     }
   }
   writeInstallRecord(targetDir, {
@@ -71988,39 +73823,39 @@ function migrateFlatInstallIfNeeded() {
   return detected;
 }
 function replaceLinkAtomic(linkPath, targetPath, type) {
-  fs10.mkdirSync(path14.dirname(linkPath), { recursive: true });
+  fs11.mkdirSync(path15.dirname(linkPath), { recursive: true });
   const tmpLink = `${linkPath}.tmp.${process.pid}.${Date.now()}`;
   const isWin = process.platform === "win32";
   try {
-    if (fs10.existsSync(tmpLink)) {
-      fs10.rmSync(tmpLink, { recursive: true, force: true });
+    if (fs11.existsSync(tmpLink)) {
+      fs11.rmSync(tmpLink, { recursive: true, force: true });
     }
     if (type === "dir") {
-      fs10.symlinkSync(targetPath, tmpLink, isWin ? "junction" : "dir");
+      fs11.symlinkSync(targetPath, tmpLink, isWin ? "junction" : "dir");
     } else {
-      fs10.symlinkSync(targetPath, tmpLink, "file");
+      fs11.symlinkSync(targetPath, tmpLink, "file");
     }
     try {
-      const existing = fs10.lstatSync(linkPath);
+      const existing = fs11.lstatSync(linkPath);
       if (existing.isSymbolicLink() || existing.isFile()) {
-        fs10.unlinkSync(linkPath);
+        fs11.unlinkSync(linkPath);
       } else if (existing.isDirectory()) {
-        fs10.rmSync(linkPath, { recursive: true, force: true });
+        fs11.rmSync(linkPath, { recursive: true, force: true });
       }
     } catch {
     }
-    fs10.renameSync(tmpLink, linkPath);
+    fs11.renameSync(tmpLink, linkPath);
   } catch (err) {
     try {
-      fs10.rmSync(tmpLink, { recursive: true, force: true });
+      fs11.rmSync(tmpLink, { recursive: true, force: true });
     } catch {
     }
     if (isWin && type === "dir") {
       try {
-        if (fs10.existsSync(linkPath)) fs10.rmSync(linkPath, { recursive: true, force: true });
+        if (fs11.existsSync(linkPath)) fs11.rmSync(linkPath, { recursive: true, force: true });
       } catch {
       }
-      fs10.cpSync(targetPath, linkPath, { recursive: true });
+      fs11.cpSync(targetPath, linkPath, { recursive: true });
       return;
     }
     throw err;
@@ -72028,46 +73863,46 @@ function replaceLinkAtomic(linkPath, targetPath, type) {
 }
 function switchToVersion(version) {
   const norm = assertValidVersion(version);
-  const versionDir = path14.join(getVersionsDir(), norm);
-  if (!fs10.existsSync(versionDir) || !fs10.statSync(versionDir).isDirectory()) {
+  const versionDir = path15.join(getVersionsDir(), norm);
+  if (!fs11.existsSync(versionDir) || !fs11.statSync(versionDir).isDirectory()) {
     throw new Error(`TypeLang v${norm} is not installed locally. Run 'typelang upgrade ${norm}' or 'typelang use ${norm} --install'.`);
   }
   const warnings = [];
   const currentLink = getCurrentLinkPath();
   replaceLinkAtomic(currentLink, versionDir, "dir");
   const binDir = getTypeLangBinDir();
-  fs10.mkdirSync(binDir, { recursive: true });
+  fs11.mkdirSync(binDir, { recursive: true });
   const launcherNames = process.platform === "win32" ? ["typelang.cmd", "tlc.cmd"] : ["typelang", "tlc"];
   for (const name of launcherNames) {
-    const src = path14.join(currentLink, "bin", name);
-    const dst = path14.join(binDir, name);
-    if (fs10.existsSync(src)) {
+    const src = path15.join(currentLink, "bin", name);
+    const dst = path15.join(binDir, name);
+    if (fs11.existsSync(src)) {
       if (process.platform === "win32") {
-        fs10.copyFileSync(src, dst);
+        fs11.copyFileSync(src, dst);
       } else {
         try {
-          fs10.chmodSync(path14.join(versionDir, "bin", name), 493);
+          fs11.chmodSync(path15.join(versionDir, "bin", name), 493);
         } catch {
         }
         replaceLinkAtomic(dst, src, "file");
       }
     }
   }
-  const nativeBinSrc = path14.join(versionDir, "native", "typelang-native");
-  const nativeBinDst = path14.join(binDir, "typelang-native");
+  const nativeBinSrc = path15.join(versionDir, "native", "typelang-native");
+  const nativeBinDst = path15.join(binDir, "typelang-native");
   let nativeLinked = false;
-  if (fs10.existsSync(nativeBinSrc)) {
+  if (fs11.existsSync(nativeBinSrc)) {
     try {
-      fs10.chmodSync(nativeBinSrc, 493);
+      fs11.chmodSync(nativeBinSrc, 493);
     } catch {
     }
-    replaceLinkAtomic(nativeBinDst, path14.join(currentLink, "native", "typelang-native"), "file");
+    replaceLinkAtomic(nativeBinDst, path15.join(currentLink, "native", "typelang-native"), "file");
     nativeLinked = true;
   } else {
     try {
-      const st = fs10.lstatSync(nativeBinDst);
+      const st = fs11.lstatSync(nativeBinDst);
       if (st.isSymbolicLink()) {
-        fs10.unlinkSync(nativeBinDst);
+        fs11.unlinkSync(nativeBinDst);
         warnings.push(`Removed typelang-native link (v${norm} does not have the native binary installed).`);
       }
     } catch {
@@ -72083,21 +73918,21 @@ function switchToVersion(version) {
 }
 function listInstalledVersions(pinnedVersion) {
   const versionsDir = getVersionsDir();
-  if (!fs10.existsSync(versionsDir)) return [];
+  if (!fs11.existsSync(versionsDir)) return [];
   const active = getManagedActiveVersion();
   const normPinned = pinnedVersion ? normalizeVersion(pinnedVersion) : null;
   const entries = [];
-  for (const dirent of fs10.readdirSync(versionsDir, { withFileTypes: true })) {
+  for (const dirent of fs11.readdirSync(versionsDir, { withFileTypes: true })) {
     if (!dirent.isDirectory()) continue;
     const norm = normalizeVersion(dirent.name);
     if (!norm) continue;
-    const dir = path14.join(versionsDir, dirent.name);
+    const dir = path15.join(versionsDir, dirent.name);
     const rec = readInstallRecord(dir);
     const artifacts = new Set(rec?.artifacts ?? []);
-    if (fs10.existsSync(path14.join(dir, "lib", "typelang.cjs"))) artifacts.add("cli");
-    if (fs10.existsSync(path14.join(dir, "native", "typelang-native"))) artifacts.add("native");
-    if (fs10.existsSync(path14.join(dir, "native", "typelang-native-wasm-wasi.wasm"))) artifacts.add("wasm-wasi");
-    if (fs10.existsSync(path14.join(dir, "native", "typelang-native-wasm-js.wasm"))) artifacts.add("wasm-js");
+    if (fs11.existsSync(path15.join(dir, "lib", "typelang.cjs"))) artifacts.add("cli");
+    if (fs11.existsSync(path15.join(dir, "native", "typelang-native"))) artifacts.add("native");
+    if (fs11.existsSync(path15.join(dir, "native", "typelang-native-wasm-wasi.wasm"))) artifacts.add("wasm-wasi");
+    if (fs11.existsSync(path15.join(dir, "native", "typelang-native-wasm-js.wasm"))) artifacts.add("wasm-js");
     entries.push({
       version: norm,
       dir,
@@ -72120,8 +73955,8 @@ function removeVersion(version, options = {}) {
       `Cannot remove active version v${norm}. Switch to another version first with 'typelang use <version>'.`
     );
   }
-  const versionDir = path14.join(getVersionsDir(), norm);
-  if (!fs10.existsSync(versionDir)) {
+  const versionDir = path15.join(getVersionsDir(), norm);
+  if (!fs11.existsSync(versionDir)) {
     throw new Error(`TypeLang v${norm} is not installed.`);
   }
   const warnings = [];
@@ -72129,7 +73964,7 @@ function removeVersion(version, options = {}) {
     warnings.push(`v${norm} is pinned by the current project.`);
   }
   const reclaimedBytes = computeDirSizeBytes(versionDir);
-  fs10.rmSync(versionDir, { recursive: true, force: true });
+  fs11.rmSync(versionDir, { recursive: true, force: true });
   return { version: norm, reclaimedBytes, warnings };
 }
 function pruneVersions(keepCount = 1, options = {}) {
@@ -72156,7 +73991,7 @@ function pruneVersions(keepCount = 1, options = {}) {
       warnings.push(`Removed v${entry.version}, which is pinned by the current project.`);
     }
     reclaimedBytes += entry.sizeBytes;
-    fs10.rmSync(entry.dir, { recursive: true, force: true });
+    fs11.rmSync(entry.dir, { recursive: true, force: true });
     removed.push(entry.version);
   }
   return { removed, kept, reclaimedBytes, warnings };
@@ -72164,19 +73999,19 @@ function pruneVersions(keepCount = 1, options = {}) {
 async function installReleaseVersion(release, options) {
   const norm = assertValidVersion(release.version);
   const migratedFrom = migrateFlatInstallIfNeeded();
-  const versionDir = path14.join(getVersionsDir(), norm);
+  const versionDir = path15.join(getVersionsDir(), norm);
   const existingRec = readInstallRecord(versionDir);
   const existingArtifacts = new Set(existingRec?.artifacts ?? []);
-  if (fs10.existsSync(path14.join(versionDir, "lib", "typelang.cjs"))) existingArtifacts.add("cli");
-  if (fs10.existsSync(path14.join(versionDir, "native", "typelang-native"))) existingArtifacts.add("native");
-  if (fs10.existsSync(path14.join(versionDir, "native", "typelang-native-wasm-wasi.wasm"))) existingArtifacts.add("wasm-wasi");
-  if (fs10.existsSync(path14.join(versionDir, "native", "typelang-native-wasm-js.wasm"))) existingArtifacts.add("wasm-js");
+  if (fs11.existsSync(path15.join(versionDir, "lib", "typelang.cjs"))) existingArtifacts.add("cli");
+  if (fs11.existsSync(path15.join(versionDir, "native", "typelang-native"))) existingArtifacts.add("native");
+  if (fs11.existsSync(path15.join(versionDir, "native", "typelang-native-wasm-wasi.wasm"))) existingArtifacts.add("wasm-wasi");
+  if (fs11.existsSync(path15.join(versionDir, "native", "typelang-native-wasm-js.wasm"))) existingArtifacts.add("wasm-js");
   const requested = Array.from(new Set(options.artifacts));
   const downloadedArtifacts = [];
   const skippedArtifacts = [];
   const warnings = [];
   const digests = { ...existingRec?.digests ?? {} };
-  const stageDir = fs10.mkdtempSync(path14.join(os2.tmpdir(), `typelang-upgrade-${norm}-`));
+  const stageDir = fs11.mkdtempSync(path15.join(os3.tmpdir(), `typelang-upgrade-${norm}-`));
   try {
     for (const artId of requested) {
       if (!options.force && existingArtifacts.has(artId)) {
@@ -72193,32 +74028,32 @@ async function installReleaseVersion(release, options) {
         warnings.push(`Artifact '${artId}' is not available in release v${norm}; skipped.`);
         continue;
       }
-      const dlPath = path14.join(stageDir, asset.filename);
+      const dlPath = path15.join(stageDir, asset.filename);
       const { sha256 } = await downloadToFile(asset.url, dlPath, {
         expectedSha256: asset.sha256,
         onProgress: options.onProgress ? (rec, tot) => options.onProgress(asset.filename, rec, tot) : void 0
       });
       digests[artId] = sha256;
       if (artId === "cli") {
-        const extractRoot = path14.join(stageDir, "extract-cli");
+        const extractRoot = path15.join(stageDir, "extract-cli");
         const extractedDir = extractArchiveSafely(
           dlPath,
           asset.format === "zip" ? "zip" : "tar.gz",
           extractRoot
         );
-        fs10.mkdirSync(versionDir, { recursive: true });
+        fs11.mkdirSync(versionDir, { recursive: true });
         for (const item of ["bin", "lib", "runtime", "selfhost", "README.md"]) {
-          const src = path14.join(extractedDir, item);
-          if (!fs10.existsSync(src)) continue;
-          const dst = path14.join(versionDir, item);
-          if (fs10.existsSync(dst)) fs10.rmSync(dst, { recursive: true, force: true });
-          fs10.cpSync(src, dst, { recursive: true });
+          const src = path15.join(extractedDir, item);
+          if (!fs11.existsSync(src)) continue;
+          const dst = path15.join(versionDir, item);
+          if (fs11.existsSync(dst)) fs11.rmSync(dst, { recursive: true, force: true });
+          fs11.cpSync(src, dst, { recursive: true });
         }
         if (process.platform !== "win32") {
           for (const exe of ["typelang", "tlc"]) {
-            const p = path14.join(versionDir, "bin", exe);
-            if (fs10.existsSync(p)) try {
-              fs10.chmodSync(p, 493);
+            const p = path15.join(versionDir, "bin", exe);
+            if (fs11.existsSync(p)) try {
+              fs11.chmodSync(p, 493);
             } catch {
             }
           }
@@ -72226,32 +74061,32 @@ async function installReleaseVersion(release, options) {
         existingArtifacts.add("cli");
         downloadedArtifacts.push("cli");
       } else {
-        const nativeDir = path14.join(versionDir, "native");
-        fs10.mkdirSync(nativeDir, { recursive: true });
+        const nativeDir = path15.join(versionDir, "native");
+        fs11.mkdirSync(nativeDir, { recursive: true });
         if (artId === "native") {
-          const dst = path14.join(nativeDir, "typelang-native");
-          fs10.copyFileSync(dlPath, dst);
+          const dst = path15.join(nativeDir, "typelang-native");
+          fs11.copyFileSync(dlPath, dst);
           if (process.platform !== "win32") try {
-            fs10.chmodSync(dst, 493);
+            fs11.chmodSync(dst, 493);
           } catch {
           }
           existingArtifacts.add("native");
           downloadedArtifacts.push("native");
         } else if (artId === "wasm-wasi") {
-          const dst = path14.join(nativeDir, "typelang-native-wasm-wasi.wasm");
-          fs10.copyFileSync(dlPath, dst);
+          const dst = path15.join(nativeDir, "typelang-native-wasm-wasi.wasm");
+          fs11.copyFileSync(dlPath, dst);
           existingArtifacts.add("wasm-wasi");
           downloadedArtifacts.push("wasm-wasi");
         } else if (artId === "wasm-js") {
-          const dst = path14.join(nativeDir, "typelang-native-wasm-js.wasm");
-          fs10.copyFileSync(dlPath, dst);
+          const dst = path15.join(nativeDir, "typelang-native-wasm-js.wasm");
+          fs11.copyFileSync(dlPath, dst);
           if (asset.loaderUrl && asset.loaderFilename) {
-            const loaderTmp = path14.join(stageDir, asset.loaderFilename);
+            const loaderTmp = path15.join(stageDir, asset.loaderFilename);
             const loaderRes = await downloadToFile(asset.loaderUrl, loaderTmp, {
               expectedSha256: asset.loaderSha256,
               onProgress: options.onProgress ? (rec, tot) => options.onProgress(asset.loaderFilename, rec, tot) : void 0
             });
-            fs10.copyFileSync(loaderTmp, path14.join(nativeDir, "typelang-native-wasm-js.mjs"));
+            fs11.copyFileSync(loaderTmp, path15.join(nativeDir, "typelang-native-wasm-js.mjs"));
             digests["wasm-js-loader"] = loaderRes.sha256;
           }
           existingArtifacts.add("wasm-js");
@@ -72259,7 +74094,7 @@ async function installReleaseVersion(release, options) {
         }
       }
     }
-    if (fs10.existsSync(versionDir)) {
+    if (fs11.existsSync(versionDir)) {
       writeInstallRecord(versionDir, {
         version: norm,
         installedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -72270,7 +74105,7 @@ async function installReleaseVersion(release, options) {
       });
     }
     let activated = false;
-    if (!options.noActivate && fs10.existsSync(versionDir)) {
+    if (!options.noActivate && fs11.existsSync(versionDir)) {
       const sw = switchToVersion(norm);
       warnings.push(...sw.warnings);
       activated = true;
@@ -72294,7 +74129,7 @@ async function installReleaseVersion(release, options) {
     };
   } finally {
     try {
-      fs10.rmSync(stageDir, { recursive: true, force: true });
+      fs11.rmSync(stageDir, { recursive: true, force: true });
     } catch {
     }
   }
@@ -72318,13 +74153,13 @@ function parseDotfileVersion(rawText) {
 function resolveProjectPin(startDir) {
   let dotfile = null;
   let manifest = null;
-  let cur = path14.resolve(startDir);
+  let cur = path15.resolve(startDir);
   for (let depth = 0; depth < 64; depth++) {
     if (!dotfile) {
-      const dotPath = path14.join(cur, TYPELANG_VERSION_FILENAME);
-      if (fs10.existsSync(dotPath) && fs10.statSync(dotPath).isFile()) {
+      const dotPath = path15.join(cur, TYPELANG_VERSION_FILENAME);
+      if (fs11.existsSync(dotPath) && fs11.statSync(dotPath).isFile()) {
         try {
-          const parsed = parseDotfileVersion(fs10.readFileSync(dotPath, "utf8"));
+          const parsed = parseDotfileVersion(fs11.readFileSync(dotPath, "utf8"));
           dotfile = {
             kind: "dotfile",
             filePath: dotPath,
@@ -72345,10 +74180,10 @@ function resolveProjectPin(startDir) {
     }
     if (!manifest) {
       for (const fname of MANIFEST_FILENAMES) {
-        const mPath = path14.join(cur, fname);
-        if (!fs10.existsSync(mPath) || !fs10.statSync(mPath).isFile()) continue;
+        const mPath = path15.join(cur, fname);
+        if (!fs11.existsSync(mPath) || !fs11.statSync(mPath).isFile()) continue;
         try {
-          const host = new NodeSystemHost(fs10, path14);
+          const host = new NodeSystemHost(fs11, path15);
           const loaded = findManifestInHost(host, cur);
           if (loaded && loaded.filePath === mPath && loaded.manifest.typelang) {
             const rawVal = loaded.manifest.typelang;
@@ -72367,7 +74202,7 @@ function resolveProjectPin(startDir) {
       }
     }
     if (dotfile && manifest) break;
-    const parent = path14.dirname(cur);
+    const parent = path15.dirname(cur);
     if (parent === cur) break;
     cur = parent;
   }
@@ -72375,22 +74210,22 @@ function resolveProjectPin(startDir) {
   let conflict = false;
   let warning;
   if (dotfile?.error) {
-    warning = `Invalid pin in ${path14.basename(dotfile.filePath)}: ${dotfile.error}`;
+    warning = `Invalid pin in ${path15.basename(dotfile.filePath)}: ${dotfile.error}`;
   } else if (manifest?.error && !dotfile) {
-    warning = `Invalid pin in ${path14.basename(manifest.filePath)}: ${manifest.error}`;
+    warning = `Invalid pin in ${path15.basename(manifest.filePath)}: ${manifest.error}`;
   } else if (dotfile?.version && manifest?.version && dotfile.version !== manifest.version) {
     conflict = true;
-    warning = `Version pin conflict: ${path14.basename(dotfile.filePath)} pins v${dotfile.version}, but ${path14.basename(manifest.filePath)} pins v${manifest.version}. Using .typelang-version (v${dotfile.version}).`;
+    warning = `Version pin conflict: ${path15.basename(dotfile.filePath)} pins v${dotfile.version}, but ${path15.basename(manifest.filePath)} pins v${manifest.version}. Using .typelang-version (v${dotfile.version}).`;
   }
   return { active, dotfile, manifest, conflict, warning };
 }
 function pinProjectVersion(cwd, version, mode = "auto") {
   const norm = assertValidVersion(version, "pin version");
-  const host = new NodeSystemHost(fs10, path14);
+  const host = new NodeSystemHost(fs11, path15);
   const existingManifest = findManifestInHost(host, cwd);
   if (mode === "dotfile" || mode === "auto" && !existingManifest) {
-    const dotPath = path14.join(path14.resolve(cwd), TYPELANG_VERSION_FILENAME);
-    fs10.writeFileSync(dotPath, `${norm}
+    const dotPath = path15.join(path15.resolve(cwd), TYPELANG_VERSION_FILENAME);
+    fs11.writeFileSync(dotPath, `${norm}
 `, "utf8");
     return { filePath: dotPath, kind: "dotfile", version: norm };
   }
@@ -72401,7 +74236,7 @@ function pinProjectVersion(cwd, version, mode = "auto") {
   }
   const format = existingManifest.format;
   const updatedText = upsertTypeLangVersionInManifestText(existingManifest.rawText, format, norm);
-  fs10.writeFileSync(existingManifest.filePath, updatedText, "utf8");
+  fs11.writeFileSync(existingManifest.filePath, updatedText, "utf8");
   return { filePath: existingManifest.filePath, kind: "manifest", version: norm };
 }
 function checkProjectVersionMismatch(cwd, runningVersion = TYPELANG_VERSION) {
@@ -72426,7 +74261,7 @@ function checkProjectVersionMismatch(cwd, runningVersion = TYPELANG_VERSION) {
   const target = pin.active.version;
   const mismatch = normRunning !== target;
   const installedLocally = isVersionInstalled(target);
-  const relSource = path14.relative(cwd, pin.active.filePath) || path14.basename(pin.active.filePath);
+  const relSource = path15.relative(cwd, pin.active.filePath) || path15.basename(pin.active.filePath);
   if (!mismatch) {
     return {
       pin,
@@ -72462,6 +74297,1151 @@ function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+async function buildVersionCatalog(cwd, options = {}) {
+  const activeVersion = getManagedActiveVersion() || TYPELANG_VERSION;
+  const projectPin = resolveProjectPin(cwd);
+  const pinnedVersion = projectPin.active?.version ?? null;
+  const installedList = listInstalledVersions(pinnedVersion);
+  const installedMap = new Map(
+    installedList.map((v) => [v.version, v])
+  );
+  let remoteReleases = [];
+  let remoteSource;
+  let fallbackReason;
+  let remoteError;
+  try {
+    const res = await fetchRemoteReleases({
+      includePrerelease: options.includePrerelease,
+      skipManifestEnrichment: true
+    });
+    remoteReleases = res.releases;
+    remoteSource = res.source;
+    fallbackReason = res.fallbackReason;
+  } catch (err) {
+    if (!options.offlineFallback || installedList.length === 0) {
+      throw err;
+    }
+    remoteError = err?.message || String(err);
+  }
+  const latestRemote = remoteReleases.find((r) => !r.prerelease) || remoteReleases[0] || null;
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const rel of remoteReleases) {
+    seen.add(rel.version);
+    const local = installedMap.get(rel.version);
+    const cmp = compareSemver(rel.version, activeVersion);
+    entries.push({
+      version: rel.version,
+      tag: rel.tag,
+      source: rel.source,
+      isLatest: latestRemote ? rel.version === latestRemote.version : false,
+      isActive: rel.version === activeVersion,
+      isInstalled: Boolean(local),
+      isPinned: pinnedVersion === rel.version,
+      prerelease: Boolean(rel.prerelease),
+      relationToActive: cmp > 0 ? "upgrade" : cmp === 0 ? "current" : "downgrade",
+      publishedAt: rel.publishedAt,
+      installedAt: local?.installedAt,
+      notes: rel.notes,
+      availableArtifacts: Object.keys(rel.assets),
+      installedArtifacts: local?.artifacts ?? [],
+      cliSizeBytes: rel.assets.cli?.sizeBytes,
+      release: rel
+    });
+  }
+  for (const local of installedList) {
+    if (seen.has(local.version)) continue;
+    const cmp = compareSemver(local.version, activeVersion);
+    entries.push({
+      version: local.version,
+      tag: `v${local.version}`,
+      source: "local",
+      isLatest: false,
+      isActive: local.version === activeVersion || local.active,
+      isInstalled: true,
+      isPinned: pinnedVersion === local.version,
+      prerelease: local.version.includes("-"),
+      relationToActive: cmp > 0 ? "upgrade" : cmp === 0 ? "current" : "downgrade",
+      installedAt: local.installedAt,
+      availableArtifacts: local.artifacts,
+      installedArtifacts: local.artifacts,
+      cliSizeBytes: local.sizeBytes
+    });
+  }
+  entries.sort((a, b) => compareSemver(b.version, a.version));
+  return {
+    entries,
+    activeVersion,
+    pinnedVersion,
+    remoteSource,
+    fallbackReason,
+    remoteError
+  };
+}
+
+// src/cli/project_upgrade.ts
+init_manifest();
+init_version();
+init_workspace();
+init_project();
+import fs12 from "fs";
+import path16 from "path";
+import chalk18 from "chalk";
+init_terminal();
+var UPGRADE_ISSUE_DOCS = {
+  TLU001: {
+    code: "TLU001",
+    title: "Conflicting project version pins (.typelang-version vs manifest)",
+    severity: "warning",
+    why: "Both `.typelang-version` and the project manifest declare a TypeLang version, and they disagree. `.typelang-version` always overrides the manifest locally, which causes CI or collaborators to run a different compiler version.",
+    howToFix: [
+      "Run `typelang upgrade --pin --sync-pins` (or `typelang upgrade --project`) to align both files.",
+      "Or delete `.typelang-version` if the team standardizes on `typelang.toml` / `typelang.jsonc`."
+    ]
+  },
+  TLU002: {
+    code: "TLU002",
+    title: "Invalid version pin syntax",
+    severity: "error",
+    why: "A version pin must be a valid semantic version (for example `0.10.0` or `1.0.0-rc.1`). Ranges (`^0.9`) or invalid strings prevent reproducible toolchain resolution.",
+    howToFix: [
+      "Fix the version string in `.typelang-version` or manifest `typelang` field to `MAJOR.MINOR.PATCH`.",
+      "Or run `typelang upgrade <version> --pin` to overwrite the malformed pin cleanly."
+    ]
+  },
+  TLU003: {
+    code: "TLU003",
+    title: "Project manifest does not pin a TypeLang version",
+    severity: "info",
+    why: "Without a `typelang` field in the manifest (or `.typelang-version`), TypeLang uses whichever global compiler version is active, which may drift over time or fail on newer/older language syntax.",
+    howToFix: [
+      "Run `typelang upgrade --pin` or `typelang use --pin` to record the tested compiler version."
+    ]
+  },
+  TLU004: {
+    code: "TLU004",
+    title: "Project pin differs from active TypeLang compiler",
+    severity: "warning",
+    why: "Your active compiler version does not match what the project specifies. Running commands with `TYPELANG_STRICT_VERSION=1` will fail, and non-strict runs may emit unexpected behavior.",
+    howToFix: [
+      "Switch/install the project compiler: `typelang use project --install`.",
+      "Or bump the project pin after verifying compatibility: `typelang upgrade <active-ver> --pin`."
+    ]
+  },
+  TLU005: {
+    code: "TLU005",
+    title: "Target version is not installed locally",
+    severity: "warning",
+    why: "Pinning a project to a compiler version that is not cached in `$TYPELANG_HOME` means `typelang use project` or strict CI environments cannot immediately invoke that toolchain locally.",
+    howToFix: [
+      "Install and activate the release: `typelang upgrade <version>`."
+    ]
+  },
+  TLU006: {
+    code: "TLU006",
+    title: "Downgrading compiler or project version",
+    severity: "warning",
+    why: "Moving to an older TypeLang version can re-introduce older codegen limitations or lack newer stdlib modules, runtime helpers, or syntax forms used by your codebase.",
+    howToFix: [
+      "Run `typelang check` cleanly against your project after switching.",
+      "Audit release notes and lockfiles for any features introduced after the target version."
+    ]
+  },
+  TLU007: {
+    code: "TLU007",
+    title: "Major version jump detected",
+    severity: "warning",
+    why: "Crossing a major (or `0.x -> 1.0`) version boundary may include syntax, Core IR, module resolution, or stdlib breaking changes.",
+    howToFix: [
+      "Review breaking changes in the release notes.",
+      "Run `typelang upgrade --project --explain` and resolve reported type/syntax diagnostics."
+    ]
+  },
+  TLU008: {
+    code: "TLU008",
+    title: "Missing or out-of-sync typelang.lock for dependencies",
+    severity: "warning",
+    why: "The manifest declares external dependencies, but `typelang.lock` is missing, malformed, or lacks entries for every declared dependency. Upgrading compilers alongside unlocked deps makes issues harder to isolate.",
+    howToFix: [
+      "Run `typelang install` to populate/verify `typelang.lock` before or after upgrading."
+    ]
+  },
+  TLU009: {
+    code: "TLU009",
+    title: "Missing native/WebAssembly artifacts for project requirements",
+    severity: "warning",
+    why: "Project sources use native/graphics features (such as `Raylib` or `ImGui`), but the target compiler version only has the base CLI bundle installed locally (or the target release lacks the optional native/WASM artifacts).",
+    howToFix: [
+      "Install optional artifacts: `typelang upgrade <version> --native --wasm`.",
+      "Ensure system `clang` (and SDL2 for headless/native windows if needed) is available on PATH."
+    ]
+  },
+  TLU010: {
+    code: "TLU010",
+    title: "Manifest error or missing entrypoint",
+    severity: "error",
+    why: "The project manifest could not be parsed cleanly or points to a missing entry file, preventing pre-upgrade typechecking.",
+    howToFix: [
+      "Fix the syntax error in `typelang.toml` / `typelang.jsonc` / `typelang.json`, or update the `entry` path."
+    ]
+  },
+  TLU011: {
+    code: "TLU011",
+    title: "Project compilation or typecheck diagnostics found",
+    severity: "error",
+    why: "Source files in the project currently produce compiler errors or warnings. Resolving or inspecting them before/after changing versions confirms whether an issue stems from your code or a compiler transition.",
+    howToFix: [
+      "Run `typelang check --no-cache` to view full source-annotated Ariadne diagnostics.",
+      "Address reported type, syntax, or module errors before finalizing the version pin."
+    ]
+  }
+};
+function lookupExplainTopic(rawCode) {
+  const cleaned = rawCode.trim().toUpperCase();
+  if (!cleaned || cleaned === "ALL") {
+    return Object.values(UPGRADE_ISSUE_DOCS);
+  }
+  const normalized = cleaned.startsWith("TLU") ? cleaned : `TLU${cleaned.padStart(3, "0")}`;
+  const doc = UPGRADE_ISSUE_DOCS[normalized];
+  return doc ? [doc] : [];
+}
+function findManifestFileUpwards(startDir) {
+  let cur = path16.resolve(startDir);
+  for (let depth = 0; depth < 64; depth++) {
+    for (const fname of MANIFEST_FILENAMES) {
+      const candidate = path16.join(cur, fname);
+      if (fs12.existsSync(candidate) && fs12.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    }
+    const parent = path16.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+function explainDiagnosticCategory(diag) {
+  const cat = (diag.category || "").toLowerCase();
+  if (cat.includes("unification") || cat.includes("type mismatch")) {
+    return "A value type does not match what the expression, annotation, or function signature expects.";
+  }
+  if (cat.includes("undefined")) {
+    return "An identifier, module export, or type is referenced before being declared or imported in scope.";
+  }
+  if (cat.includes("immutability")) {
+    return "Variables declared with `let` are immutable by default; rebinding requires `let mut`.";
+  }
+  if (cat.includes("syntax") || cat.includes("parse") || cat.includes("lex")) {
+    return "The parser encountered an unexpected token, delimiter, or malformed construct.";
+  }
+  if (cat.includes("circular")) {
+    return "Two or more modules import each other in a cycle, which TypeLang forbids.";
+  }
+  if (cat.includes("privacy")) {
+    return "A non-exported (`private`) symbol was accessed outside its defining module.";
+  }
+  return diag.hint || "Review the highlighted span and type signatures with `typelang check`.";
+}
+function extractReleaseHighlights(notes) {
+  if (!notes) return [];
+  const lines = notes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const interesting = lines.filter(
+    (l) => /break|deprecat|remov|chang|fix|feat|upgrad|migrat|native|wasm|imgui|raylib/i.test(l)
+  );
+  const chosen = (interesting.length > 0 ? interesting : lines).slice(0, 5);
+  return chosen.map((l) => l.replace(/^[-*•]\s*/, ""));
+}
+function analyzeProjectCompatibility(cwd, options = {}) {
+  const activeCompilerVersion = getManagedActiveVersion() || TYPELANG_VERSION;
+  const host = new NodeSystemHost(fs12, path16);
+  const pin = resolveProjectPin(cwd);
+  let manifestResult = null;
+  let manifestParseError = null;
+  const discoveredManifestPath = findManifestFileUpwards(cwd);
+  if (discoveredManifestPath) {
+    try {
+      manifestResult = findManifestInHost(host, path16.dirname(discoveredManifestPath));
+    } catch (err) {
+      manifestParseError = {
+        filePath: discoveredManifestPath,
+        message: err?.message || String(err)
+      };
+    }
+  }
+  const projectRoot = manifestResult?.rootDir || (manifestParseError ? path16.dirname(manifestParseError.filePath) : null) || (pin.active ? path16.dirname(pin.active.filePath) : null);
+  const manifestPath = manifestResult?.filePath || manifestParseError?.filePath || null;
+  const dotfilePath = pin.dotfile?.filePath || (projectRoot && fs12.existsSync(path16.join(projectRoot, TYPELANG_VERSION_FILENAME)) ? path16.join(projectRoot, TYPELANG_VERSION_FILENAME) : null);
+  const currentProjectPin = pin.active?.version ?? null;
+  const targetVersion = options.targetVersion || currentProjectPin || activeCompilerVersion;
+  const inProject = Boolean(projectRoot);
+  const issues = [];
+  if (!inProject) {
+    return {
+      inProject: false,
+      projectRoot: null,
+      manifestPath: null,
+      dotfilePath: null,
+      pin,
+      activeCompilerVersion,
+      currentProjectPin: null,
+      targetVersion,
+      filesChecked: 0,
+      sourcesCompiled: false,
+      compileDiagnostics: [],
+      issues,
+      errorCount: 0,
+      warningCount: 0,
+      infoCount: 0,
+      releaseHighlights: extractReleaseHighlights(options.targetRelease?.notes)
+    };
+  }
+  if (manifestParseError) {
+    const rel = path16.relative(cwd, manifestParseError.filePath) || path16.basename(manifestParseError.filePath);
+    issues.push({
+      code: "TLU010",
+      severity: "error",
+      title: `Failed to parse manifest '${rel}'`,
+      summary: manifestParseError.message,
+      file: rel,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU010.why,
+        details: `Parser reported: ${manifestParseError.message}`,
+        steps: UPGRADE_ISSUE_DOCS.TLU010.howToFix
+      }
+    });
+  }
+  if (pin.dotfile?.error) {
+    const rel = path16.relative(cwd, pin.dotfile.filePath) || path16.basename(pin.dotfile.filePath);
+    issues.push({
+      code: "TLU002",
+      severity: "error",
+      title: `Invalid version pin in ${rel}`,
+      summary: pin.dotfile.error,
+      file: rel,
+      fixCommand: `typelang upgrade ${targetVersion} --pin --dotfile`,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU002.why,
+        details: `Found '${pin.dotfile.rawValue || "<empty>"}' in ${rel}.`,
+        steps: UPGRADE_ISSUE_DOCS.TLU002.howToFix
+      }
+    });
+  }
+  if (pin.manifest?.error) {
+    const rel = path16.relative(cwd, pin.manifest.filePath) || path16.basename(pin.manifest.filePath);
+    issues.push({
+      code: "TLU002",
+      severity: "error",
+      title: `Invalid \`typelang\` pin in ${rel}`,
+      summary: pin.manifest.error,
+      file: rel,
+      fixCommand: `typelang upgrade ${targetVersion} --pin --manifest`,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU002.why,
+        details: `Found '${pin.manifest.rawValue}' in ${rel}.`,
+        steps: UPGRADE_ISSUE_DOCS.TLU002.howToFix
+      }
+    });
+  }
+  if (pin.conflict && pin.dotfile?.version && pin.manifest?.version) {
+    const relDot = path16.relative(cwd, pin.dotfile.filePath) || path16.basename(pin.dotfile.filePath);
+    const relMan = path16.relative(cwd, pin.manifest.filePath) || path16.basename(pin.manifest.filePath);
+    issues.push({
+      code: "TLU001",
+      severity: "warning",
+      title: `Pin conflict between ${relDot} and ${relMan}`,
+      summary: `${relDot} pins v${pin.dotfile.version}, while ${relMan} pins v${pin.manifest.version} (.typelang-version takes precedence).`,
+      file: relDot,
+      fixCommand: `typelang upgrade ${targetVersion} --pin --sync-pins`,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU001.why,
+        details: `Active commands currently resolve v${pin.dotfile.version} from ${relDot}, ignoring v${pin.manifest.version} in ${relMan}.`,
+        steps: [
+          `Sync both files to v${targetVersion}: \`typelang upgrade ${targetVersion} --pin --sync-pins\``,
+          `Or remove ${relDot} if you only want ${relMan} tracked in Git.`
+        ]
+      }
+    });
+  }
+  if (manifestResult && !manifestResult.manifest.typelang && !pin.dotfile) {
+    const rel = path16.relative(cwd, manifestResult.filePath) || manifestResult.filename;
+    issues.push({
+      code: "TLU003",
+      severity: "info",
+      title: `${rel} has no \`typelang\` compiler pin`,
+      summary: `Add \`typelang = "${targetVersion}"\` to lock toolchain behavior across machines and CI.`,
+      file: rel,
+      fixCommand: `typelang upgrade ${targetVersion} --pin`,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU003.why,
+        details: `${rel} currently allows any globally active TypeLang compiler version.`,
+        steps: [
+          `Pin this project to v${targetVersion}: \`typelang upgrade ${targetVersion} --pin\`.`
+        ]
+      }
+    });
+  }
+  if (currentProjectPin && currentProjectPin !== activeCompilerVersion && targetVersion === currentProjectPin) {
+    issues.push({
+      code: "TLU004",
+      severity: "warning",
+      title: `Active compiler (v${activeCompilerVersion}) mismatches project pin (v${currentProjectPin})`,
+      summary: `Project expects v${currentProjectPin}, while currently active compiler is v${activeCompilerVersion}.`,
+      fixCommand: isVersionInstalled(currentProjectPin) ? `typelang use ${currentProjectPin}` : `typelang upgrade ${currentProjectPin}`,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU004.why,
+        details: `Current active/bundled compiler is v${activeCompilerVersion}, whereas the project pin resolves to v${currentProjectPin}.`,
+        steps: [
+          `Install/activate the pinned version: \`typelang use ${currentProjectPin} --install\``,
+          `Or update the project pin to match v${activeCompilerVersion}: \`typelang upgrade ${activeCompilerVersion} --pin\`.`
+        ]
+      }
+    });
+  }
+  if (targetVersion !== activeCompilerVersion && !isVersionInstalled(targetVersion)) {
+    issues.push({
+      code: "TLU005",
+      severity: "warning",
+      title: `Target version v${targetVersion} is not installed locally`,
+      summary: `Version v${targetVersion} is not cached in $TYPELANG_HOME yet.`,
+      fixCommand: `typelang upgrade ${targetVersion}`,
+      explain: {
+        why: UPGRADE_ISSUE_DOCS.TLU005.why,
+        details: `Running \`typelang use project\` or \`TYPELANG_STRICT_VERSION=1\` requires v${targetVersion} to be present locally.`,
+        steps: [`Install it with \`typelang upgrade ${targetVersion}\`.`]
+      }
+    });
+  }
+  const baseline = currentProjectPin || activeCompilerVersion;
+  if (targetVersion !== baseline) {
+    const cmp = compareSemver(targetVersion, baseline);
+    const oldSv = parseSemver(baseline);
+    const newSv = parseSemver(targetVersion);
+    if (cmp < 0) {
+      issues.push({
+        code: "TLU006",
+        severity: "warning",
+        title: `Downgrade from v${baseline} -> v${targetVersion}`,
+        summary: `Target version v${targetVersion} is older than current ${currentProjectPin ? "project pin" : "compiler"} v${baseline}.`,
+        fixCommand: "typelang check --no-cache",
+        explain: {
+          why: UPGRADE_ISSUE_DOCS.TLU006.why,
+          details: `Features, stdlib APIs, or bugfixes added between v${targetVersion} and v${baseline} may not exist in v${targetVersion}.`,
+          steps: UPGRADE_ISSUE_DOCS.TLU006.howToFix
+        }
+      });
+    } else if (oldSv && newSv && newSv.major !== oldSv.major) {
+      issues.push({
+        code: "TLU007",
+        severity: "warning",
+        title: `Major version upgrade v${baseline} -> v${targetVersion}`,
+        summary: `Crossing major version boundary (${oldSv.major}.x -> ${newSv.major}.x); review release notes and run full project check.`,
+        fixCommand: "typelang check --no-cache",
+        explain: {
+          why: UPGRADE_ISSUE_DOCS.TLU007.why,
+          details: `Major bumps from v${baseline} to v${targetVersion} may contain breaking syntax, type-system, or runtime changes.`,
+          steps: UPGRADE_ISSUE_DOCS.TLU007.howToFix
+        }
+      });
+    }
+  }
+  if (manifestResult && manifestResult.manifest.dependencies) {
+    const depKeys = Object.keys(manifestResult.manifest.dependencies);
+    if (depKeys.length > 0 && projectRoot) {
+      const lockPath = path16.join(projectRoot, LOCKFILE_FILENAME);
+      if (!fs12.existsSync(lockPath)) {
+        issues.push({
+          code: "TLU008",
+          severity: "warning",
+          title: `Missing ${LOCKFILE_FILENAME} for ${depKeys.length} dependency(s)`,
+          summary: `Dependencies (${depKeys.join(", ")}) are declared in ${manifestResult.filename}, but no ${LOCKFILE_FILENAME} exists.`,
+          file: LOCKFILE_FILENAME,
+          fixCommand: "typelang install",
+          explain: {
+            why: UPGRADE_ISSUE_DOCS.TLU008.why,
+            details: `Without ${LOCKFILE_FILENAME}, git branches/tags can shift independently of your TypeLang compiler upgrade.`,
+            steps: UPGRADE_ISSUE_DOCS.TLU008.howToFix
+          }
+        });
+      } else {
+        try {
+          const lock = parseLockfile(fs12.readFileSync(lockPath, "utf8"));
+          const missingDeps = [];
+          for (const depName of depKeys) {
+            try {
+              const spec = parseGitDependencySpec(manifestResult.manifest.dependencies[depName]);
+              if (!lock.packages[spec.canonicalKey]) {
+                missingDeps.push(depName);
+              }
+            } catch {
+              missingDeps.push(depName);
+            }
+          }
+          if (missingDeps.length > 0) {
+            issues.push({
+              code: "TLU008",
+              severity: "warning",
+              title: `${LOCKFILE_FILENAME} is out of sync with ${manifestResult.filename}`,
+              summary: `Unlocked dependency(s): ${missingDeps.join(", ")}.`,
+              file: LOCKFILE_FILENAME,
+              fixCommand: "typelang install",
+              explain: {
+                why: UPGRADE_ISSUE_DOCS.TLU008.why,
+                details: `Entries missing from ${LOCKFILE_FILENAME}: ${missingDeps.join(", ")}.`,
+                steps: UPGRADE_ISSUE_DOCS.TLU008.howToFix
+              }
+            });
+          }
+        } catch (err) {
+          issues.push({
+            code: "TLU008",
+            severity: "error",
+            title: `Invalid ${LOCKFILE_FILENAME}`,
+            summary: err?.message || String(err),
+            file: LOCKFILE_FILENAME,
+            fixCommand: "typelang install",
+            explain: {
+              why: UPGRADE_ISSUE_DOCS.TLU008.why,
+              details: `Failed parsing ${LOCKFILE_FILENAME}: ${err?.message || String(err)}`,
+              steps: UPGRADE_ISSUE_DOCS.TLU008.howToFix
+            }
+          });
+        }
+      }
+    }
+  }
+  let filesChecked = 0;
+  let sourcesCompiled = false;
+  let compileDiagnostics = [];
+  if (options.checkSources !== false && !manifestParseError && projectRoot) {
+    try {
+      const proj = compileCliProject(projectRoot, void 0, { useCache: false });
+      sourcesCompiled = true;
+      filesChecked = proj.records.length || 1;
+      compileDiagnostics = proj.diagnostics;
+      const errors = proj.diagnostics.filter((d) => d.severity === "error");
+      const warnings = proj.diagnostics.filter((d) => d.severity === "warning");
+      if (errors.length > 0 || warnings.length > 0) {
+        const preview = [...errors, ...warnings].slice(0, 6);
+        for (const diag of preview) {
+          const relFile = diag.file ? path16.relative(cwd, diag.file) || path16.basename(diag.file) : void 0;
+          issues.push({
+            code: "TLU011",
+            severity: diag.severity === "error" ? "error" : "warning",
+            title: `${diag.category || (diag.severity === "error" ? "Compile Error" : "Warning")}${relFile ? ` in ${relFile}:${diag.line}` : ""}`,
+            summary: diag.message,
+            file: relFile,
+            line: diag.line,
+            col: diag.col,
+            fixCommand: "typelang check --no-cache",
+            explain: {
+              why: UPGRADE_ISSUE_DOCS.TLU011.why,
+              details: explainDiagnosticCategory(diag),
+              steps: [
+                diag.hint || `Inspect ${relFile ? `${relFile}:${diag.line}:${diag.col}` : "source"} cleanly.`,
+                "Run `typelang check --no-cache` to see full underlined source spans."
+              ]
+            }
+          });
+        }
+        const remaining = errors.length + warnings.length - preview.length;
+        if (remaining > 0) {
+          issues.push({
+            code: "TLU011",
+            severity: errors.length > 0 ? "error" : "warning",
+            title: `Plus ${remaining} additional project diagnostic(s)`,
+            summary: `Run \`typelang check --no-cache\` to inspect all ${errors.length} error(s) and ${warnings.length} warning(s).`,
+            fixCommand: "typelang check --no-cache",
+            explain: {
+              why: UPGRADE_ISSUE_DOCS.TLU011.why,
+              details: `Total across ${filesChecked} file(s): ${errors.length} error(s), ${warnings.length} warning(s).`,
+              steps: UPGRADE_ISSUE_DOCS.TLU011.howToFix
+            }
+          });
+        }
+      }
+      let usesGraphics = false;
+      for (const rec of proj.records) {
+        const src = host.readFile(rec.filePath) || "";
+        if (/\bimport\s+(?:Raylib|ImGui)\b/.test(src)) {
+          usesGraphics = true;
+          break;
+        }
+      }
+      if (!usesGraphics && fs12.existsSync(proj.entryPath)) {
+        const entrySrc = host.readFile(proj.entryPath) || "";
+        if (/\bimport\s+(?:Raylib|ImGui)\b/.test(entrySrc)) {
+          usesGraphics = true;
+        }
+      }
+      if (usesGraphics) {
+        const installRec = isVersionInstalled(targetVersion) ? readInstallRecord(path16.join(getVersionsDir(), targetVersion)) : null;
+        const missingNative = installRec && !installRec.artifacts.includes("native");
+        const remoteLacksNative = options.targetRelease && !options.targetRelease.assets.native;
+        if (missingNative || remoteLacksNative) {
+          issues.push({
+            code: "TLU009",
+            severity: "info",
+            title: `Project uses Raylib/ImGui; target v${targetVersion} lacks cached native binary`,
+            summary: remoteLacksNative ? `Release v${targetVersion} has no prebuilt native asset; building executables uses local clang + runtime sources.` : `Optional \`native\` artifact is not installed for v${targetVersion}.`,
+            fixCommand: missingNative ? `typelang upgrade ${targetVersion} --native` : void 0,
+            explain: {
+              why: UPGRADE_ISSUE_DOCS.TLU009.why,
+              details: "Raylib and ImGui programs compile natively via `typelang build --target native` (requiring `clang` and optionally SDL2 for windowed GUI).",
+              steps: UPGRADE_ISSUE_DOCS.TLU009.howToFix
+            }
+          });
+        }
+      }
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (/No input file|Could not locate entrypoint|File not found|manifest/i.test(msg)) {
+        issues.push({
+          code: "TLU010",
+          severity: "warning",
+          title: "Could not locate project entrypoint for pre-flight check",
+          summary: msg,
+          fixCommand: manifestResult ? `Verify '${manifestResult.manifest.entry || "src/main.tl"}' exists` : "typelang init",
+          explain: {
+            why: UPGRADE_ISSUE_DOCS.TLU010.why,
+            details: msg,
+            steps: UPGRADE_ISSUE_DOCS.TLU010.howToFix
+          }
+        });
+      }
+    }
+  }
+  const errorCount = issues.filter((i) => i.severity === "error").length;
+  const warningCount = issues.filter((i) => i.severity === "warning").length;
+  const infoCount = issues.filter((i) => i.severity === "info").length;
+  return {
+    inProject: true,
+    projectRoot,
+    manifestPath,
+    dotfilePath,
+    pin,
+    activeCompilerVersion,
+    currentProjectPin,
+    targetVersion,
+    filesChecked,
+    sourcesCompiled,
+    compileDiagnostics,
+    issues,
+    errorCount,
+    warningCount,
+    infoCount,
+    releaseHighlights: extractReleaseHighlights(options.targetRelease?.notes)
+  };
+}
+function applyProjectTypeLangUpdate(cwd, targetVersion, mode = "auto") {
+  const prevPin = resolveProjectPin(cwd);
+  const previousVersion = prevPin.active?.version ?? null;
+  const updatedFiles = [];
+  const host = new NodeSystemHost(fs12, path16);
+  let manifestInfo = null;
+  try {
+    manifestInfo = findManifestInHost(host, cwd);
+  } catch {
+    manifestInfo = null;
+  }
+  const dotDir = manifestInfo?.rootDir || (prevPin.dotfile ? path16.dirname(prevPin.dotfile.filePath) : path16.resolve(cwd));
+  const dotPath = prevPin.dotfile?.filePath || path16.join(dotDir, TYPELANG_VERSION_FILENAME);
+  const dotExists = fs12.existsSync(dotPath);
+  if (mode === "dotfile") {
+    const res = pinProjectVersion(dotDir, targetVersion, "dotfile");
+    updatedFiles.push(res);
+  } else if (mode === "manifest") {
+    const res = pinProjectVersion(manifestInfo ? manifestInfo.rootDir : cwd, targetVersion, "manifest");
+    updatedFiles.push(res);
+  } else if (mode === "sync") {
+    if (manifestInfo) {
+      updatedFiles.push(pinProjectVersion(manifestInfo.rootDir, targetVersion, "manifest"));
+    }
+    if (dotExists || !manifestInfo) {
+      updatedFiles.push(pinProjectVersion(dotDir, targetVersion, "dotfile"));
+    }
+  } else {
+    const primary = pinProjectVersion(manifestInfo ? manifestInfo.rootDir : dotDir, targetVersion, "auto");
+    updatedFiles.push(primary);
+    if (primary.kind === "manifest" && dotExists) {
+      const dotRes = pinProjectVersion(path16.dirname(dotPath), targetVersion, "dotfile");
+      updatedFiles.push(dotRes);
+    }
+  }
+  return {
+    updatedFiles,
+    resolvedConflict: Boolean(prevPin.conflict && updatedFiles.length > 0),
+    previousPin: previousVersion,
+    version: updatedFiles[0].version
+  };
+}
+function renderCompatibilityReport(report, options) {
+  const log = options.writeLine ?? ((line) => console.log(line));
+  const showExplain = Boolean(options.explain);
+  if (!report.inProject) {
+    log(chalk18.dim("  No TypeLang project manifest or .typelang-version detected in current directory."));
+    return;
+  }
+  const rootLabel = path16.relative(options.cwd, report.projectRoot || options.cwd) || ".";
+  log(chalk18.bold.hex("#38bdf8")(`
+Project Compatibility Check (${rootLabel})`));
+  log(
+    `  Compiler: ${chalk18.bold(`v${report.activeCompilerVersion}`)}   Project Pin: ${report.currentProjectPin ? chalk18.bold(`v${report.currentProjectPin}`) : chalk18.dim("(unpinned)")}   Target: ${chalk18.cyan.bold(`v${report.targetVersion}`)}`
+  );
+  if (report.sourcesCompiled) {
+    log(chalk18.dim(`  Checked ${report.filesChecked} source file(s)`));
+  }
+  if (report.releaseHighlights.length > 0) {
+    log(chalk18.bold("\n  Release Notes Highlights:"));
+    for (const h of report.releaseHighlights) {
+      log(chalk18.dim(`    ${icons.bullet} ${h}`));
+    }
+  }
+  if (report.issues.length === 0) {
+    log(chalk18.green(`
+${icons.success} No compatibility issues detected for v${report.targetVersion}.`));
+    return;
+  }
+  log("");
+  for (const issue of report.issues) {
+    const icon = issue.severity === "error" ? icons.error : issue.severity === "warning" ? icons.warning : icons.info;
+    const badge = issue.severity === "error" ? chalk18.red(`[${issue.code}]`) : issue.severity === "warning" ? chalk18.yellow(`[${issue.code}]`) : chalk18.cyan(`[${issue.code}]`);
+    log(`  ${icon} ${badge} ${chalk18.bold(issue.title)}`);
+    log(`      ${issue.summary}`);
+    if (issue.fixCommand) {
+      log(`      ${chalk18.dim("Fix:")} ${chalk18.cyan(issue.fixCommand)}`);
+    }
+    if (showExplain) {
+      log(chalk18.dim(`      Why:     ${issue.explain.why}`));
+      if (issue.explain.details) {
+        log(chalk18.dim(`      Details: ${issue.explain.details}`));
+      }
+      if (issue.explain.steps.length > 0) {
+        log(chalk18.dim("      Steps:"));
+        for (const step of issue.explain.steps) {
+          log(chalk18.dim(`        - ${step}`));
+        }
+      }
+    }
+  }
+  if (!showExplain) {
+    log(chalk18.dim(`
+  Run with ${chalk18.bold("--explain")} (or ${chalk18.bold("--explain <CODE>")}) for detailed causes and remediation steps.`));
+  }
+}
+function renderExplainReference(entries, writeLine = (l) => console.log(l)) {
+  writeLine(chalk18.bold.hex("#38bdf8")("\nTypeLang Upgrade & Project Diagnostic Reference\n"));
+  for (const entry of entries) {
+    const badge = entry.severity === "error" ? chalk18.red(`[${entry.code}]`) : entry.severity === "warning" ? chalk18.yellow(`[${entry.code}]`) : chalk18.cyan(`[${entry.code}]`);
+    writeLine(`  ${badge} ${chalk18.bold(entry.title)}`);
+    writeLine(`    ${chalk18.dim("Why:")} ${entry.why}`);
+    writeLine(`    ${chalk18.dim("How to fix:")}`);
+    for (const step of entry.howToFix) {
+      writeLine(`      - ${step}`);
+    }
+    writeLine("");
+  }
+}
+
+// src/cli/prompts.ts
+init_terminal();
+import chalk19 from "chalk";
+function stripAnsi(str) {
+  return str.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
+}
+function hasRawModeTty(input, output) {
+  return Boolean(
+    input.isTTY && output.isTTY && typeof input.setRawMode === "function"
+  );
+}
+function isInteractiveTerminal(streams, options) {
+  if (options?.json) return false;
+  const input = streams?.input ?? process.stdin;
+  const output = streams?.output ?? process.stdout;
+  if (options?.allowPiped) {
+    return Boolean(input && !input.destroyed && !input.readableEnded);
+  }
+  return Boolean(input.isTTY && output.isTTY);
+}
+var PromptSession = class {
+  constructor(streams) {
+    this.buffer = "";
+    this.ended = false;
+    this.input = streams?.input ?? process.stdin;
+    this.output = streams?.output ?? process.stdout;
+    this.onEndMark = () => {
+      this.ended = true;
+    };
+    this.input.on("end", this.onEndMark);
+    this.input.on("close", this.onEndMark);
+    if (this.input.readableEnded) {
+      this.ended = true;
+    }
+  }
+  get isRawTty() {
+    return hasRawModeTty(this.input, this.output);
+  }
+  write(text) {
+    this.output.write(text);
+  }
+  writeLine(text = "") {
+    this.output.write(`${text}
+`);
+  }
+  async readLine(promptText) {
+    this.output.write(promptText);
+    const existingNl = this.buffer.search(/\r?\n/);
+    if (existingNl !== -1) {
+      const line = this.buffer.slice(0, existingNl);
+      const sepLen = this.buffer[existingNl] === "\r" && this.buffer[existingNl + 1] === "\n" ? 2 : 1;
+      this.buffer = this.buffer.slice(existingNl + sepLen);
+      return line;
+    }
+    if (this.ended || this.input.readableEnded) {
+      if (this.buffer.length > 0) {
+        const rest = this.buffer;
+        this.buffer = "";
+        return rest;
+      }
+      return null;
+    }
+    return new Promise((resolve) => {
+      const cleanup = () => {
+        this.input.off("data", onData);
+        this.input.off("end", onEnd);
+        this.input.off("close", onEnd);
+        if (typeof this.input.pause === "function" && this.input.isTTY) {
+          this.input.pause();
+        }
+      };
+      const onEnd = () => {
+        this.ended = true;
+        cleanup();
+        if (this.buffer.length > 0) {
+          const rest = this.buffer;
+          this.buffer = "";
+          resolve(rest);
+        } else {
+          resolve(null);
+        }
+      };
+      const onData = (chunk) => {
+        const str = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+        if (str.includes("")) {
+          cleanup();
+          this.output.write("\n");
+          resolve(null);
+          return;
+        }
+        this.buffer += str;
+        const nlIdx = this.buffer.search(/\r?\n/);
+        if (nlIdx !== -1) {
+          const line = this.buffer.slice(0, nlIdx);
+          const sepLen = this.buffer[nlIdx] === "\r" && this.buffer[nlIdx + 1] === "\n" ? 2 : 1;
+          this.buffer = this.buffer.slice(nlIdx + sepLen);
+          cleanup();
+          resolve(line);
+        }
+      };
+      this.input.on("data", onData);
+      this.input.once("end", onEnd);
+      this.input.once("close", onEnd);
+      if (typeof this.input.resume === "function") {
+        this.input.resume();
+      }
+    });
+  }
+  async confirm(message, options = {}) {
+    if (options.autoYes) return true;
+    const defaultYes = options.defaultYes ?? true;
+    const hint = defaultYes ? "(Y/n)" : "(y/N)";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const answer = await this.readLine(`${chalk19.cyan("?")} ${message} ${chalk19.dim(hint)} `);
+      if (answer === null) {
+        return false;
+      }
+      const normalized = answer.trim().toLowerCase();
+      if (normalized === "") return defaultYes;
+      if (normalized === "y" || normalized === "yes") return true;
+      if (normalized === "n" || normalized === "no") return false;
+      this.writeLine(chalk19.dim("  Please enter y (yes) or n (no)."));
+    }
+    return false;
+  }
+  async select(options) {
+    if (options.items.length === 0) {
+      if (options.emptyMessage) {
+        this.writeLine(chalk19.yellow(`  ${icons.warning} ${options.emptyMessage}`));
+      }
+      return null;
+    }
+    if (this.isRawTty) {
+      return this.selectRawTty(options);
+    }
+    return this.selectNumberedFallback(options);
+  }
+  async selectNumberedFallback(options) {
+    this.writeLine(chalk19.bold.hex("#38bdf8")(`
+${options.title}`));
+    if (options.subtitle) {
+      this.writeLine(chalk19.dim(`  ${options.subtitle}`));
+    }
+    this.writeLine("");
+    const items = options.items;
+    const maxNumWidth = String(items.length).length;
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx];
+      const numStr = chalk19.cyan(`[${String(idx + 1).padStart(maxNumWidth, " ")}]`);
+      const badgeStr = item.badges && item.badges.length > 0 ? ` ${item.badges.join(" ")}` : "";
+      const metaStr = item.meta ? `  ${chalk19.dim(item.meta)}` : "";
+      const disabledStr = item.disabled ? chalk19.red(` (${item.disabled})`) : "";
+      this.writeLine(`  ${numStr} ${chalk19.bold(item.label)}${badgeStr}${metaStr}${disabledStr}`);
+    }
+    this.writeLine(`  ${chalk19.dim(`[${"q".padStart(maxNumWidth, " ")}] Cancel`)}`);
+    this.writeLine("");
+    while (true) {
+      const ans = await this.readLine(
+        `${chalk19.cyan("?")} Select option ${chalk19.dim(`[1-${items.length}, value, or q]`)}: `
+      );
+      if (ans === null) return null;
+      const trimmed = ans.trim();
+      if (!trimmed || trimmed.toLowerCase() === "q" || trimmed.toLowerCase() === "cancel") {
+        return null;
+      }
+      if (/^\d+$/.test(trimmed)) {
+        const idx = Number(trimmed) - 1;
+        if (idx >= 0 && idx < items.length) {
+          const picked = items[idx];
+          if (picked.disabled) {
+            this.writeLine(chalk19.yellow(`  ${icons.warning} Unavailable: ${picked.disabled}`));
+            continue;
+          }
+          return picked;
+        }
+      }
+      const normInput = trimmed.replace(/^v/i, "").toLowerCase();
+      const byId = items.find(
+        (it) => it.id.replace(/^v/i, "").toLowerCase() === normInput || stripAnsi(it.label).replace(/^v/i, "").trim().toLowerCase() === normInput
+      );
+      if (byId) {
+        if (byId.disabled) {
+          this.writeLine(chalk19.yellow(`  ${icons.warning} Unavailable: ${byId.disabled}`));
+          continue;
+        }
+        return byId;
+      }
+      this.writeLine(chalk19.yellow(`  ${icons.warning} Invalid selection '${trimmed}'. Enter 1-${items.length} or 'q'.`));
+    }
+  }
+  async selectRawTty(options) {
+    const input = this.input;
+    const pageSize = Math.max(4, options.pageSize ?? 10);
+    const allowFilter = options.allowFilter !== false;
+    let filterMode = false;
+    let filterQuery = "";
+    let filtered = [...options.items];
+    let cursor = Math.min(Math.max(0, options.initialIndex ?? 0), Math.max(0, filtered.length - 1));
+    let scrollTop = 0;
+    let renderedLines = 0;
+    const applyFilter = () => {
+      const q = filterQuery.trim().toLowerCase();
+      if (!q) {
+        filtered = [...options.items];
+      } else {
+        filtered = options.items.filter((it) => {
+          const hay = `${it.id} ${stripAnsi(it.label)} ${(it.badges || []).map(stripAnsi).join(" ")} ${stripAnsi(it.meta || "")} ${it.searchText || ""}`.toLowerCase();
+          return hay.includes(q);
+        });
+      }
+      cursor = 0;
+      scrollTop = 0;
+    };
+    const ensureVisible = () => {
+      if (cursor < scrollTop) scrollTop = cursor;
+      if (cursor >= scrollTop + pageSize) scrollTop = cursor - pageSize + 1;
+    };
+    const render = () => {
+      if (renderedLines > 0) {
+        this.output.write(`\x1B[${renderedLines}A\x1B[0J`);
+      }
+      ensureVisible();
+      const lines = [];
+      lines.push(chalk19.bold.hex("#38bdf8")(`${options.title}`));
+      if (options.subtitle) {
+        lines.push(chalk19.dim(`  ${options.subtitle}`));
+      }
+      if (allowFilter) {
+        if (filterMode || filterQuery) {
+          lines.push(
+            `  ${chalk19.cyan("Filter:")} ${filterQuery || chalk19.dim("(type to search)")}` + chalk19.dim(`  (${filtered.length}/${options.items.length})`)
+          );
+        } else {
+          lines.push(chalk19.dim("  Controls: \u2191/\u2193 or j/k navigate \xB7 / filter \xB7 Enter select \xB7 q/Esc cancel"));
+        }
+      } else {
+        lines.push(chalk19.dim("  Controls: \u2191/\u2193 or j/k navigate \xB7 Enter select \xB7 q/Esc cancel"));
+      }
+      if (filtered.length === 0) {
+        lines.push(chalk19.yellow(`  ${icons.warning} No matching versions for "${filterQuery}" (Esc to clear)`));
+      } else {
+        const end = Math.min(filtered.length, scrollTop + pageSize);
+        if (scrollTop > 0) {
+          lines.push(chalk19.dim(`    \u2191 ${scrollTop} newer/above`));
+        }
+        for (let i = scrollTop; i < end; i++) {
+          const it = filtered[i];
+          const selected = i === cursor;
+          const ptr = selected ? chalk19.cyan.bold("\u276F") : " ";
+          const label = selected ? chalk19.cyan.bold(it.label) : chalk19.bold(it.label);
+          const badges = it.badges && it.badges.length > 0 ? ` ${it.badges.join(" ")}` : "";
+          const meta = it.meta ? `  ${chalk19.dim(it.meta)}` : "";
+          const dis = it.disabled ? chalk19.red(` (${it.disabled})`) : "";
+          lines.push(`  ${ptr} ${label}${badges}${meta}${dis}`);
+        }
+        if (end < filtered.length) {
+          lines.push(chalk19.dim(`    \u2193 ${filtered.length - end} more below`));
+        }
+        const activeItem = filtered[cursor];
+        if (activeItem?.details && activeItem.details.length > 0) {
+          lines.push(chalk19.dim("  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"));
+          for (const d of activeItem.details.slice(0, 4)) {
+            lines.push(`  ${d}`);
+          }
+        }
+      }
+      const outText = lines.join("\n") + "\n";
+      renderedLines = lines.length;
+      this.output.write(outText);
+    };
+    const wasRaw = Boolean(input.isRaw);
+    input.setRawMode(true);
+    input.resume();
+    this.output.write("\x1B[?25l");
+    try {
+      render();
+      return await new Promise((resolve) => {
+        const finish = (choice) => {
+          input.off("data", onData);
+          if (renderedLines > 0) {
+            this.output.write(`\x1B[${renderedLines}A\x1B[0J`);
+          }
+          resolve(choice);
+        };
+        const onData = (chunk) => {
+          const raw = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+          if (raw === "") {
+            finish(null);
+            return;
+          }
+          if (raw === "\x1B[A" || raw === "\x1BOA") {
+            if (filtered.length > 0) {
+              cursor = cursor > 0 ? cursor - 1 : filtered.length - 1;
+            }
+            render();
+            return;
+          }
+          if (raw === "\x1B[B" || raw === "\x1BOB") {
+            if (filtered.length > 0) {
+              cursor = cursor < filtered.length - 1 ? cursor + 1 : 0;
+            }
+            render();
+            return;
+          }
+          if (raw === "\x1B[5~") {
+            cursor = Math.max(0, cursor - pageSize);
+            render();
+            return;
+          }
+          if (raw === "\x1B[6~") {
+            cursor = Math.min(Math.max(0, filtered.length - 1), cursor + pageSize);
+            render();
+            return;
+          }
+          if (raw === "\x1B[H") {
+            cursor = 0;
+            render();
+            return;
+          }
+          if (raw === "\x1B[F") {
+            cursor = Math.max(0, filtered.length - 1);
+            render();
+            return;
+          }
+          if (raw === "\x1B") {
+            if (filterMode || filterQuery) {
+              filterMode = false;
+              filterQuery = "";
+              applyFilter();
+              render();
+            } else {
+              finish(null);
+            }
+            return;
+          }
+          if (raw === "\r" || raw === "\n") {
+            if (filterMode) {
+              filterMode = false;
+              if (filtered.length === 1 && !filtered[0].disabled) {
+                finish(filtered[0]);
+                return;
+              }
+              render();
+              return;
+            }
+            const chosen = filtered[cursor];
+            if (!chosen) return;
+            if (chosen.disabled) return;
+            finish(chosen);
+            return;
+          }
+          if (filterMode) {
+            if (raw === "\x7F" || raw === "\b") {
+              filterQuery = filterQuery.slice(0, -1);
+              applyFilter();
+              render();
+              return;
+            }
+            if (raw.length === 1 && raw >= " " && raw <= "~") {
+              filterQuery += raw;
+              applyFilter();
+              render();
+            }
+            return;
+          }
+          if (raw === "k") {
+            if (filtered.length > 0) cursor = cursor > 0 ? cursor - 1 : filtered.length - 1;
+            render();
+          } else if (raw === "j") {
+            if (filtered.length > 0) cursor = cursor < filtered.length - 1 ? cursor + 1 : 0;
+            render();
+          } else if (raw === "g") {
+            cursor = 0;
+            render();
+          } else if (raw === "G") {
+            cursor = Math.max(0, filtered.length - 1);
+            render();
+          } else if (raw === "q") {
+            finish(null);
+          } else if (raw === "/" && allowFilter) {
+            filterMode = true;
+            render();
+          }
+        };
+        input.on("data", onData);
+      });
+    } finally {
+      this.output.write("\x1B[?25h");
+      try {
+        input.setRawMode(wasRaw);
+      } catch {
+      }
+      input.pause();
+    }
+  }
+  close() {
+    this.input.off("end", this.onEndMark);
+    this.input.off("close", this.onEndMark);
+  }
+};
 
 // src/cli/commands/upgrade.ts
 init_terminal();
@@ -72479,23 +75459,135 @@ function collectRequestedArtifacts(flags) {
   if (flags["wasm-js"]) set.add("wasm-js");
   return Array.from(set);
 }
+function resolveExplainTopicFromContext(ctx) {
+  for (const raw of ctx.rawArgs) {
+    if (raw.startsWith("--explain=")) {
+      const val = raw.slice("--explain=".length).trim();
+      if (val) return val;
+    }
+  }
+  if (ctx.flags.explain && ctx.args[0] && /^(?:tlu\d+|all)$/i.test(ctx.args[0])) {
+    return ctx.args[0];
+  }
+  return null;
+}
+function resolvePinMode(flags) {
+  if (flags["sync-pins"]) return "sync";
+  if (flags.dotfile) return "dotfile";
+  if (flags.manifest) return "manifest";
+  return "auto";
+}
+function formatCatalogBadges(entry) {
+  const badges = [];
+  if (entry.isLatest) badges.push(chalk20.green("[latest]"));
+  if (entry.isActive) badges.push(chalk20.cyan("[active]"));
+  if (entry.isInstalled) badges.push(chalk20.blue("[installed]"));
+  else badges.push(chalk20.dim("[remote]"));
+  if (entry.isPinned) badges.push(chalk20.yellow("[pinned]"));
+  if (entry.prerelease) badges.push(chalk20.magenta("[pre]"));
+  if (entry.source === "local") badges.push(chalk20.dim("[local-only]"));
+  else if (entry.relationToActive === "downgrade") badges.push(chalk20.dim("[older]"));
+  return badges;
+}
+function buildCatalogSelectableItems(entries) {
+  const maxVerLen = Math.max(8, ...entries.map((e) => e.version.length + 1));
+  return entries.map((entry) => {
+    const label = `v${entry.version}`.padEnd(maxVerLen);
+    const datePart = entry.publishedAt ? entry.publishedAt.slice(0, 10) : entry.installedAt ? entry.installedAt.slice(0, 10) : "";
+    const artPart = entry.availableArtifacts.length > 0 ? `(${entry.availableArtifacts.join(", ")})` : "";
+    const sizePart = entry.cliSizeBytes ? formatBytes(entry.cliSizeBytes) : "";
+    const metaParts = [datePart, artPart, sizePart].filter(Boolean);
+    const details = [];
+    const actionLabel = entry.isActive ? "Already active" : entry.isInstalled ? "Cached locally \u2014 instant switch" : entry.relationToActive === "downgrade" ? "Download older release & switch" : "Download & install release";
+    details.push(`${chalk20.bold(`v${entry.version}`)} \xB7 ${actionLabel} \xB7 source: ${entry.source}`);
+    if (entry.notes) {
+      const snippet = entry.notes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2).join(" | ");
+      if (snippet) {
+        details.push(chalk20.dim(`Notes: ${snippet.slice(0, 110)}${snippet.length > 110 ? "\u2026" : ""}`));
+      }
+    }
+    return {
+      id: entry.version,
+      label,
+      badges: formatCatalogBadges(entry),
+      meta: metaParts.join(" \xB7 "),
+      details,
+      searchText: `${entry.version} ${entry.tag} ${entry.notes || ""} ${entry.source}`,
+      value: entry
+    };
+  });
+}
+async function maybeOfferInteractiveExplain(session, report, cwd, writeLine) {
+  if (!session || report.issues.length === 0) return;
+  const wantExplain = await session.confirm(
+    `Found ${report.issues.length} potential project issue(s). View detailed explanations (--explain)?`,
+    { defaultYes: true }
+  );
+  if (wantExplain) {
+    renderCompatibilityReport(report, { explain: true, cwd, writeLine });
+  }
+}
 var upgradeCommand = {
   name: "upgrade",
   aliases: ["self-update"],
-  description: "Check, download, and switch TypeLang compiler releases from GitHub",
+  description: "Check, interactively choose, confirm, and install TypeLang releases, or update project pins",
   usage: "typelang upgrade [version] [options]",
   examples: [
-    "typelang upgrade --check",
     "typelang upgrade",
-    "typelang upgrade 0.7.0 --native",
-    "typelang upgrade --wasm --all",
-    "typelang upgrade 0.7.0 --no-activate"
+    "typelang upgrade -i",
+    "typelang upgrade --check",
+    "typelang upgrade 0.8.0 --yes",
+    "typelang upgrade --project --explain",
+    "typelang upgrade 0.9.0 --pin --sync-pins",
+    "typelang upgrade --explain TLU001"
   ],
   options: [
     {
+      name: "interactive",
+      short: "i",
+      type: "boolean",
+      description: "Open an interactive selector listing all available releases (including older versions) and cached installs"
+    },
+    {
+      name: "yes",
+      short: "y",
+      type: "boolean",
+      description: "Confirm installation and updates without prompting"
+    },
+    {
       name: "check",
       type: "boolean",
-      description: "Check for a newer release without downloading or modifying installs"
+      description: "Check available updates and project compatibility without modifying installs"
+    },
+    {
+      name: "project",
+      type: "boolean",
+      description: "Update the project TypeLang version pin, run compatibility checks, and report issues"
+    },
+    {
+      name: "pin",
+      type: "boolean",
+      description: "Update the project TypeLang version pin (manifest and/or .typelang-version) to the target version"
+    },
+    {
+      name: "dotfile",
+      type: "boolean",
+      description: "When updating project pin, write only to .typelang-version"
+    },
+    {
+      name: "manifest",
+      type: "boolean",
+      description: "When updating project pin, write only to the project manifest"
+    },
+    {
+      name: "sync-pins",
+      type: "boolean",
+      description: "Keep both manifest and .typelang-version synchronized on the target version"
+    },
+    {
+      name: "explain",
+      type: "boolean",
+      description: 'Show detailed causes, impact notes, and remediation steps (or pass a TLU code / "all")'
     },
     {
       name: "native",
@@ -72535,7 +75627,7 @@ var upgradeCommand = {
     {
       name: "prerelease",
       type: "boolean",
-      description: "Include pre-release tags when resolving the latest version"
+      description: "Include pre-release tags when resolving or browsing releases"
     },
     {
       name: "json",
@@ -72545,73 +75637,352 @@ var upgradeCommand = {
   ],
   async execute(ctx) {
     const startTime = performance.now();
-    const requestedVersion = ctx.args[0];
+    const outStream = ctx.stdout ?? process.stdout;
+    const inStream = ctx.stdin ?? process.stdin;
+    const writeLine = (line = "") => {
+      outStream.write(`${line}
+`);
+    };
     const wantsJson = Boolean(ctx.flags.json);
+    const wantsExplain = Boolean(ctx.flags.explain);
+    const wantsInteractive = Boolean(ctx.flags.interactive || ctx.flags.i);
+    const autoYes = Boolean(ctx.flags.yes || ctx.flags.y || wantsJson);
+    const projectOnlyMode = Boolean(ctx.flags.project);
+    const wantsPin = Boolean(ctx.flags.pin || projectOnlyMode);
+    const pinMode = resolvePinMode(ctx.flags);
+    const explainTopic = resolveExplainTopicFromContext(ctx);
+    if (explainTopic !== null) {
+      const docs = lookupExplainTopic(explainTopic);
+      if (docs.length === 0) {
+        if (wantsJson) {
+          writeLine(JSON.stringify({ ok: false, error: `Unknown explain code '${explainTopic}'. Pass 'all' to list all codes.` }, null, 2));
+        } else {
+          console.error(chalk20.red(`${icons.error} Unknown diagnostic code '${explainTopic}'. Pass --explain all to list all codes.`));
+        }
+        return 1;
+      }
+      if (wantsJson) {
+        writeLine(JSON.stringify({ ok: true, explanations: docs }, null, 2));
+      } else {
+        renderExplainReference(docs, writeLine);
+      }
+      return 0;
+    }
+    const explicitStreamsPassed = ctx.stdin !== void 0;
+    const canPromptConfirm = !autoYes && isInteractiveTerminal(
+      { input: inStream, output: outStream },
+      { json: wantsJson, allowPiped: wantsInteractive || explicitStreamsPassed }
+    );
+    const canRunPicker = !wantsJson && wantsInteractive && isInteractiveTerminal(
+      { input: inStream, output: outStream },
+      { json: wantsJson, allowPiped: true }
+    );
+    const session = canPromptConfirm || canRunPicker ? new PromptSession({ input: inStream, output: outStream }) : null;
     const currentActive = getManagedActiveVersion() || TYPELANG_VERSION;
     const requestedArtifacts = collectRequestedArtifacts(ctx.flags);
+    let requestedVersion = ctx.args[0];
     try {
-      const { release, fallbackReason } = await resolveRemoteVersion(requestedVersion, {
-        includePrerelease: Boolean(ctx.flags.prerelease)
-      });
-      const cmp = compareSemver(release.version, currentActive);
+      let chosenEntry = null;
+      let catalogResultFallbackReason;
+      if (wantsInteractive) {
+        if (!canRunPicker || !session) {
+          throw new Error("Interactive mode requires an input stream (omit --json).");
+        }
+        const catalog = await buildVersionCatalog(ctx.cwd, {
+          includePrerelease: Boolean(ctx.flags.prerelease),
+          offlineFallback: true
+        });
+        catalogResultFallbackReason = catalog.fallbackReason;
+        if (catalog.remoteError) {
+          writeLine(chalk20.yellow(`  ${icons.warning} Remote fetch failed (${catalog.remoteError}); showing cached local versions.`));
+        }
+        if (catalog.entries.length === 0) {
+          throw new Error("No remote releases or locally installed TypeLang versions were found.");
+        }
+        const items = buildCatalogSelectableItems(catalog.entries);
+        const latestIdx = Math.max(0, catalog.entries.findIndex((e) => e.isLatest));
+        const picked = await session.select({
+          title: `Select a TypeLang Version (${getReleaseRepo()})`,
+          subtitle: `Active: v${catalog.activeVersion}` + (catalog.pinnedVersion ? ` \xB7 Project pin: v${catalog.pinnedVersion}` : ""),
+          items,
+          initialIndex: latestIdx,
+          pageSize: 12,
+          emptyMessage: "No releases available."
+        });
+        if (!picked) {
+          writeLine(chalk20.dim("Selection cancelled. No changes made."));
+          return 0;
+        }
+        chosenEntry = picked.value;
+        requestedVersion = chosenEntry.version;
+      }
+      let release = null;
+      let fallbackReason = catalogResultFallbackReason;
+      if (chosenEntry && chosenEntry.source === "local" && !chosenEntry.release) {
+        release = null;
+      } else if (projectOnlyMode && requestedVersion && isVersionInstalled(requestedVersion) && !ctx.flags.force) {
+        try {
+          const resolved = await resolveRemoteVersion(requestedVersion, {
+            includePrerelease: Boolean(ctx.flags.prerelease)
+          });
+          release = resolved.release;
+          fallbackReason = resolved.fallbackReason;
+        } catch {
+          release = null;
+        }
+      } else {
+        const resolved = await resolveRemoteVersion(requestedVersion, {
+          includePrerelease: Boolean(ctx.flags.prerelease)
+        });
+        release = resolved.release;
+        fallbackReason = resolved.fallbackReason;
+      }
+      const targetVersion = release?.version || chosenEntry?.version || requestedVersion || currentActive;
+      const cmp = compareSemver(targetVersion, currentActive);
       const updateAvailable = cmp > 0;
-      const availableArtifacts = Object.keys(release.assets);
+      const availableArtifacts = release ? Object.keys(release.assets) : chosenEntry?.availableArtifacts || ["cli"];
       if (ctx.flags.check) {
+        const projectReport = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion,
+          targetRelease: release ?? void 0,
+          checkSources: true
+        });
         if (wantsJson) {
-          console.log(JSON.stringify({
+          writeLine(JSON.stringify({
             repo: getReleaseRepo(),
             currentVersion: currentActive,
-            latestVersion: release.version,
+            latestVersion: targetVersion,
             updateAvailable,
-            source: release.source,
+            source: release?.source || "local",
             fallbackReason,
-            publishedAt: release.publishedAt,
-            availableArtifacts
+            publishedAt: release?.publishedAt,
+            availableArtifacts,
+            project: projectReport.inProject ? projectReport : void 0
           }, null, 2));
           return 0;
         }
-        console.log(chalk17.bold.hex("#38bdf8")(`
+        writeLine(chalk20.bold.hex("#38bdf8")(`
 TypeLang Release Check (${getReleaseRepo()})
 `));
-        console.log(`  Current version: ${chalk17.bold(`v${currentActive}`)}`);
-        console.log(`  Target version:  ${chalk17.bold(`v${release.version}`)} ${chalk17.dim(`(${release.source})`)}`);
+        writeLine(`  Current version: ${chalk20.bold(`v${currentActive}`)}`);
+        writeLine(`  Target version:  ${chalk20.bold(`v${targetVersion}`)} ${chalk20.dim(`(${release?.source || "local"})`)}`);
         if (fallbackReason) {
-          console.log(chalk17.dim(`  Source note:     ${fallbackReason}`));
+          writeLine(chalk20.dim(`  Source note:     ${fallbackReason}`));
         }
         if (availableArtifacts.length > 0) {
-          console.log(`  Artifacts:       ${availableArtifacts.map((a) => chalk17.cyan(a)).join(", ")}`);
+          writeLine(`  Artifacts:       ${availableArtifacts.map((a) => chalk20.cyan(a)).join(", ")}`);
         }
-        if (release.publishedAt) {
-          console.log(`  Published:       ${chalk17.dim(release.publishedAt.slice(0, 10))}`);
+        if (release?.publishedAt) {
+          writeLine(`  Published:       ${chalk20.dim(release.publishedAt.slice(0, 10))}`);
         }
-        if (release.notes) {
+        if (release?.notes) {
           const snippet = release.notes.split(/\r?\n/).filter((l) => l.trim()).slice(0, 3).join("\n    ");
           if (snippet) {
-            console.log(`
+            writeLine(`
   Release notes:
-    ${chalk17.dim(snippet)}`);
+    ${chalk20.dim(snippet)}`);
           }
         }
         if (updateAvailable) {
-          console.log(chalk17.green(`
-${icons.info} Update available! Run `) + chalk17.bold(`typelang upgrade ${release.version}`));
+          writeLine(chalk20.green(`
+${icons.info} Update available! Run `) + chalk20.bold(`typelang upgrade ${targetVersion}`));
         } else if (cmp === 0) {
-          console.log(chalk17.green(`
+          writeLine(chalk20.green(`
 ${icons.success} You are already on v${currentActive}.`));
         } else {
-          console.log(chalk17.yellow(`
-${icons.info} Local version (v${currentActive}) is newer than v${release.version}.`));
+          writeLine(chalk20.yellow(`
+${icons.info} Local version (v${currentActive}) is newer than v${targetVersion}.`));
+        }
+        if (projectReport.inProject) {
+          renderCompatibilityReport(projectReport, {
+            explain: wantsExplain,
+            cwd: ctx.cwd,
+            writeLine
+          });
+          if (!wantsExplain) {
+            await maybeOfferInteractiveExplain(session, projectReport, ctx.cwd, writeLine);
+          }
         }
         return 0;
       }
-      if (!wantsJson) {
-        console.log(
-          chalk17.bold.hex("#38bdf8")(`
-TypeLang Upgrade -> v${release.version}`) + chalk17.dim(` (${release.source})`)
-        );
-        if (fallbackReason) {
-          console.log(chalk17.dim(`  Using manifest fallback: ${fallbackReason}`));
+      if (projectOnlyMode) {
+        const preReport = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion,
+          targetRelease: release ?? void 0,
+          checkSources: true
+        });
+        if (!preReport.inProject) {
+          throw new Error(
+            `No TypeLang project found in ${ctx.cwd} (expected typelang.toml, typelang.jsonc, typelang.json, or .typelang-version).`
+          );
         }
+        if (!wantsJson) {
+          renderCompatibilityReport(preReport, {
+            explain: wantsExplain,
+            cwd: ctx.cwd,
+            writeLine
+          });
+          if (!wantsExplain) {
+            await maybeOfferInteractiveExplain(session, preReport, ctx.cwd, writeLine);
+          }
+        }
+        if (canPromptConfirm && session) {
+          const proceedProj = await session.confirm(
+            `Update project TypeLang pin -> v${targetVersion}${preReport.errorCount > 0 ? chalk20.yellow(` (${preReport.errorCount} error(s) detected)`) : ""}?`,
+            { defaultYes: preReport.errorCount === 0 && cmp >= 0 }
+          );
+          if (!proceedProj) {
+            writeLine(chalk20.dim("Project update cancelled. No files modified."));
+            return 0;
+          }
+        }
+        let installedCompilerResult = null;
+        if (!isVersionInstalled(targetVersion) && release && targetVersion !== currentActive) {
+          let doInstallCompiler = Boolean(ctx.flags.yes || wantsPin && ctx.flags.install);
+          if (canPromptConfirm && session && !doInstallCompiler) {
+            doInstallCompiler = await session.confirm(
+              `Compiler v${targetVersion} is not installed locally. Download & activate it too?`,
+              { defaultYes: true }
+            );
+          }
+          if (doInstallCompiler) {
+            installedCompilerResult = await installReleaseVersion(release, {
+              artifacts: requestedArtifacts,
+              force: Boolean(ctx.flags.force),
+              noActivate: Boolean(ctx.flags["no-activate"])
+            });
+          }
+        }
+        const pinUpdate2 = applyProjectTypeLangUpdate(ctx.cwd, targetVersion, pinMode);
+        const postReport = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion,
+          targetRelease: release ?? void 0,
+          checkSources: true
+        });
+        if (wantsJson) {
+          writeLine(JSON.stringify({
+            ok: true,
+            mode: "project-update",
+            targetVersion,
+            pinUpdate: pinUpdate2,
+            installedCompiler: installedCompilerResult,
+            compatibility: postReport,
+            elapsedMs: Math.round(performance.now() - startTime)
+          }, null, 2));
+          return 0;
+        }
+        for (const updated of pinUpdate2.updatedFiles) {
+          const rel = path17.relative(ctx.cwd, updated.filePath) || path17.basename(updated.filePath);
+          writeLine(chalk20.green(`  ${icons.success} Updated ${chalk20.bold(rel)} -> v${updated.version}`));
+        }
+        if (pinUpdate2.resolvedConflict) {
+          writeLine(chalk20.green(`  ${icons.success} Resolved previous .typelang-version vs manifest conflict.`));
+        }
+        if (installedCompilerResult) {
+          writeLine(chalk20.green(`  ${icons.success} Installed & activated TypeLang v${installedCompilerResult.version}`));
+        }
+        if (postReport.issues.length > 0) {
+          writeLine(
+            chalk20.yellow(`
+  ${icons.warning} ${postReport.issues.length} notice/issue(s) remain after pin update.`)
+          );
+        } else {
+          writeLine(chalk20.green(`
+${icons.success} Project is synced on TypeLang v${targetVersion} with no issues.`));
+        }
+        return 0;
+      }
+      const targetInstalled = isVersionInstalled(targetVersion);
+      const localRecord = targetInstalled ? readInstallRecord(path17.join(getVersionsDir(), targetVersion)) : null;
+      const cachedSet = new Set(localRecord?.artifacts || []);
+      const isLocalOnlySwitch = Boolean(chosenEntry && chosenEntry.source === "local" && !release);
+      const relationText = cmp > 0 ? chalk20.green(`Upgrade v${currentActive} -> v${targetVersion}`) : cmp < 0 ? chalk20.yellow(`Downgrade v${currentActive} -> v${targetVersion}`) : chalk20.cyan(`Reinstall / verify v${targetVersion}`);
+      const projectPreCheck = wantsPin || !wantsJson ? analyzeProjectCompatibility(ctx.cwd, {
+        targetVersion,
+        targetRelease: release ?? void 0,
+        checkSources: Boolean(wantsPin)
+      }) : null;
+      if (!wantsJson) {
+        writeLine(
+          chalk20.bold.hex("#38bdf8")(`
+TypeLang Upgrade Plan`) + chalk20.dim(` (${release?.source || "local"})`)
+        );
+        writeLine(`  Action:      ${isLocalOnlySwitch ? chalk20.cyan(`Switch locally v${currentActive} -> v${targetVersion}`) : relationText}`);
+        if (fallbackReason) {
+          writeLine(chalk20.dim(`  Source note: ${fallbackReason}`));
+        }
+        if (release?.publishedAt) {
+          writeLine(`  Published:   ${chalk20.dim(release.publishedAt.slice(0, 10))}`);
+        }
+        if (!isLocalOnlySwitch && release) {
+          const artifactSummaries = requestedArtifacts.map((art) => {
+            const cached = !ctx.flags.force && cachedSet.has(art);
+            const size = release.assets[art]?.sizeBytes;
+            const sizeTag = size ? ` ${formatBytes(size)}` : "";
+            if (cached) return `${chalk20.green(art)} ${chalk20.dim("[cached]")}`;
+            return release.assets[art] ? `${chalk20.cyan(art)} ${chalk20.dim(`[download${sizeTag}]`)}` : `${chalk20.dim(`${art} [unavailable]`)}`;
+          });
+          writeLine(`  Artifacts:   ${artifactSummaries.join(", ")}`);
+        }
+        writeLine(`  Activate:    ${ctx.flags["no-activate"] ? chalk20.dim("No (cache only)") : chalk20.green("Yes")}`);
+        if (projectPreCheck?.inProject) {
+          const curPinLabel = projectPreCheck.currentProjectPin ? `v${projectPreCheck.currentProjectPin}` : "(unpinned)";
+          const pinNote = wantsPin ? chalk20.cyan(`Will update -> v${targetVersion}`) : projectPreCheck.currentProjectPin === targetVersion ? chalk20.green(`Matched (${curPinLabel})`) : chalk20.dim(`Currently ${curPinLabel}`);
+          writeLine(`  Project pin: ${pinNote}`);
+        }
+        if (release?.notes) {
+          const snippet = release.notes.split(/\r?\n/).filter((l) => l.trim()).slice(0, 2).join("\n               ");
+          if (snippet) {
+            writeLine(`  Notes:       ${chalk20.dim(snippet)}`);
+          }
+        }
+      }
+      if (canPromptConfirm && session) {
+        const verb = isLocalOnlySwitch ? "Switch" : cmp < 0 ? "Proceed with downgrade" : "Proceed with installation";
+        const confirmed = await session.confirm(`${verb} to TypeLang v${targetVersion}?`, {
+          defaultYes: cmp >= 0
+        });
+        if (!confirmed) {
+          writeLine(chalk20.dim("Upgrade cancelled. No files were modified."));
+          return 0;
+        }
+      }
+      if (isLocalOnlySwitch) {
+        const sw = switchToVersion(targetVersion);
+        let pinUpdate2 = null;
+        if (wantsPin) {
+          pinUpdate2 = applyProjectTypeLangUpdate(ctx.cwd, targetVersion, pinMode);
+        }
+        if (wantsJson) {
+          writeLine(JSON.stringify({
+            version: sw.version,
+            versionDir: sw.versionDir,
+            source: "local",
+            installedArtifacts: localRecord?.artifacts || [],
+            downloadedArtifacts: [],
+            skippedArtifacts: localRecord?.artifacts || [],
+            activated: true,
+            warnings: sw.warnings,
+            pinUpdate: pinUpdate2,
+            elapsedMs: Math.round(performance.now() - startTime)
+          }, null, 2));
+          return 0;
+        }
+        writeLine(chalk20.green(`
+${icons.success} Switched to cached TypeLang v${sw.version}`));
+        for (const w of sw.warnings) {
+          console.warn(chalk20.yellow(`  ${icons.warning} ${w}`));
+        }
+        if (pinUpdate2) {
+          for (const updated of pinUpdate2.updatedFiles) {
+            const rel = path17.relative(ctx.cwd, updated.filePath) || path17.basename(updated.filePath);
+            writeLine(chalk20.green(`  ${icons.bullet} Updated ${chalk20.bold(rel)} -> v${updated.version}`));
+          }
+        }
+        return 0;
+      }
+      if (!release) {
+        throw new Error(`Could not resolve remote release metadata for v${targetVersion}.`);
       }
       let lastLogAt = 0;
       const result = await installReleaseVersion(release, {
@@ -72623,61 +75994,120 @@ TypeLang Upgrade -> v${release.version}`) + chalk17.dim(` (${release.source})`)
           if (now - lastLogAt < 120 && (!total || received < total)) return;
           lastLogAt = now;
           const pct = total && total > 0 ? ` (${Math.min(100, Math.round(received / total * 100))}%)` : "";
-          process.stdout.write(`\r  Downloading ${label}: ${formatBytes(received)}${pct}   `);
+          outStream.write(`\r  Downloading ${label}: ${formatBytes(received)}${pct}   `);
         }
       });
       if (!wantsJson && result.downloadedArtifacts.length > 0) {
-        process.stdout.write("\r" + " ".repeat(72) + "\r");
+        outStream.write("\r" + " ".repeat(72) + "\r");
+      }
+      let pinUpdate = null;
+      let postProjectReport = null;
+      if (wantsPin) {
+        const hostReport = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: result.version,
+          targetRelease: release,
+          checkSources: false
+        });
+        if (hostReport.inProject || ctx.flags.dotfile) {
+          pinUpdate = applyProjectTypeLangUpdate(ctx.cwd, result.version, pinMode);
+        }
+        postProjectReport = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: result.version,
+          targetRelease: release,
+          checkSources: true
+        });
+      } else if (projectPreCheck?.inProject && projectPreCheck.currentProjectPin !== result.version && canPromptConfirm && session) {
+        const shouldUpdatePin = await session.confirm(
+          `Update project TypeLang pin (${projectPreCheck.currentProjectPin ? `v${projectPreCheck.currentProjectPin}` : "unpinned"}) -> v${result.version} and check project compatibility?`,
+          { defaultYes: true }
+        );
+        if (shouldUpdatePin) {
+          pinUpdate = applyProjectTypeLangUpdate(ctx.cwd, result.version, pinMode);
+          postProjectReport = analyzeProjectCompatibility(ctx.cwd, {
+            targetVersion: result.version,
+            targetRelease: release,
+            checkSources: true
+          });
+        }
+      } else if (wantsExplain && projectPreCheck?.inProject) {
+        postProjectReport = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: result.version,
+          targetRelease: release,
+          checkSources: true
+        });
       }
       const elapsed = formatTime(performance.now() - startTime);
       if (wantsJson) {
-        console.log(JSON.stringify({
+        writeLine(JSON.stringify({
           ...result,
+          pinUpdate,
+          compatibility: postProjectReport ?? void 0,
           elapsedMs: Math.round(performance.now() - startTime)
         }, null, 2));
         return 0;
       }
       if (result.migratedFrom) {
-        console.log(chalk17.dim(`  Migrated previous flat install (v${result.migratedFrom}) into versions/${result.migratedFrom}/`));
+        writeLine(chalk20.dim(`  Migrated previous flat install (v${result.migratedFrom}) into versions/${result.migratedFrom}/`));
       }
       if (result.downloadedArtifacts.length > 0) {
-        console.log(`  Downloaded: ${result.downloadedArtifacts.map((a) => chalk17.cyan(a)).join(", ")}`);
+        writeLine(`  Downloaded: ${result.downloadedArtifacts.map((a) => chalk20.cyan(a)).join(", ")}`);
       }
       if (result.skippedArtifacts.length > 0) {
-        console.log(chalk17.dim(`  Cached:     ${result.skippedArtifacts.join(", ")} (pass --force to re-download)`));
+        writeLine(chalk20.dim(`  Cached:     ${result.skippedArtifacts.join(", ")} (pass --force to re-download)`));
       }
       for (const w of result.warnings) {
-        console.warn(chalk17.yellow(`  ${icons.warning} ${w}`));
+        console.warn(chalk20.yellow(`  ${icons.warning} ${w}`));
       }
       if (result.downloadedArtifacts.length === 0 && !result.activated) {
-        console.log(chalk17.green(`
+        writeLine(chalk20.green(`
 ${icons.success} TypeLang v${result.version} is already cached with requested artifacts (${elapsed})`));
       } else if (result.activated) {
-        console.log(chalk17.green(`
-${icons.success} Activated TypeLang v${result.version}`) + chalk17.dim(` (${result.versionDir}, ${elapsed})`));
+        writeLine(chalk20.green(`
+${icons.success} Activated TypeLang v${result.version}`) + chalk20.dim(` (${result.versionDir}, ${elapsed})`));
       } else {
-        console.log(
-          chalk17.green(`
-${icons.success} Installed TypeLang v${result.version} without activating`) + chalk17.dim(` (${elapsed})`)
+        writeLine(
+          chalk20.green(`
+${icons.success} Installed TypeLang v${result.version} without activating`) + chalk20.dim(` (${elapsed})`)
         );
-        console.log(chalk17.dim(`  Switch anytime with: typelang use ${result.version}`));
+        writeLine(chalk20.dim(`  Switch anytime with: typelang use ${result.version}`));
+      }
+      if (pinUpdate) {
+        for (const updated of pinUpdate.updatedFiles) {
+          const rel = path17.relative(ctx.cwd, updated.filePath) || path17.basename(updated.filePath);
+          writeLine(chalk20.green(`  ${icons.success} Pinned project (${chalk20.bold(rel)}) -> v${updated.version}`));
+        }
+        if (pinUpdate.resolvedConflict) {
+          writeLine(chalk20.green(`  ${icons.success} Resolved previous pin conflict between .typelang-version and manifest.`));
+        }
+      }
+      if (postProjectReport && postProjectReport.inProject) {
+        renderCompatibilityReport(postProjectReport, {
+          explain: wantsExplain,
+          cwd: ctx.cwd,
+          writeLine
+        });
+        if (!wantsExplain) {
+          await maybeOfferInteractiveExplain(session, postProjectReport, ctx.cwd, writeLine);
+        }
       }
       return 0;
     } catch (err) {
       if (wantsJson) {
-        console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
+        writeLine(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
       } else {
-        console.error(chalk17.red(`
+        console.error(chalk20.red(`
 ${icons.error} Upgrade failed: ${err?.message || String(err)}`));
       }
       return 1;
+    } finally {
+      session?.close();
     }
   }
 };
 
 // src/cli/commands/use.ts
-import path15 from "path";
-import chalk18 from "chalk";
+import path18 from "path";
+import chalk21 from "chalk";
 init_version();
 init_terminal();
 function collectOptionalArtifacts(flags) {
@@ -72728,6 +76158,12 @@ var useCommand = {
       description: "Download and install the target version if not cached locally"
     },
     {
+      name: "interactive",
+      short: "s",
+      type: "boolean",
+      description: "Interactively choose from installed and remote TypeLang versions"
+    },
+    {
       name: "pin",
       type: "boolean",
       description: "Pin the version in the project manifest (or .typelang-version if none)"
@@ -72741,6 +76177,16 @@ var useCommand = {
       name: "manifest",
       type: "boolean",
       description: "When used with --pin, write to typelang.toml / typelang.jsonc / typelang.json"
+    },
+    {
+      name: "sync-pins",
+      type: "boolean",
+      description: "When used with --pin, keep both manifest and .typelang-version synchronized"
+    },
+    {
+      name: "explain",
+      type: "boolean",
+      description: "Run project version compatibility checks with detailed explanations"
     },
     {
       name: "remove",
@@ -72790,10 +76236,17 @@ var useCommand = {
     }
   ],
   async execute(ctx) {
+    const outStream = ctx.stdout ?? process.stdout;
+    const inStream = ctx.stdin ?? process.stdin;
+    const writeLine = (line = "") => outStream.write(`${line}
+`);
     const wantsJson = Boolean(ctx.flags.json);
+    const wantsExplain = Boolean(ctx.flags.explain);
+    const wantsInteractive = Boolean(ctx.flags.interactive || ctx.flags.s);
     const projectPin = resolveProjectPin(ctx.cwd);
     const pinnedVer = projectPin.active?.version ?? null;
-    const rawTarget = ctx.args[0];
+    let rawTarget = ctx.args[0];
+    const session = !wantsJson && (wantsInteractive || isInteractiveTerminal({ input: inStream, output: outStream })) ? new PromptSession({ input: inStream, output: outStream }) : null;
     try {
       if (typeof ctx.flags.remove === "string" && ctx.flags.remove.trim()) {
         const res = removeVersion(ctx.flags.remove, { pinnedVersion: pinnedVer });
@@ -72801,10 +76254,10 @@ var useCommand = {
           console.log(JSON.stringify(res, null, 2));
         } else {
           console.log(
-            chalk18.green(`${icons.success} Removed TypeLang v${res.version}`) + chalk18.dim(` (reclaimed ${formatBytes(res.reclaimedBytes)})`)
+            chalk21.green(`${icons.success} Removed TypeLang v${res.version}`) + chalk21.dim(` (reclaimed ${formatBytes(res.reclaimedBytes)})`)
           );
           for (const w of res.warnings) {
-            console.warn(chalk18.yellow(`  ${icons.warning} ${w}`));
+            console.warn(chalk21.yellow(`  ${icons.warning} ${w}`));
           }
         }
         return 0;
@@ -72815,13 +76268,13 @@ var useCommand = {
         if (wantsJson) {
           console.log(JSON.stringify(res, null, 2));
         } else if (res.removed.length === 0) {
-          console.log(chalk18.green(`${icons.success} Nothing to prune (keeping ${res.kept.length} version(s)).`));
+          console.log(chalk21.green(`${icons.success} Nothing to prune (keeping ${res.kept.length} version(s)).`));
         } else {
           console.log(
-            chalk18.green(`${icons.success} Pruned ${res.removed.length} version(s): `) + res.removed.map((v) => `v${v}`).join(", ") + chalk18.dim(` (reclaimed ${formatBytes(res.reclaimedBytes)})`)
+            chalk21.green(`${icons.success} Pruned ${res.removed.length} version(s): `) + res.removed.map((v) => `v${v}`).join(", ") + chalk21.dim(` (reclaimed ${formatBytes(res.reclaimedBytes)})`)
           );
           for (const w of res.warnings) {
-            console.warn(chalk18.yellow(`  ${icons.warning} ${w}`));
+            console.warn(chalk21.yellow(`  ${icons.warning} ${w}`));
           }
         }
         return 0;
@@ -72843,35 +76296,106 @@ var useCommand = {
           console.log(JSON.stringify({ repo: getReleaseRepo(), source, fallbackReason, releases: rows }, null, 2));
           return 0;
         }
-        console.log(chalk18.bold.hex("#38bdf8")(`
+        console.log(chalk21.bold.hex("#38bdf8")(`
 Available TypeLang Releases (${getReleaseRepo()} \xB7 ${source})
 `));
         if (fallbackReason) {
-          console.log(chalk18.dim(`  Source note: ${fallbackReason}
+          console.log(chalk21.dim(`  Source note: ${fallbackReason}
 `));
         }
         for (const r of rows) {
-          const mark = r.active ? chalk18.green("*") : " ";
+          const mark = r.active ? chalk21.green("*") : " ";
           const badges = [];
-          if (r.active) badges.push(chalk18.green("[active]"));
-          if (r.installed) badges.push(chalk18.cyan("[cached]"));
-          else badges.push(chalk18.dim("[remote]"));
-          if (r.pinned) badges.push(chalk18.yellow("[pinned]"));
-          const dateStr = r.publishedAt ? chalk18.dim(r.publishedAt.slice(0, 10)) : "";
-          const artStr = r.artifacts.length > 0 ? chalk18.dim(`(${r.artifacts.join(", ")})`) : "";
+          if (r.active) badges.push(chalk21.green("[active]"));
+          if (r.installed) badges.push(chalk21.cyan("[cached]"));
+          else badges.push(chalk21.dim("[remote]"));
+          if (r.pinned) badges.push(chalk21.yellow("[pinned]"));
+          const dateStr = r.publishedAt ? chalk21.dim(r.publishedAt.slice(0, 10)) : "";
+          const artStr = r.artifacts.length > 0 ? chalk21.dim(`(${r.artifacts.join(", ")})`) : "";
           console.log(`  ${mark} v${r.version.padEnd(10)} ${badges.join(" ")} ${artStr} ${dateStr}`.trimEnd());
         }
         return 0;
       }
+      if (wantsInteractive && !rawTarget) {
+        if (!session) {
+          throw new Error("Interactive mode requires a terminal or input stream (omit --json).");
+        }
+        const catalog = await buildVersionCatalog(ctx.cwd, { offlineFallback: true });
+        if (catalog.entries.length === 0) {
+          throw new Error("No installed or remote TypeLang versions available.");
+        }
+        const maxLen = Math.max(8, ...catalog.entries.map((e) => e.version.length + 1));
+        const items = catalog.entries.map((e) => {
+          const badges = [];
+          if (e.isLatest) badges.push(chalk21.green("[latest]"));
+          if (e.isActive) badges.push(chalk21.cyan("[active]"));
+          if (e.isInstalled) badges.push(chalk21.blue("[installed]"));
+          else badges.push(chalk21.dim("[remote]"));
+          if (e.isPinned) badges.push(chalk21.yellow("[pinned]"));
+          return {
+            id: e.version,
+            label: `v${e.version}`.padEnd(maxLen),
+            badges,
+            meta: [e.publishedAt?.slice(0, 10) || e.installedAt?.slice(0, 10) || "", `(${e.availableArtifacts.join(", ")})`].filter(Boolean).join(" \xB7 "),
+            searchText: `${e.version} ${e.notes || ""}`,
+            value: e
+          };
+        });
+        const picked = await session.select({
+          title: `Switch TypeLang Version (${getReleaseRepo()})`,
+          subtitle: `Active: v${catalog.activeVersion}` + (catalog.pinnedVersion ? ` \xB7 Project pin: v${catalog.pinnedVersion}` : ""),
+          items,
+          initialIndex: Math.max(0, catalog.entries.findIndex((e) => e.isActive))
+        });
+        if (!picked) {
+          writeLine(chalk21.dim("Cancelled."));
+          return 0;
+        }
+        rawTarget = picked.value.version;
+        if (!picked.value.isInstalled && !ctx.flags.install) {
+          const confirmInstall = await session.confirm(
+            `TypeLang v${rawTarget} is not installed locally. Download & activate it now?`,
+            { defaultYes: true }
+          );
+          if (!confirmInstall) {
+            writeLine(chalk21.dim("Cancelled."));
+            return 0;
+          }
+          ctx.flags.install = true;
+        }
+      }
       if (!rawTarget && ctx.flags.pin) {
         const activeVer = getManagedActiveVersion() || TYPELANG_VERSION;
-        const mode = ctx.flags.dotfile ? "dotfile" : ctx.flags.manifest ? "manifest" : "auto";
-        const pinned = pinProjectVersion(ctx.cwd, activeVer, mode);
+        const mode = ctx.flags["sync-pins"] ? "sync" : ctx.flags.dotfile ? "dotfile" : ctx.flags.manifest ? "manifest" : "auto";
+        const pinUpdate2 = applyProjectTypeLangUpdate(ctx.cwd, activeVer, mode);
+        const primary = pinUpdate2.updatedFiles[0];
+        const report = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: activeVer,
+          checkSources: true
+        });
         if (wantsJson) {
-          console.log(JSON.stringify({ ok: true, pinned }, null, 2));
+          writeLine(JSON.stringify({ ok: true, pinned: primary, pinUpdate: pinUpdate2, compatibility: report }, null, 2));
         } else {
-          const rel = path15.relative(ctx.cwd, pinned.filePath) || path15.basename(pinned.filePath);
-          console.log(chalk18.green(`${icons.success} Pinned project to TypeLang v${pinned.version} in ${chalk18.bold(rel)}`));
+          for (const updated of pinUpdate2.updatedFiles) {
+            const rel = path18.relative(ctx.cwd, updated.filePath) || path18.basename(updated.filePath);
+            writeLine(chalk21.green(`${icons.success} Pinned project to TypeLang v${updated.version} in ${chalk21.bold(rel)}`));
+          }
+          if (wantsExplain || report.issues.length > 0) {
+            renderCompatibilityReport(report, { explain: wantsExplain, cwd: ctx.cwd, writeLine });
+          }
+        }
+        return 0;
+      }
+      if (!rawTarget && wantsExplain && !ctx.flags.list) {
+        const activeVer = getManagedActiveVersion() || TYPELANG_VERSION;
+        const report = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: pinnedVer || activeVer,
+          checkSources: true
+        });
+        if (wantsJson) {
+          writeLine(JSON.stringify({ ok: true, compatibility: report }, null, 2));
+        } else {
+          renderCompatibilityReport(report, { explain: true, cwd: ctx.cwd, writeLine });
         }
         return 0;
       }
@@ -72889,38 +76413,38 @@ Available TypeLang Releases (${getReleaseRepo()} \xB7 ${source})
           }, null, 2));
           return 0;
         }
-        console.log(chalk18.bold.hex("#38bdf8")("\nInstalled TypeLang Versions\n"));
+        console.log(chalk21.bold.hex("#38bdf8")("\nInstalled TypeLang Versions\n"));
         if (versions.length === 0) {
-          console.log(chalk18.dim("  No managed versions installed yet in TYPELANG_HOME."));
-          console.log(chalk18.dim(`  Currently running bundled/source v${runningActive}.`));
-          console.log(chalk18.dim("  Run `typelang upgrade` to install a managed release."));
+          console.log(chalk21.dim("  No managed versions installed yet in TYPELANG_HOME."));
+          console.log(chalk21.dim(`  Currently running bundled/source v${runningActive}.`));
+          console.log(chalk21.dim("  Run `typelang upgrade` to install a managed release."));
         } else {
           for (const entry of versions) {
-            const mark = entry.active ? chalk18.green("*") : " ";
+            const mark = entry.active ? chalk21.green("*") : " ";
             const badges = [];
-            if (entry.active) badges.push(chalk18.green("[active]"));
-            if (entry.pinned) badges.push(chalk18.yellow("[pinned]"));
-            const arts = entry.artifacts.length > 0 ? chalk18.cyan(entry.artifacts.join(", ")) : chalk18.dim("cli");
-            const size = chalk18.dim(formatBytes(entry.sizeBytes));
-            const date = entry.installedAt ? chalk18.dim(entry.installedAt.slice(0, 10)) : "";
+            if (entry.active) badges.push(chalk21.green("[active]"));
+            if (entry.pinned) badges.push(chalk21.yellow("[pinned]"));
+            const arts = entry.artifacts.length > 0 ? chalk21.cyan(entry.artifacts.join(", ")) : chalk21.dim("cli");
+            const size = chalk21.dim(formatBytes(entry.sizeBytes));
+            const date = entry.installedAt ? chalk21.dim(entry.installedAt.slice(0, 10)) : "";
             console.log(`  ${mark} v${entry.version.padEnd(10)} ${arts.padEnd(26)} ${size.padEnd(16)} ${date} ${badges.join(" ")}`.trimEnd());
           }
         }
         if (projectPin.active) {
-          const rel = path15.relative(ctx.cwd, projectPin.active.filePath) || path15.basename(projectPin.active.filePath);
+          const rel = path18.relative(ctx.cwd, projectPin.active.filePath) || path18.basename(projectPin.active.filePath);
           if (pinnedVer && pinnedVer !== runningActive) {
             console.log(
-              chalk18.yellow(`
+              chalk21.yellow(`
 ${icons.warning} Project pins v${pinnedVer} (${rel}), active is v${runningActive}.`)
             );
             const fix = isVersionInstalled(pinnedVer) ? `typelang use ${pinnedVer}` : `typelang use ${pinnedVer} --install`;
-            console.log(chalk18.dim(`  Run \`${fix}\` to align.`));
+            console.log(chalk21.dim(`  Run \`${fix}\` to align.`));
           } else if (pinnedVer) {
-            console.log(chalk18.dim(`
+            console.log(chalk21.dim(`
   Project pin: v${pinnedVer} (${rel}) \u2014 matched`));
           }
           if (projectPin.warning) {
-            console.log(chalk18.yellow(`  ${icons.warning} ${projectPin.warning}`));
+            console.log(chalk21.yellow(`  ${icons.warning} ${projectPin.warning}`));
           }
         }
         return 0;
@@ -72955,47 +76479,59 @@ ${icons.warning} Project pins v${pinnedVer} (${rel}), active is v${runningActive
       const sw = switchToVersion(targetVersion);
       warnings.push(...sw.warnings);
       let pinnedInfo = null;
+      let pinUpdate = null;
       if (ctx.flags.pin) {
-        const mode = ctx.flags.dotfile ? "dotfile" : ctx.flags.manifest ? "manifest" : "auto";
-        pinnedInfo = pinProjectVersion(ctx.cwd, targetVersion, mode);
+        const mode = ctx.flags["sync-pins"] ? "sync" : ctx.flags.dotfile ? "dotfile" : ctx.flags.manifest ? "manifest" : "auto";
+        pinUpdate = applyProjectTypeLangUpdate(ctx.cwd, targetVersion, mode);
+        pinnedInfo = pinUpdate.updatedFiles[0] ?? null;
       }
+      const compatReport = ctx.flags.pin || wantsExplain ? analyzeProjectCompatibility(ctx.cwd, { targetVersion, checkSources: true }) : null;
       if (wantsJson) {
-        console.log(JSON.stringify({
+        writeLine(JSON.stringify({
           ok: true,
           version: sw.version,
           versionDir: sw.versionDir,
           installedNow,
           nativeLinked: sw.nativeLinked,
           pinned: pinnedInfo,
+          pinUpdate,
+          compatibility: compatReport ?? void 0,
           warnings
         }, null, 2));
         return 0;
       }
-      console.log(
-        chalk18.green(`${icons.success} ${installedNow ? "Installed & switched" : "Switched"} to TypeLang v${sw.version}`) + (sw.nativeLinked ? chalk18.dim(" (native linked)") : "")
+      writeLine(
+        chalk21.green(`${icons.success} ${installedNow ? "Installed & switched" : "Switched"} to TypeLang v${sw.version}`) + (sw.nativeLinked ? chalk21.dim(" (native linked)") : "")
       );
-      if (pinnedInfo) {
-        const rel = path15.relative(ctx.cwd, pinnedInfo.filePath) || path15.basename(pinnedInfo.filePath);
-        console.log(chalk18.green(`  ${icons.bullet} Pinned project to v${pinnedInfo.version} in ${chalk18.bold(rel)}`));
+      if (pinUpdate) {
+        for (const updated of pinUpdate.updatedFiles) {
+          const rel = path18.relative(ctx.cwd, updated.filePath) || path18.basename(updated.filePath);
+          writeLine(chalk21.green(`  ${icons.bullet} Pinned project to v${updated.version} in ${chalk21.bold(rel)}`));
+        }
       }
       for (const w of warnings) {
-        console.warn(chalk18.yellow(`  ${icons.warning} ${w}`));
+        console.warn(chalk21.yellow(`  ${icons.warning} ${w}`));
+      }
+      if (compatReport && compatReport.inProject && (wantsExplain || compatReport.issues.length > 0)) {
+        renderCompatibilityReport(compatReport, { explain: wantsExplain, cwd: ctx.cwd, writeLine });
       }
       return 0;
     } catch (err) {
       if (wantsJson) {
-        console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
+        writeLine(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
       } else {
-        console.error(chalk18.red(`${icons.error} ${err?.message || String(err)}`));
+        console.error(chalk21.red(`${icons.error} ${err?.message || String(err)}`));
       }
       return 1;
+    } finally {
+      session?.close();
     }
   }
 };
 
 // src/cli/commands/remove.ts
-import path16 from "path";
-import chalk19 from "chalk";
+import path19 from "path";
+import chalk22 from "chalk";
 init_terminal();
 var removeCommand = {
   name: "remove",
@@ -73017,7 +76553,7 @@ var removeCommand = {
     const startTime = performance.now();
     const target = ctx.args[0];
     if (!target) {
-      console.error(chalk19.red(`${icons.error} Usage: typelang remove <alias|git-url>`));
+      console.error(chalk22.red(`${icons.error} Usage: typelang remove <alias|git-url>`));
       return 1;
     }
     try {
@@ -73027,24 +76563,24 @@ var removeCommand = {
         prune: !ctx.flags["no-prune"]
       });
       const elapsed = formatTime(performance.now() - startTime);
-      const manifestName = path16.basename(res.manifestPath);
+      const manifestName = path19.basename(res.manifestPath);
       console.log(
-        chalk19.green(`${icons.success} Removed '${res.removedAlias}'`) + (res.removedCanonical ? chalk19.dim(` (${res.removedCanonical})`) : "") + chalk19.dim(` from ${manifestName} in ${elapsed}`)
+        chalk22.green(`${icons.success} Removed '${res.removedAlias}'`) + (res.removedCanonical ? chalk22.dim(` (${res.removedCanonical})`) : "") + chalk22.dim(` from ${manifestName} in ${elapsed}`)
       );
       if (res.prunedCanonicals.length > 0) {
-        console.log(chalk19.dim(`  Pruned ${res.prunedCanonicals.length} unreachable package(s): ${res.prunedCanonicals.join(", ")}`));
+        console.log(chalk22.dim(`  Pruned ${res.prunedCanonicals.length} unreachable package(s): ${res.prunedCanonicals.join(", ")}`));
       }
       return 0;
     } catch (err) {
-      console.error(chalk19.red(`${icons.error} Remove failed: ${err?.message || String(err)}`));
+      console.error(chalk22.red(`${icons.error} Remove failed: ${err?.message || String(err)}`));
       return 1;
     }
   }
 };
 
 // src/cli/commands/outdated.ts
-import path17 from "path";
-import chalk20 from "chalk";
+import path20 from "path";
+import chalk23 from "chalk";
 init_terminal();
 var outdatedCommand = {
   name: "outdated",
@@ -73071,33 +76607,33 @@ var outdatedCommand = {
         return res.entries.some((e) => e.status === "outdated" || e.status === "error") ? 1 : 0;
       }
       if (res.entries.length === 0) {
-        console.log(chalk20.green(`${icons.success} No dependencies declared (${path17.basename(res.manifestPath)})`));
+        console.log(chalk23.green(`${icons.success} No dependencies declared (${path20.basename(res.manifestPath)})`));
         return 0;
       }
-      console.log(chalk20.bold.hex("#38bdf8")(`
-Dependency Status [${path17.basename(res.manifestPath)}]
+      console.log(chalk23.bold.hex("#38bdf8")(`
+Dependency Status [${path20.basename(res.manifestPath)}]
 `));
       for (const e of res.entries) {
-        const badge = e.status === "outdated" ? chalk20.yellow("[outdated]") : e.status === "unlocked" ? chalk20.cyan("[unlocked]") : e.status === "error" ? chalk20.red("[error]") : chalk20.green("[up-to-date]");
+        const badge = e.status === "outdated" ? chalk23.yellow("[outdated]") : e.status === "unlocked" ? chalk23.cyan("[unlocked]") : e.status === "error" ? chalk23.red("[error]") : chalk23.green("[up-to-date]");
         const lockedStr = e.lockedCommit ? e.lockedCommit.slice(0, 7) : "none";
         const latestStr = e.latestCommit ? e.latestCommit.slice(0, 7) : "unknown";
         const refLabel = e.requestedRef ? ` (${e.requestedRef})` : "";
-        console.log(`  ${badge} ${chalk20.bold(e.alias)} ${chalk20.dim(`${e.canonical}${refLabel}`)}  ${lockedStr} -> ${latestStr}`);
+        console.log(`  ${badge} ${chalk23.bold(e.alias)} ${chalk23.dim(`${e.canonical}${refLabel}`)}  ${lockedStr} -> ${latestStr}`);
         if (e.error) {
-          console.log(chalk20.red(`             ${e.error}`));
+          console.log(chalk23.red(`             ${e.error}`));
         }
       }
       const outdatedCount = res.entries.filter((e) => e.status === "outdated").length;
       const errCount = res.entries.filter((e) => e.status === "error").length;
       console.log(
-        chalk20.dim(
+        chalk23.dim(
           `
 Checked ${res.entries.length} dependency(s) in ${elapsed}: ${outdatedCount} outdated, ${errCount} error(s).`
         )
       );
       return outdatedCount > 0 || errCount > 0 ? 1 : 0;
     } catch (err) {
-      console.error(chalk20.red(`${icons.error} Outdated check failed: ${err?.message || String(err)}`));
+      console.error(chalk23.red(`${icons.error} Outdated check failed: ${err?.message || String(err)}`));
       return 1;
     }
   }
@@ -73108,46 +76644,46 @@ init_watch();
 
 // src/cli/commands/version.ts
 init_version();
-import path18 from "path";
-import chalk21 from "chalk";
+import path21 from "path";
+import chalk24 from "chalk";
 var versionCommand = {
   name: "version",
   aliases: ["-v", "--version"],
   description: "Display TypeLang compiler version and environment information",
   usage: "typelang version",
   async execute(ctx) {
-    console.log(chalk21.bold.hex("#38bdf8")("TypeLang Compiler (tlc)"));
-    console.log(`  Version:      ${chalk21.bold(TYPELANG_VERSION)}`);
+    console.log(chalk24.bold.hex("#38bdf8")("TypeLang Compiler (tlc)"));
+    console.log(`  Version:      ${chalk24.bold(TYPELANG_VERSION)}`);
     console.log(`  Node:         ${process.version}`);
     console.log(`  Platform:     ${process.platform} (${process.arch})`);
     const managed = getManagedActiveVersion();
     if (managed) {
       const entry = listInstalledVersions().find((v) => v.version === managed);
       const arts = entry?.artifacts.length ? entry.artifacts.join(", ") : "cli";
-      console.log(`  Managed:      ${chalk21.cyan(`v${managed}`)} ${chalk21.dim(`(${path18.join(getVersionsDir(), managed)})`)}`);
-      console.log(`  Artifacts:    ${chalk21.cyan(arts)}`);
+      console.log(`  Managed:      ${chalk24.cyan(`v${managed}`)} ${chalk24.dim(`(${path21.join(getVersionsDir(), managed)})`)}`);
+      console.log(`  Artifacts:    ${chalk24.cyan(arts)}`);
     }
     const pinCheck = checkProjectVersionMismatch(ctx.cwd, TYPELANG_VERSION);
     if (pinCheck.pin.active) {
-      const rel = path18.relative(ctx.cwd, pinCheck.pin.active.filePath) || path18.basename(pinCheck.pin.active.filePath);
+      const rel = path21.relative(ctx.cwd, pinCheck.pin.active.filePath) || path21.basename(pinCheck.pin.active.filePath);
       if (pinCheck.pin.active.version) {
-        const status = pinCheck.mismatch ? chalk21.yellow(`mismatch \u2014 run \`${pinCheck.fixCommand}\``) : chalk21.green("matched");
-        console.log(`  Project Pin:  ${chalk21.bold(`v${pinCheck.pin.active.version}`)} ${chalk21.dim(`(${rel})`)} [${status}]`);
+        const status = pinCheck.mismatch ? chalk24.yellow(`mismatch \u2014 run \`${pinCheck.fixCommand}\``) : chalk24.green("matched");
+        console.log(`  Project Pin:  ${chalk24.bold(`v${pinCheck.pin.active.version}`)} ${chalk24.dim(`(${rel})`)} [${status}]`);
       } else if (pinCheck.pin.warning) {
-        console.log(`  Project Pin:  ${chalk21.yellow(pinCheck.pin.warning)}`);
+        console.log(`  Project Pin:  ${chalk24.yellow(pinCheck.pin.warning)}`);
       }
       if (pinCheck.pin.conflict && pinCheck.pin.warning) {
-        console.log(`  Pin Notice:   ${chalk21.yellow(pinCheck.pin.warning)}`);
+        console.log(`  Pin Notice:   ${chalk24.yellow(pinCheck.pin.warning)}`);
       }
     }
     console.log(`  Pipeline:     Haskell-style Core IR / AST \u279C LLVM SSA & JavaScript`);
-    console.log(`  Backends:     ${chalk21.cyan("llvm")}, ${chalk21.cyan("core")}, ${chalk21.cyan("js")}, ${chalk21.cyan("node")}`);
+    console.log(`  Backends:     ${chalk24.cyan("llvm")}, ${chalk24.cyan("core")}, ${chalk24.cyan("js")}, ${chalk24.cyan("node")}`);
     return 0;
   }
 };
 
 // src/cli/commands/help.ts
-import chalk22 from "chalk";
+import chalk25 from "chalk";
 init_terminal();
 var helpCommand = {
   name: "help",
@@ -73164,35 +76700,35 @@ var helpCommand = {
     if (targetName) {
       const cmd = cliRegistry.get(targetName);
       if (!cmd) {
-        console.error(chalk22.red(`Unknown command: "${targetName}"`));
-        console.log(chalk22.dim("Run `typelang help` to list all available commands."));
+        console.error(chalk25.red(`Unknown command: "${targetName}"`));
+        console.log(chalk25.dim("Run `typelang help` to list all available commands."));
         return 1;
       }
-      console.log(chalk22.bold.hex("#38bdf8")(`
+      console.log(chalk25.bold.hex("#38bdf8")(`
 TypeLang Command: ${cmd.name}`));
-      console.log(chalk22.dim(cmd.description) + "\n");
-      console.log(chalk22.bold("Usage:"));
-      console.log(`  ${chalk22.cyan(cmd.usage)}
+      console.log(chalk25.dim(cmd.description) + "\n");
+      console.log(chalk25.bold("Usage:"));
+      console.log(`  ${chalk25.cyan(cmd.usage)}
 `);
       if (cmd.aliases && cmd.aliases.length > 0) {
-        console.log(chalk22.bold("Aliases:"));
+        console.log(chalk25.bold("Aliases:"));
         console.log(`  ${cmd.aliases.join(", ")}
 `);
       }
       if (cmd.options && cmd.options.length > 0) {
-        console.log(chalk22.bold("Options:"));
+        console.log(chalk25.bold("Options:"));
         for (const opt of cmd.options) {
           const shortPart = opt.short ? `-${opt.short}, ` : "    ";
-          const defaultPart = opt.default !== void 0 ? chalk22.dim(` (default: ${opt.default})`) : "";
-          const choicesPart = opt.choices ? chalk22.dim(` [choices: ${opt.choices.join(", ")}]`) : "";
-          console.log(`  ${chalk22.cyan(shortPart + "--" + opt.name.padEnd(16))} ${opt.description}${choicesPart}${defaultPart}`);
+          const defaultPart = opt.default !== void 0 ? chalk25.dim(` (default: ${opt.default})`) : "";
+          const choicesPart = opt.choices ? chalk25.dim(` [choices: ${opt.choices.join(", ")}]`) : "";
+          console.log(`  ${chalk25.cyan(shortPart + "--" + opt.name.padEnd(16))} ${opt.description}${choicesPart}${defaultPart}`);
         }
         console.log("");
       }
       if (cmd.examples && cmd.examples.length > 0) {
-        console.log(chalk22.bold("Examples:"));
+        console.log(chalk25.bold("Examples:"));
         for (const ex of cmd.examples) {
-          console.log(`  ${chalk22.dim("$")} ${chalk22.white(ex)}`);
+          console.log(`  ${chalk25.dim("$")} ${chalk25.white(ex)}`);
         }
         console.log("");
       }
@@ -73200,30 +76736,30 @@ TypeLang Command: ${cmd.name}`));
     }
     console.log(banner());
     console.log("");
-    console.log(chalk22.bold("USAGE:"));
-    console.log(`  ${chalk22.cyan("typelang <command> [file.tl] [options]")}`);
-    console.log(`  ${chalk22.cyan("tlc <command> [file.tl] [options]")}
+    console.log(chalk25.bold("USAGE:"));
+    console.log(`  ${chalk25.cyan("typelang <command> [file.tl] [options]")}`);
+    console.log(`  ${chalk25.cyan("tlc <command> [file.tl] [options]")}
 `);
-    console.log(chalk22.bold("COMMANDS:"));
+    console.log(chalk25.bold("COMMANDS:"));
     const commands = cliRegistry.getAll();
     for (const cmd of commands) {
       const aliasPlain = cmd.aliases ? ` (${cmd.aliases.join(", ")})` : "";
       const paddedName = cmd.name.padEnd(11);
       const paddedAlias = aliasPlain.padEnd(17);
-      console.log(`  ${chalk22.bold.green(paddedName)}${chalk22.dim(paddedAlias)} ${chalk22.dim(cmd.description)}`);
+      console.log(`  ${chalk25.bold.green(paddedName)}${chalk25.dim(paddedAlias)} ${chalk25.dim(cmd.description)}`);
     }
     console.log("");
-    console.log(chalk22.bold("GLOBAL FLAGS:"));
-    console.log(`  ${chalk22.cyan("-h, --help")}       Show help for command`);
-    console.log(`  ${chalk22.cyan("-v, --version")}    Show TypeLang version
+    console.log(chalk25.bold("GLOBAL FLAGS:"));
+    console.log(`  ${chalk25.cyan("-h, --help")}       Show help for command`);
+    console.log(`  ${chalk25.cyan("-v, --version")}    Show TypeLang version
 `);
-    console.log(chalk22.dim("Run `typelang help <command>` for detailed options and examples on any command."));
+    console.log(chalk25.dim("Run `typelang help <command>` for detailed options and examples on any command."));
     return 0;
   }
 };
 
 // src/cli/commands/completions.ts
-import chalk23 from "chalk";
+import chalk26 from "chalk";
 init_stdlibDocs();
 var SUPPORTED_SHELLS = [
   "bash",
@@ -73703,22 +77239,22 @@ var completionsCommand = {
   async execute(ctx) {
     const rawShell = ctx.args[0];
     if (!rawShell) {
-      ctx.log(chalk23.bold("Supported shells:"));
+      ctx.log(chalk26.bold("Supported shells:"));
       ctx.log(`  ${SUPPORTED_SHELLS.join(", ")}
 `);
-      ctx.log(chalk23.bold("Setup examples:"));
-      ctx.log(`  ${chalk23.dim("bash:")}       eval "$(typelang completions bash)"`);
-      ctx.log(`  ${chalk23.dim("zsh:")}        eval "$(typelang completions zsh)"`);
-      ctx.log(`  ${chalk23.dim("fish:")}       typelang completions fish > ~/.config/fish/completions/typelang.fish`);
-      ctx.log(`  ${chalk23.dim("powershell:")} typelang completions powershell | Out-String | Invoke-Expression`);
-      ctx.log(`  ${chalk23.dim("nushell:")}    typelang completions nushell > ~/.config/nushell/completions-typelang.nu`);
-      ctx.log(`  ${chalk23.dim("elvish:")}     typelang completions elvish > ~/.config/elvish/lib/typelang.elv`);
+      ctx.log(chalk26.bold("Setup examples:"));
+      ctx.log(`  ${chalk26.dim("bash:")}       eval "$(typelang completions bash)"`);
+      ctx.log(`  ${chalk26.dim("zsh:")}        eval "$(typelang completions zsh)"`);
+      ctx.log(`  ${chalk26.dim("fish:")}       typelang completions fish > ~/.config/fish/completions/typelang.fish`);
+      ctx.log(`  ${chalk26.dim("powershell:")} typelang completions powershell | Out-String | Invoke-Expression`);
+      ctx.log(`  ${chalk26.dim("nushell:")}    typelang completions nushell > ~/.config/nushell/completions-typelang.nu`);
+      ctx.log(`  ${chalk26.dim("elvish:")}     typelang completions elvish > ~/.config/elvish/lib/typelang.elv`);
       return 0;
     }
     const shell = normalizeShellName(rawShell);
     if (!shell) {
       ctx.error(
-        chalk23.red(`Unsupported shell: "${rawShell}". Supported: ${SUPPORTED_SHELLS.join(", ")}.`)
+        chalk26.red(`Unsupported shell: "${rawShell}". Supported: ${SUPPORTED_SHELLS.join(", ")}.`)
       );
       return 1;
     }
@@ -73733,6 +77269,8 @@ init_terminal();
 cliRegistry.register(initCommand).register(installCommand).register(updateCommand).register(removeCommand).register(outdatedCommand).register(upgradeCommand).register(useCommand).register(checkCommand).register(buildCommand).register(runCommand).register(debugCommand).register(watchCommand).register(coreCommand).register(formatCommand).register(replCommand).register(docsCommand).register(examplesCommand).register(verifyCommand).register(versionCommand).register(completionsCommand).register(helpCommand);
 async function runCli(argv = process.argv.slice(2), options = {}) {
   const cwd = options.cwd ?? process.cwd();
+  const stdin = options.stdin;
+  const stdout = options.stdout;
   if (argv.includes("--version") || argv.includes("-v")) {
     const ctx2 = {
       args: [],
@@ -73811,8 +77349,8 @@ async function runCli(argv = process.argv.slice(2), options = {}) {
   }
   const cmd = cliRegistry.get(commandName);
   if (!cmd) {
-    console.error(chalk24.red(`Unknown command: "${commandName}"`));
-    console.log(chalk24.dim("Run `typelang help` to see all available commands."));
+    console.error(chalk27.red(`Unknown command: "${commandName}"`));
+    console.log(chalk27.dim("Run `typelang help` to see all available commands."));
     return 1;
   }
   if (parsed.flags.help || parsed.flags.h) {
@@ -73838,29 +77376,31 @@ async function runCli(argv = process.argv.slice(2), options = {}) {
     log: console.log,
     error: console.error,
     warn: console.warn,
-    exit: process.exit
+    exit: process.exit,
+    stdin,
+    stdout
   };
   const skipPinCheck = /* @__PURE__ */ new Set(["help", "version", "completions", "upgrade", "use", "init"]);
   if (!skipPinCheck.has(cmd.name)) {
     const pinCheck = checkProjectVersionMismatch(cwd, TYPELANG_VERSION);
     if (pinCheck.mismatch && pinCheck.message) {
       if (pinCheck.strict) {
-        console.error(chalk24.red(`${icons.error} ${pinCheck.message}`));
-        console.error(chalk24.dim("  (Blocked because TYPELANG_STRICT_VERSION=1 is set.)"));
+        console.error(chalk27.red(`${icons.error} ${pinCheck.message}`));
+        console.error(chalk27.dim("  (Blocked because TYPELANG_STRICT_VERSION=1 is set.)"));
         return 1;
       }
       if (!pinCheck.suppressed) {
-        console.error(chalk24.yellow(`${icons.warning} ${pinCheck.message}`));
+        console.error(chalk27.yellow(`${icons.warning} ${pinCheck.message}`));
       }
     } else if (!pinCheck.suppressed && pinCheck.message) {
-      console.error(chalk24.yellow(`${icons.warning} ${pinCheck.message}`));
+      console.error(chalk27.yellow(`${icons.warning} ${pinCheck.message}`));
     }
   }
   try {
     const exitCode = await cmd.execute(ctx);
     return typeof exitCode === "number" ? exitCode : 0;
   } catch (err) {
-    console.error(chalk24.red(`Command error: ${err.message || String(err)}`));
+    console.error(chalk27.red(`Command error: ${err.message || String(err)}`));
     return 1;
   }
 }

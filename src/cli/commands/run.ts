@@ -15,6 +15,7 @@ import { Evaluator } from '../../lang/evaluator';
 import { NodeSystemHost, ProjectWorkspace } from '../../lang/workspace';
 import { printDiagnostics, icons, formatTime } from '../terminal';
 import { compileCliProject, printWorkspaceDiagnostics } from '../project';
+import { maybeRunGraphicsProgram } from '../graphics_runner';
 
 export async function executeRunWithWorkspace(
   ctx: CommandContext,
@@ -61,6 +62,15 @@ export async function executeRunWithWorkspace(
         return 1;
       }
       programAst = proj.linkedProgram;
+    }
+
+    const gfxExit = await maybeRunGraphicsProgram(
+      programAst,
+      inlineCode ? 'TypeLang App' : (fileArg || 'TypeLang Project'),
+      ctx
+    );
+    if (gfxExit !== null) {
+      return gfxExit;
     }
 
     if (engine === 'js') {
@@ -133,6 +143,8 @@ export const runCommand: Command = {
     'typelang run main.tl --engine llvm',
     'typelang run -e "println(21 * 2);"',
     'typelang run main.tl --engine js',
+    'typelang run main.tl --web',
+    'typelang run main.tl --headless',
     'typelang run --watch'
   ],
   options: [
@@ -148,6 +160,21 @@ export const runCommand: Command = {
       default: 'llvm',
       choices: ['llvm', 'js'],
       description: 'Execution engine: "llvm" (Core IR + SSA interpreter) or "js" (tree-walking evaluator)'
+    },
+    {
+      name: 'headless',
+      type: 'boolean',
+      description: 'Run Raylib/ImGui programs headlessly for 1 frame and exit cleanly'
+    },
+    {
+      name: 'web',
+      type: 'boolean',
+      description: 'Launch an interactive local HTML5 Canvas preview server for Raylib/ImGui apps'
+    },
+    {
+      name: 'native',
+      type: 'boolean',
+      description: 'Compile and launch a native graphics window for Raylib/ImGui apps'
     },
     {
       name: 'time',

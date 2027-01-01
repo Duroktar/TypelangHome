@@ -8,7 +8,9 @@ import chalk from 'chalk';
 import { Command, CommandContext } from '../types';
 import {
   ArtifactId,
+  VersionCatalogEntry,
   assertValidVersion,
+  buildVersionCatalog,
   fetchRemoteReleases,
   formatBytes,
   getManagedActiveVersion,
@@ -16,13 +18,18 @@ import {
   installReleaseVersion,
   isVersionInstalled,
   listInstalledVersions,
-  pinProjectVersion,
   pruneVersions,
   removeVersion,
   resolveProjectPin,
   resolveRemoteVersion,
   switchToVersion,
 } from '../version_manager';
+import {
+  analyzeProjectCompatibility,
+  applyProjectTypeLangUpdate,
+  renderCompatibilityReport,
+} from '../project_upgrade';
+import { PromptSession, SelectableItem, isInteractiveTerminal } from '../prompts';
 import { TYPELANG_VERSION } from '../../lang/version';
 import { icons } from '../terminal';
 
@@ -75,6 +82,12 @@ export const useCommand: Command = {
       description: 'Download and install the target version if not cached locally'
     },
     {
+      name: 'interactive',
+      short: 's',
+      type: 'boolean',
+      description: 'Interactively choose from installed and remote TypeLang versions'
+    },
+    {
       name: 'pin',
       type: 'boolean',
       description: 'Pin the version in the project manifest (or .typelang-version if none)'
@@ -88,6 +101,16 @@ export const useCommand: Command = {
       name: 'manifest',
       type: 'boolean',
       description: 'When used with --pin, write to typelang.toml / typelang.jsonc / typelang.json'
+    },
+    {
+      name: 'sync-pins',
+      type: 'boolean',
+      description: 'When used with --pin, keep both manifest and .typelang-version synchronized'
+    },
+    {
+      name: 'explain',
+      type: 'boolean',
+      description: 'Run project version compatibility checks with detailed explanations'
     },
     {
       name: 'remove',
@@ -137,10 +160,19 @@ export const useCommand: Command = {
     }
   ],
   async execute(ctx: CommandContext): Promise<number> {
+    const outStream = ctx.stdout ?? process.stdout;
+    const inStream = ctx.stdin ?? process.stdin;
+    const writeLine = (line = '') => outStream.write(`${line}\n`);
     const wantsJson = Boolean(ctx.flags.json);
+    const wantsExplain = Boolean(ctx.flags.explain);
+    const wantsInteractive = Boolean(ctx.flags.interactive || ctx.flags.s);
     const projectPin = resolveProjectPin(ctx.cwd);
     const pinnedVer = projectPin.active?.version ?? null;
-    const rawTarget = ctx.args[0];
+    let rawTarget = ctx.args[0];
+
+    const session = (!wantsJson && (wantsInteractive || isInteractiveTerminal({ input: inStream, output: outStream })))
+      ? new PromptSession({ input: inStream, output: outStream })
+      : null;
 
     try {
       // 1. Remove specific version
@@ -221,16 +253,97 @@ export const useCommand: Command = {
         return 0;
       }
 
+      // 3b. Interactive version picker (--interactive / -s)
+      if (wantsInteractive && !rawTarget) {
+        if (!session) {
+          throw new Error('Interactive mode requires a terminal or input stream (omit --json).');
+        }
+        const catalog = await buildVersionCatalog(ctx.cwd, { offlineFallback: true });
+        if (catalog.entries.length === 0) {
+          throw new Error('No installed or remote TypeLang versions available.');
+        }
+        const maxLen = Math.max(8, ...catalog.entries.map(e => e.version.length + 1));
+        const items: SelectableItem<VersionCatalogEntry>[] = catalog.entries.map(e => {
+          const badges: string[] = [];
+          if (e.isLatest) badges.push(chalk.green('[latest]'));
+          if (e.isActive) badges.push(chalk.cyan('[active]'));
+          if (e.isInstalled) badges.push(chalk.blue('[installed]'));
+          else badges.push(chalk.dim('[remote]'));
+          if (e.isPinned) badges.push(chalk.yellow('[pinned]'));
+          return {
+            id: e.version,
+            label: `v${e.version}`.padEnd(maxLen),
+            badges,
+            meta: [e.publishedAt?.slice(0, 10) || e.installedAt?.slice(0, 10) || '', `(${e.availableArtifacts.join(', ')})`].filter(Boolean).join(' · '),
+            searchText: `${e.version} ${e.notes || ''}`,
+            value: e,
+          };
+        });
+        const picked = await session.select({
+          title: `Switch TypeLang Version (${getReleaseRepo()})`,
+          subtitle: `Active: v${catalog.activeVersion}` + (catalog.pinnedVersion ? ` · Project pin: v${catalog.pinnedVersion}` : ''),
+          items,
+          initialIndex: Math.max(0, catalog.entries.findIndex(e => e.isActive)),
+        });
+        if (!picked) {
+          writeLine(chalk.dim('Cancelled.'));
+          return 0;
+        }
+        rawTarget = picked.value.version;
+        if (!picked.value.isInstalled && !ctx.flags.install) {
+          const confirmInstall = await session.confirm(
+            `TypeLang v${rawTarget} is not installed locally. Download & activate it now?`,
+            { defaultYes: true }
+          );
+          if (!confirmInstall) {
+            writeLine(chalk.dim('Cancelled.'));
+            return 0;
+          }
+          ctx.flags.install = true;
+        }
+      }
+
       // 4. Pin-only (e.g. `typelang use --pin` pins current active version)
       if (!rawTarget && ctx.flags.pin) {
         const activeVer = getManagedActiveVersion() || TYPELANG_VERSION;
-        const mode = ctx.flags.dotfile ? 'dotfile' : ctx.flags.manifest ? 'manifest' : 'auto';
-        const pinned = pinProjectVersion(ctx.cwd, activeVer, mode);
+        const mode = ctx.flags['sync-pins']
+          ? 'sync'
+          : ctx.flags.dotfile
+          ? 'dotfile'
+          : ctx.flags.manifest
+          ? 'manifest'
+          : 'auto';
+        const pinUpdate = applyProjectTypeLangUpdate(ctx.cwd, activeVer, mode);
+        const primary = pinUpdate.updatedFiles[0];
+        const report = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: activeVer,
+          checkSources: true,
+        });
         if (wantsJson) {
-          console.log(JSON.stringify({ ok: true, pinned }, null, 2));
+          writeLine(JSON.stringify({ ok: true, pinned: primary, pinUpdate, compatibility: report }, null, 2));
         } else {
-          const rel = path.relative(ctx.cwd, pinned.filePath) || path.basename(pinned.filePath);
-          console.log(chalk.green(`${icons.success} Pinned project to TypeLang v${pinned.version} in ${chalk.bold(rel)}`));
+          for (const updated of pinUpdate.updatedFiles) {
+            const rel = path.relative(ctx.cwd, updated.filePath) || path.basename(updated.filePath);
+            writeLine(chalk.green(`${icons.success} Pinned project to TypeLang v${updated.version} in ${chalk.bold(rel)}`));
+          }
+          if (wantsExplain || report.issues.length > 0) {
+            renderCompatibilityReport(report, { explain: wantsExplain, cwd: ctx.cwd, writeLine });
+          }
+        }
+        return 0;
+      }
+
+      // 4b. Explain-only check (`typelang use --explain`)
+      if (!rawTarget && wantsExplain && !ctx.flags.list) {
+        const activeVer = getManagedActiveVersion() || TYPELANG_VERSION;
+        const report = analyzeProjectCompatibility(ctx.cwd, {
+          targetVersion: pinnedVer || activeVer,
+          checkSources: true,
+        });
+        if (wantsJson) {
+          writeLine(JSON.stringify({ ok: true, compatibility: report }, null, 2));
+        } else {
+          renderCompatibilityReport(report, { explain: true, cwd: ctx.cwd, writeLine });
         }
         return 0;
       }
@@ -325,43 +438,64 @@ export const useCommand: Command = {
       warnings.push(...sw.warnings);
 
       let pinnedInfo: { filePath: string; kind: 'dotfile' | 'manifest'; version: string } | null = null;
+      let pinUpdate = null;
       if (ctx.flags.pin) {
-        const mode = ctx.flags.dotfile ? 'dotfile' : ctx.flags.manifest ? 'manifest' : 'auto';
-        pinnedInfo = pinProjectVersion(ctx.cwd, targetVersion, mode);
+        const mode = ctx.flags['sync-pins']
+          ? 'sync'
+          : ctx.flags.dotfile
+          ? 'dotfile'
+          : ctx.flags.manifest
+          ? 'manifest'
+          : 'auto';
+        pinUpdate = applyProjectTypeLangUpdate(ctx.cwd, targetVersion, mode);
+        pinnedInfo = pinUpdate.updatedFiles[0] ?? null;
       }
 
+      const compatReport = (ctx.flags.pin || wantsExplain)
+        ? analyzeProjectCompatibility(ctx.cwd, { targetVersion, checkSources: true })
+        : null;
+
       if (wantsJson) {
-        console.log(JSON.stringify({
+        writeLine(JSON.stringify({
           ok: true,
           version: sw.version,
           versionDir: sw.versionDir,
           installedNow,
           nativeLinked: sw.nativeLinked,
           pinned: pinnedInfo,
+          pinUpdate,
+          compatibility: compatReport ?? undefined,
           warnings,
         }, null, 2));
         return 0;
       }
 
-      console.log(
+      writeLine(
         chalk.green(`${icons.success} ${installedNow ? 'Installed & switched' : 'Switched'} to TypeLang v${sw.version}`) +
         (sw.nativeLinked ? chalk.dim(' (native linked)') : '')
       );
-      if (pinnedInfo) {
-        const rel = path.relative(ctx.cwd, pinnedInfo.filePath) || path.basename(pinnedInfo.filePath);
-        console.log(chalk.green(`  ${icons.bullet} Pinned project to v${pinnedInfo.version} in ${chalk.bold(rel)}`));
+      if (pinUpdate) {
+        for (const updated of pinUpdate.updatedFiles) {
+          const rel = path.relative(ctx.cwd, updated.filePath) || path.basename(updated.filePath);
+          writeLine(chalk.green(`  ${icons.bullet} Pinned project to v${updated.version} in ${chalk.bold(rel)}`));
+        }
       }
       for (const w of warnings) {
         console.warn(chalk.yellow(`  ${icons.warning} ${w}`));
       }
+      if (compatReport && compatReport.inProject && (wantsExplain || compatReport.issues.length > 0)) {
+        renderCompatibilityReport(compatReport, { explain: wantsExplain, cwd: ctx.cwd, writeLine });
+      }
       return 0;
     } catch (err: any) {
       if (wantsJson) {
-        console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
+        writeLine(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
       } else {
         console.error(chalk.red(`${icons.error} ${err?.message || String(err)}`));
       }
       return 1;
+    } finally {
+      session?.close();
     }
   },
 };

@@ -2,6 +2,15 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.11.0] - 2026-12-31
+
+Added CLI and native executable support for `Raylib` + `ImGui`, plus interactive `typelang upgrade` / `use` version picking, install confirmation, project pin updates, compatibility checks, and `--explain` diagnostics.
+
+- Added native C11/LLVM runtime and CLI interactive runner support for `Raylib` and `ImGui` (`typelang run`, `typelang build --target native`, and `typelang examples --graphics`), enabling real-time rendering and ImGui overlays directly from TypeLang projects and compiled binaries.
+- Updated `typelang upgrade` to display a full install plan and prompt for confirmation before modifying installs (`--yes`/`-y` to bypass).
+- Added `-i` / `--interactive` version selection on `typelang upgrade` (and `-s` / `--interactive` on `typelang use`) with arrow-key navigation and numbered fallback across all available remote releases (including older versions) and locally cached versions.
+- Added `--project`, `--pin`, `--sync-pins`, and `--explain` workflows to update project TypeLang pins, detect pin conflicts/downgrades/lockfile drift/compile errors (`TLU001`–`TLU011`), and display remediation steps.
+
 ## [0.10.0] - 2026-12-31
 
 Added incremental compilation with module interface early cutoff, per-declaration typecheck caching, incremental ranged LSP document sync, non-blocking native LSP checks, schema v2 disk cache snapshots, and improved parenthesis syntax diagnostics.

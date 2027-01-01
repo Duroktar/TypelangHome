@@ -15,6 +15,7 @@ import {
   CoreType,
   CoreADTConstructorInfo,
 } from './core';
+import { RAYLIB_COLOR_CONSTANTS, RAYLIB_KEY_CONSTANTS } from './graphics_stdlib';
 
 type ExternCType = 'double' | 'float' | 'int32_t' | 'int64_t' | 'bool' | 'const char*' | 'void';
 
@@ -73,6 +74,34 @@ const BUILTIN_C_SYMBOLS = new Set([
   'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
   'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_formatIso', 'Time_parseIso',
   'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
+  'Raylib_color', 'Raylib_rgb', 'Raylib_hexColor', 'Raylib_fade',
+  'Raylib_initWindow', 'Raylib_closeWindow', 'Raylib_isWindowReady', 'Raylib_windowShouldClose',
+  'Raylib_setTargetFPS', 'Raylib_getScreenWidth', 'Raylib_getScreenHeight',
+  'Raylib_getFrameTime', 'Raylib_getFPS', 'Raylib_getTime', 'Raylib_getCanvas', 'Raylib_getContext',
+  'Raylib_beginDrawing', 'Raylib_endDrawing', 'Raylib_clearBackground', 'Raylib_runLoop',
+  'Raylib_beginMode2D', 'Raylib_endMode2D',
+  'Raylib_drawPixel', 'Raylib_drawLine', 'Raylib_drawLineEx',
+  'Raylib_drawRectangle', 'Raylib_drawRectangleLines', 'Raylib_drawRectangleRounded',
+  'Raylib_drawRectangleRoundedLines', 'Raylib_drawRectangleGradientV', 'Raylib_drawRectangleGradientH',
+  'Raylib_drawCircle', 'Raylib_drawCircleLines', 'Raylib_drawCircleGradient',
+  'Raylib_drawEllipse', 'Raylib_drawRing',
+  'Raylib_drawTriangle', 'Raylib_drawTriangleLines',
+  'Raylib_drawPoly', 'Raylib_drawPolyLines', 'Raylib_drawGrid',
+  'Raylib_drawText', 'Raylib_drawTextEx', 'Raylib_measureText', 'Raylib_drawFPS',
+  'Raylib_isKeyDown', 'Raylib_isKeyPressed', 'Raylib_isKeyReleased', 'Raylib_getKeyPressed', 'Raylib_getCharPressed',
+  'Raylib_isMouseButtonDown', 'Raylib_isMouseButtonPressed', 'Raylib_isMouseButtonReleased',
+  'Raylib_getMouseX', 'Raylib_getMouseY', 'Raylib_getMouseDeltaX', 'Raylib_getMouseDeltaY', 'Raylib_getMouseWheelMove',
+  'Raylib_checkCollisionRecs', 'Raylib_checkCollisionCircles', 'Raylib_checkCollisionCircleRec',
+  'Raylib_checkCollisionPointRec', 'Raylib_checkCollisionPointCircle', 'Raylib_playSound',
+  'ImGui_init', 'ImGui_newFrame', 'ImGui_begin', 'ImGui_end', 'ImGui_render', 'ImGui_runLoop',
+  'ImGui_setTheme', 'ImGui_getTheme',
+  'ImGui_wantCaptureMouse', 'ImGui_wantCaptureKeyboard', 'ImGui_isItemHovered',
+  'ImGui_sameLine', 'ImGui_spacing', 'ImGui_indent', 'ImGui_unindent', 'ImGui_columns', 'ImGui_nextColumn', 'ImGui_separator',
+  'ImGui_text', 'ImGui_textColored', 'ImGui_textDisabled', 'ImGui_textWrapped', 'ImGui_bulletText', 'ImGui_labelText',
+  'ImGui_progressBar', 'ImGui_button', 'ImGui_smallButton', 'ImGui_coloredButton',
+  'ImGui_checkbox', 'ImGui_radioButton', 'ImGui_sliderFloat', 'ImGui_sliderInt', 'ImGui_dragFloat',
+  'ImGui_inputText', 'ImGui_combo', 'ImGui_colorEdit', 'ImGui_collapsingHeader', 'ImGui_tabBar',
+  'ImGui_plotLines', 'ImGui_plotHistogram',
 ]);
 
 export class CoreCCodeGen {
@@ -297,6 +326,13 @@ export class CoreCCodeGen {
         }
         if (expr.name === 'Path_sep') {
           return this.emitTempExpr('(void*)"/"', lines, indent);
+        }
+        if (expr.name in RAYLIB_COLOR_CONSTANTS) {
+          return this.emitTempExpr(`(void*)${this.cStringLiteral(RAYLIB_COLOR_CONSTANTS[expr.name])}`, lines, indent);
+        }
+        if (expr.name in RAYLIB_KEY_CONSTANTS) {
+          const kv = RAYLIB_KEY_CONSTANTS[expr.name];
+          return this.emitTempExpr(`_tl_box_double(${Number.isInteger(kv) ? `${kv}.0` : String(kv)})`, lines, indent);
         }
         if (env.has(expr.name)) {
           const b = env.get(expr.name)!;
@@ -791,7 +827,36 @@ export class CoreCCodeGen {
       name === 'Thread_yieldNow' ||
       name === 'Channel_unbounded' ||
       name === 'Time_now' ||
-      name === 'Time_nowSeconds'
+      name === 'Time_nowSeconds' ||
+      name === 'Raylib_closeWindow' ||
+      name === 'Raylib_isWindowReady' ||
+      name === 'Raylib_windowShouldClose' ||
+      name === 'Raylib_getScreenWidth' ||
+      name === 'Raylib_getScreenHeight' ||
+      name === 'Raylib_getFrameTime' ||
+      name === 'Raylib_getFPS' ||
+      name === 'Raylib_getTime' ||
+      name === 'Raylib_getCanvas' ||
+      name === 'Raylib_getContext' ||
+      name === 'Raylib_beginDrawing' ||
+      name === 'Raylib_endDrawing' ||
+      name === 'Raylib_endMode2D' ||
+      name === 'Raylib_getKeyPressed' ||
+      name === 'Raylib_getCharPressed' ||
+      name === 'Raylib_getMouseX' ||
+      name === 'Raylib_getMouseY' ||
+      name === 'Raylib_getMouseDeltaX' ||
+      name === 'Raylib_getMouseDeltaY' ||
+      name === 'Raylib_getMouseWheelMove' ||
+      name === 'ImGui_newFrame' ||
+      name === 'ImGui_end' ||
+      name === 'ImGui_render' ||
+      name === 'ImGui_getTheme' ||
+      name === 'ImGui_wantCaptureMouse' ||
+      name === 'ImGui_wantCaptureKeyboard' ||
+      name === 'ImGui_isItemHovered' ||
+      name === 'ImGui_nextColumn' ||
+      name === 'ImGui_separator'
     );
   }
 
@@ -880,6 +945,35 @@ export class CoreCCodeGen {
       'Time_now', 'Time_nowSeconds', 'Time_fromParts', 'Time_year', 'Time_month', 'Time_day',
       'Time_hours', 'Time_minutes', 'Time_seconds', 'Time_weekday', 'Time_formatIso', 'Time_parseIso',
       'Time_addSeconds', 'Time_addMinutes', 'Time_addHours', 'Time_addDays', 'Time_diffMs', 'Time_sleep',
+      // Raylib & ImGui
+      'Raylib_color', 'Raylib_rgb', 'Raylib_hexColor', 'Raylib_fade',
+      'Raylib_initWindow', 'Raylib_closeWindow', 'Raylib_isWindowReady', 'Raylib_windowShouldClose',
+      'Raylib_setTargetFPS', 'Raylib_getScreenWidth', 'Raylib_getScreenHeight',
+      'Raylib_getFrameTime', 'Raylib_getFPS', 'Raylib_getTime', 'Raylib_getCanvas', 'Raylib_getContext',
+      'Raylib_beginDrawing', 'Raylib_endDrawing', 'Raylib_clearBackground', 'Raylib_runLoop',
+      'Raylib_beginMode2D', 'Raylib_endMode2D',
+      'Raylib_drawPixel', 'Raylib_drawLine', 'Raylib_drawLineEx',
+      'Raylib_drawRectangle', 'Raylib_drawRectangleLines', 'Raylib_drawRectangleRounded',
+      'Raylib_drawRectangleRoundedLines', 'Raylib_drawRectangleGradientV', 'Raylib_drawRectangleGradientH',
+      'Raylib_drawCircle', 'Raylib_drawCircleLines', 'Raylib_drawCircleGradient',
+      'Raylib_drawEllipse', 'Raylib_drawRing',
+      'Raylib_drawTriangle', 'Raylib_drawTriangleLines',
+      'Raylib_drawPoly', 'Raylib_drawPolyLines', 'Raylib_drawGrid',
+      'Raylib_drawText', 'Raylib_drawTextEx', 'Raylib_measureText', 'Raylib_drawFPS',
+      'Raylib_isKeyDown', 'Raylib_isKeyPressed', 'Raylib_isKeyReleased', 'Raylib_getKeyPressed', 'Raylib_getCharPressed',
+      'Raylib_isMouseButtonDown', 'Raylib_isMouseButtonPressed', 'Raylib_isMouseButtonReleased',
+      'Raylib_getMouseX', 'Raylib_getMouseY', 'Raylib_getMouseDeltaX', 'Raylib_getMouseDeltaY', 'Raylib_getMouseWheelMove',
+      'Raylib_checkCollisionRecs', 'Raylib_checkCollisionCircles', 'Raylib_checkCollisionCircleRec',
+      'Raylib_checkCollisionPointRec', 'Raylib_checkCollisionPointCircle', 'Raylib_playSound',
+      'ImGui_init', 'ImGui_newFrame', 'ImGui_begin', 'ImGui_end', 'ImGui_render', 'ImGui_runLoop',
+      'ImGui_setTheme', 'ImGui_getTheme',
+      'ImGui_wantCaptureMouse', 'ImGui_wantCaptureKeyboard', 'ImGui_isItemHovered',
+      'ImGui_sameLine', 'ImGui_spacing', 'ImGui_indent', 'ImGui_unindent', 'ImGui_columns', 'ImGui_nextColumn', 'ImGui_separator',
+      'ImGui_text', 'ImGui_textColored', 'ImGui_textDisabled', 'ImGui_textWrapped', 'ImGui_bulletText', 'ImGui_labelText',
+      'ImGui_progressBar', 'ImGui_button', 'ImGui_smallButton', 'ImGui_coloredButton',
+      'ImGui_checkbox', 'ImGui_radioButton', 'ImGui_sliderFloat', 'ImGui_sliderInt', 'ImGui_dragFloat',
+      'ImGui_inputText', 'ImGui_combo', 'ImGui_colorEdit', 'ImGui_collapsingHeader', 'ImGui_tabBar',
+      'ImGui_plotLines', 'ImGui_plotHistogram',
     ].includes(name);
   }
 
@@ -895,7 +989,14 @@ export class CoreCCodeGen {
     const a = clean.map(x => this.compileExpr(x, env, lines, indent));
     const g = (i: number) => a[i] ?? 'NULL';
     const d = (i: number) => `_tl_unbox_double(${g(i)})`;
+    const dd = (i: number, defVal: number) =>
+      i < a.length ? d(i) : (Number.isInteger(defVal) ? `${defVal}.0` : String(defVal));
+    const b = (i: number) => `_tl_unbox_bool(${g(i)})`;
+    const bd = (i: number, defVal: boolean) =>
+      i < a.length ? b(i) : (defVal ? 'true' : 'false');
     const s = (i: number) => `_tl_any_to_string(${g(i)})`;
+    const sd = (i: number, defVal: string) =>
+      i < a.length ? s(i) : this.cStringLiteral(defVal);
 
     switch (name) {
       case 'println':
@@ -1654,6 +1755,272 @@ export class CoreCCodeGen {
         return this.emitTempExpr(`_tl_box_double(Time_diffMs(${d(0)}, ${d(1)}))`, lines, indent);
       case 'Time_sleep':
         lines.push(`${indent}Time_sleep(${d(0)});`);
+        return 'NULL';
+
+      // Raylib stdlib helpers
+      case 'Raylib_color':
+        return this.emitTempExpr(`(void*)Raylib_color(${d(0)}, ${d(1)}, ${d(2)}, ${dd(3, 255)})`, lines, indent);
+      case 'Raylib_rgb':
+        return this.emitTempExpr(`(void*)Raylib_rgb(${d(0)}, ${d(1)}, ${d(2)})`, lines, indent);
+      case 'Raylib_hexColor':
+        return this.emitTempExpr(`(void*)Raylib_hexColor(${sd(0, '#ffffff')})`, lines, indent);
+      case 'Raylib_fade':
+        return this.emitTempExpr(`(void*)Raylib_fade(${sd(0, '#ffffff')}, ${dd(1, 1.0)})`, lines, indent);
+      case 'Raylib_initWindow':
+        lines.push(`${indent}Raylib_initWindow(${dd(0, 800)}, ${dd(1, 450)}, ${sd(2, 'TypeLang Raylib')});`);
+        return 'NULL';
+      case 'Raylib_closeWindow':
+        lines.push(`${indent}Raylib_closeWindow();`);
+        return 'NULL';
+      case 'Raylib_isWindowReady':
+        return this.emitTempExpr('_tl_box_bool(Raylib_isWindowReady())', lines, indent);
+      case 'Raylib_windowShouldClose':
+        return this.emitTempExpr('_tl_box_bool(Raylib_windowShouldClose())', lines, indent);
+      case 'Raylib_setTargetFPS':
+        lines.push(`${indent}Raylib_setTargetFPS(${dd(0, 60)});`);
+        return 'NULL';
+      case 'Raylib_getScreenWidth':
+        return this.emitTempExpr('_tl_box_double(Raylib_getScreenWidth())', lines, indent);
+      case 'Raylib_getScreenHeight':
+        return this.emitTempExpr('_tl_box_double(Raylib_getScreenHeight())', lines, indent);
+      case 'Raylib_getFrameTime':
+        return this.emitTempExpr('_tl_box_double(Raylib_getFrameTime())', lines, indent);
+      case 'Raylib_getFPS':
+        return this.emitTempExpr('_tl_box_double(Raylib_getFPS())', lines, indent);
+      case 'Raylib_getTime':
+        return this.emitTempExpr('_tl_box_double(Raylib_getTime())', lines, indent);
+      case 'Raylib_getCanvas':
+        return this.emitTempExpr('Raylib_getCanvas()', lines, indent);
+      case 'Raylib_getContext':
+        return this.emitTempExpr('Raylib_getContext()', lines, indent);
+      case 'Raylib_beginDrawing':
+        lines.push(`${indent}Raylib_beginDrawing();`);
+        return 'NULL';
+      case 'Raylib_endDrawing':
+        lines.push(`${indent}Raylib_endDrawing();`);
+        return 'NULL';
+      case 'Raylib_clearBackground':
+        lines.push(`${indent}Raylib_clearBackground(${sd(0, '#0f172a')});`);
+        return 'NULL';
+      case 'Raylib_runLoop':
+        lines.push(`${indent}Raylib_runLoop(${g(0)});`);
+        return 'NULL';
+      case 'Raylib_beginMode2D':
+        lines.push(`${indent}Raylib_beginMode2D(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${dd(5, 1)});`);
+        return 'NULL';
+      case 'Raylib_endMode2D':
+        lines.push(`${indent}Raylib_endMode2D();`);
+        return 'NULL';
+      case 'Raylib_drawPixel':
+        lines.push(`${indent}Raylib_drawPixel(${d(0)}, ${d(1)}, ${sd(2, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawLine':
+        lines.push(`${indent}Raylib_drawLine(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawLineEx':
+        lines.push(`${indent}Raylib_drawLineEx(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawRectangle':
+        lines.push(`${indent}Raylib_drawRectangle(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawRectangleLines':
+        lines.push(`${indent}Raylib_drawRectangleLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawRectangleRounded':
+        lines.push(`${indent}Raylib_drawRectangleRounded(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawRectangleRoundedLines':
+        lines.push(`${indent}Raylib_drawRectangleRoundedLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawRectangleGradientV':
+        lines.push(`${indent}Raylib_drawRectangleGradientV(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, '#ffffff')}, ${sd(5, '#000000')});`);
+        return 'NULL';
+      case 'Raylib_drawRectangleGradientH':
+        lines.push(`${indent}Raylib_drawRectangleGradientH(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, '#ffffff')}, ${sd(5, '#000000')});`);
+        return 'NULL';
+      case 'Raylib_drawCircle':
+        lines.push(`${indent}Raylib_drawCircle(${d(0)}, ${d(1)}, ${d(2)}, ${sd(3, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawCircleLines':
+        lines.push(`${indent}Raylib_drawCircleLines(${d(0)}, ${d(1)}, ${d(2)}, ${sd(3, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawCircleGradient':
+        lines.push(`${indent}Raylib_drawCircleGradient(${d(0)}, ${d(1)}, ${d(2)}, ${sd(3, '#ffffff')}, ${sd(4, 'rgba(0,0,0,0)')});`);
+        return 'NULL';
+      case 'Raylib_drawEllipse':
+        lines.push(`${indent}Raylib_drawEllipse(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${sd(4, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawRing':
+        lines.push(`${indent}Raylib_drawRing(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawTriangle':
+        lines.push(`${indent}Raylib_drawTriangle(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawTriangleLines':
+        lines.push(`${indent}Raylib_drawTriangleLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${sd(6, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawPoly':
+        lines.push(`${indent}Raylib_drawPoly(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawPolyLines':
+        lines.push(`${indent}Raylib_drawPolyLines(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${sd(5, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawGrid':
+        lines.push(`${indent}Raylib_drawGrid(${dd(0, 20)}, ${dd(1, 32)}, ${sd(2, 'rgba(148,163,184,0.14)')});`);
+        return 'NULL';
+      case 'Raylib_drawText':
+        lines.push(`${indent}Raylib_drawText(${sd(0, '')}, ${d(1)}, ${d(2)}, ${dd(3, 14)}, ${sd(4, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_drawTextEx':
+        lines.push(`${indent}Raylib_drawTextEx(${sd(0, '')}, ${d(1)}, ${d(2)}, ${dd(3, 14)}, ${sd(4, 'Inter')}, ${sd(5, '#ffffff')});`);
+        return 'NULL';
+      case 'Raylib_measureText':
+        return this.emitTempExpr(`_tl_box_double(Raylib_measureText(${sd(0, '')}, ${dd(1, 14)}))`, lines, indent);
+      case 'Raylib_drawFPS':
+        lines.push(`${indent}Raylib_drawFPS(${d(0)}, ${d(1)});`);
+        return 'NULL';
+      case 'Raylib_isKeyDown':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_isKeyDown(${d(0)}))`, lines, indent);
+      case 'Raylib_isKeyPressed':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_isKeyPressed(${d(0)}))`, lines, indent);
+      case 'Raylib_isKeyReleased':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_isKeyReleased(${d(0)}))`, lines, indent);
+      case 'Raylib_getKeyPressed':
+        return this.emitTempExpr('_tl_box_double(Raylib_getKeyPressed())', lines, indent);
+      case 'Raylib_getCharPressed':
+        return this.emitTempExpr('(void*)Raylib_getCharPressed()', lines, indent);
+      case 'Raylib_isMouseButtonDown':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_isMouseButtonDown(${d(0)}))`, lines, indent);
+      case 'Raylib_isMouseButtonPressed':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_isMouseButtonPressed(${d(0)}))`, lines, indent);
+      case 'Raylib_isMouseButtonReleased':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_isMouseButtonReleased(${d(0)}))`, lines, indent);
+      case 'Raylib_getMouseX':
+        return this.emitTempExpr('_tl_box_double(Raylib_getMouseX())', lines, indent);
+      case 'Raylib_getMouseY':
+        return this.emitTempExpr('_tl_box_double(Raylib_getMouseY())', lines, indent);
+      case 'Raylib_getMouseDeltaX':
+        return this.emitTempExpr('_tl_box_double(Raylib_getMouseDeltaX())', lines, indent);
+      case 'Raylib_getMouseDeltaY':
+        return this.emitTempExpr('_tl_box_double(Raylib_getMouseDeltaY())', lines, indent);
+      case 'Raylib_getMouseWheelMove':
+        return this.emitTempExpr('_tl_box_double(Raylib_getMouseWheelMove())', lines, indent);
+      case 'Raylib_checkCollisionRecs':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionRecs(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${d(6)}, ${d(7)}))`, lines, indent);
+      case 'Raylib_checkCollisionCircles':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionCircles(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+      case 'Raylib_checkCollisionCircleRec':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionCircleRec(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}, ${d(6)}))`, lines, indent);
+      case 'Raylib_checkCollisionPointRec':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionPointRec(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}, ${d(5)}))`, lines, indent);
+      case 'Raylib_checkCollisionPointCircle':
+        return this.emitTempExpr(`_tl_box_bool(Raylib_checkCollisionPointCircle(${d(0)}, ${d(1)}, ${d(2)}, ${d(3)}, ${d(4)}))`, lines, indent);
+      case 'Raylib_playSound':
+        lines.push(`${indent}Raylib_playSound(${dd(0, 440)}, ${dd(1, 0.08)}, ${sd(2, 'sine')}, ${dd(3, 0.08)});`);
+        return 'NULL';
+
+      // ImGui stdlib helpers
+      case 'ImGui_init':
+        lines.push(`${indent}ImGui_init(${dd(0, 800)}, ${dd(1, 500)}, ${sd(2, 'TypeLang ImGui')});`);
+        return 'NULL';
+      case 'ImGui_newFrame':
+        lines.push(`${indent}ImGui_newFrame();`);
+        return 'NULL';
+      case 'ImGui_begin':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_begin(${sd(0, 'Window')}, ${dd(1, 20)}, ${dd(2, 20)}, ${dd(3, 260)}, ${dd(4, 260)}))`, lines, indent);
+      case 'ImGui_end':
+        lines.push(`${indent}ImGui_end();`);
+        return 'NULL';
+      case 'ImGui_render':
+        lines.push(`${indent}ImGui_render();`);
+        return 'NULL';
+      case 'ImGui_runLoop':
+        lines.push(`${indent}ImGui_runLoop(${g(0)});`);
+        return 'NULL';
+      case 'ImGui_setTheme':
+        lines.push(`${indent}ImGui_setTheme(${sd(0, 'indigo')});`);
+        return 'NULL';
+      case 'ImGui_getTheme':
+        return this.emitTempExpr('(void*)ImGui_getTheme()', lines, indent);
+      case 'ImGui_wantCaptureMouse':
+        return this.emitTempExpr('_tl_box_bool(ImGui_wantCaptureMouse())', lines, indent);
+      case 'ImGui_wantCaptureKeyboard':
+        return this.emitTempExpr('_tl_box_bool(ImGui_wantCaptureKeyboard())', lines, indent);
+      case 'ImGui_isItemHovered':
+        return this.emitTempExpr('_tl_box_bool(ImGui_isItemHovered())', lines, indent);
+      case 'ImGui_sameLine':
+        lines.push(`${indent}ImGui_sameLine(${dd(0, 8)});`);
+        return 'NULL';
+      case 'ImGui_spacing':
+        lines.push(`${indent}ImGui_spacing(${dd(0, 6)});`);
+        return 'NULL';
+      case 'ImGui_indent':
+        lines.push(`${indent}ImGui_indent(${dd(0, 14)});`);
+        return 'NULL';
+      case 'ImGui_unindent':
+        lines.push(`${indent}ImGui_unindent(${dd(0, 14)});`);
+        return 'NULL';
+      case 'ImGui_columns':
+        lines.push(`${indent}ImGui_columns(${dd(0, 1)});`);
+        return 'NULL';
+      case 'ImGui_nextColumn':
+        lines.push(`${indent}ImGui_nextColumn();`);
+        return 'NULL';
+      case 'ImGui_separator':
+        lines.push(`${indent}ImGui_separator();`);
+        return 'NULL';
+      case 'ImGui_text':
+        lines.push(`${indent}ImGui_text(${sd(0, '')});`);
+        return 'NULL';
+      case 'ImGui_textColored':
+        lines.push(`${indent}ImGui_textColored(${sd(0, '')}, ${sd(1, '#ffffff')});`);
+        return 'NULL';
+      case 'ImGui_textDisabled':
+        lines.push(`${indent}ImGui_textDisabled(${sd(0, '')});`);
+        return 'NULL';
+      case 'ImGui_textWrapped':
+        lines.push(`${indent}ImGui_textWrapped(${sd(0, '')});`);
+        return 'NULL';
+      case 'ImGui_bulletText':
+        lines.push(`${indent}ImGui_bulletText(${sd(0, '')});`);
+        return 'NULL';
+      case 'ImGui_labelText':
+        lines.push(`${indent}ImGui_labelText(${sd(0, '')}, ${sd(1, '')});`);
+        return 'NULL';
+      case 'ImGui_progressBar':
+        lines.push(`${indent}ImGui_progressBar(${d(0)}, ${sd(1, '')});`);
+        return 'NULL';
+      case 'ImGui_button':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_button(${sd(0, '')}))`, lines, indent);
+      case 'ImGui_smallButton':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_smallButton(${sd(0, '')}))`, lines, indent);
+      case 'ImGui_coloredButton':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_coloredButton(${sd(0, '')}, ${sd(1, '#6366f1')}))`, lines, indent);
+      case 'ImGui_checkbox':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_checkbox(${sd(0, '')}, ${bd(1, false)}))`, lines, indent);
+      case 'ImGui_radioButton':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_radioButton(${sd(0, '')}, ${bd(1, false)}))`, lines, indent);
+      case 'ImGui_sliderFloat':
+        return this.emitTempExpr(`_tl_box_double(ImGui_sliderFloat(${sd(0, '')}, ${d(1)}, ${d(2)}, ${dd(3, 100)}))`, lines, indent);
+      case 'ImGui_sliderInt':
+        return this.emitTempExpr(`_tl_box_double(ImGui_sliderInt(${sd(0, '')}, ${d(1)}, ${d(2)}, ${dd(3, 100)}))`, lines, indent);
+      case 'ImGui_dragFloat':
+        return this.emitTempExpr(`_tl_box_double(ImGui_dragFloat(${sd(0, '')}, ${d(1)}, ${dd(2, 0.1)}, ${dd(3, -1e9)}, ${dd(4, 1e9)}))`, lines, indent);
+      case 'ImGui_inputText':
+        return this.emitTempExpr(`(void*)ImGui_inputText(${sd(0, '')}, ${sd(1, '')})`, lines, indent);
+      case 'ImGui_combo':
+        return this.emitTempExpr(`_tl_box_double(ImGui_combo(${sd(0, '')}, ${d(1)}, ${g(2)}))`, lines, indent);
+      case 'ImGui_colorEdit':
+        return this.emitTempExpr(`(void*)ImGui_colorEdit(${sd(0, '')}, ${sd(1, '#ffffff')})`, lines, indent);
+      case 'ImGui_collapsingHeader':
+        return this.emitTempExpr(`_tl_box_bool(ImGui_collapsingHeader(${sd(0, '')}, ${bd(1, false)}))`, lines, indent);
+      case 'ImGui_tabBar':
+        return this.emitTempExpr(`_tl_box_double(ImGui_tabBar(${sd(0, '')}, ${g(1)}, ${d(2)}))`, lines, indent);
+      case 'ImGui_plotLines':
+        lines.push(`${indent}ImGui_plotLines(${sd(0, '')}, ${g(1)}, ${d(2)}, ${dd(3, 1)}, ${dd(4, 48)});`);
+        return 'NULL';
+      case 'ImGui_plotHistogram':
+        lines.push(`${indent}ImGui_plotHistogram(${sd(0, '')}, ${g(1)}, ${d(2)}, ${dd(3, 1)}, ${dd(4, 48)});`);
         return 'NULL';
 
       default:

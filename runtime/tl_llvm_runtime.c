@@ -25,6 +25,7 @@
 #include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #elif !defined(__wasi__)
 #define TL_HAVE_PTHREADS 0
 #include <unistd.h>
@@ -1283,6 +1284,47 @@ static void* call_member_vec(void* obj, const char* name, int32_t n, void** argv
       }
       return _tl_box_bool(false);
     }
+    if (strcmp(name, "shift") == 0) {
+      size_t alen = array_len_u(obj);
+      if (alen == 0u) return NULL;
+      void* first = array_get_idx(obj, 0u);
+      for (size_t i = 1u; i < alen; i++) {
+        array_set_idx(obj, i - 1u, array_get_idx(obj, i));
+      }
+      _tl_record_set(obj, "length", _tl_box_double((double)(alen - 1u)));
+      return first;
+    }
+    if (strcmp(name, "splice") == 0) {
+      int64_t alen = (int64_t)array_len_u(obj);
+      int64_t st = n > 0 ? (int64_t)_tl_unbox_double(argv[0]) : 0;
+      if (st < 0) st += alen;
+      if (st < 0) st = 0;
+      if (st > alen) st = alen;
+      int64_t del = n > 1 ? (int64_t)_tl_unbox_double(argv[1]) : (alen - st);
+      if (del < 0) del = 0;
+      if (del > alen - st) del = alen - st;
+      int64_t ins = n > 2 ? (int64_t)(n - 2) : 0;
+      TLArray* removed = array_alloc((size_t)del);
+      for (int64_t i = 0; i < del; i++) {
+        removed->data[i] = array_get_idx(obj, (size_t)(st + i));
+      }
+      int64_t tail = alen - st - del;
+      int64_t new_len = alen - del + ins;
+      if (ins < del) {
+        for (int64_t i = 0; i < tail; i++) {
+          array_set_idx(obj, (size_t)(st + ins + i), array_get_idx(obj, (size_t)(st + del + i)));
+        }
+      } else if (ins > del) {
+        for (int64_t i = tail - 1; i >= 0; i--) {
+          array_set_idx(obj, (size_t)(st + ins + i), array_get_idx(obj, (size_t)(st + del + i)));
+        }
+      }
+      for (int64_t i = 0; i < ins; i++) {
+        array_set_idx(obj, (size_t)(st + i), argv[2 + i]);
+      }
+      _tl_record_set(obj, "length", _tl_box_double((double)new_len));
+      return removed;
+    }
     return NULL;
   }
 
@@ -1332,6 +1374,70 @@ static void* call_member_vec(void* obj, const char* name, int32_t n, void** argv
         if (a->data[i] == target) return _tl_box_bool(true);
       }
       return _tl_box_bool(false);
+    }
+    if (strcmp(name, "shift") == 0) {
+      if (a->len <= 0 || !a->data) return NULL;
+      double first = a->data[0];
+      if (a->len > 1) {
+        memmove(&a->data[0], &a->data[1], (size_t)(a->len - 1) * sizeof(double));
+      }
+      a->len--;
+      return _tl_box_double(first);
+    }
+    if (strcmp(name, "unshift") == 0 && n > 0) {
+      int32_t old_len = a->len > 0 ? a->len : 0;
+      int32_t new_len = old_len + n;
+      uint32_t cap = 0u;
+      obj_lookup_info(a, NULL, &cap);
+      if ((uint32_t)new_len > cap || !a->data) {
+        uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
+        while (new_cap < (uint32_t)new_len) new_cap *= 2u;
+        double* nd = (double*)realloc(a->data, (size_t)new_cap * sizeof(double));
+        if (!nd) abort();
+        a->data = nd;
+        obj_set_cap(a, new_cap);
+      }
+      if (old_len > 0) {
+        memmove(&a->data[n], &a->data[0], (size_t)old_len * sizeof(double));
+      }
+      for (int32_t i = 0; i < n; i++) a->data[i] = _tl_unbox_double(argv[i]);
+      a->len = new_len;
+      return _tl_box_double((double)new_len);
+    }
+    if (strcmp(name, "splice") == 0) {
+      int64_t alen = a->len > 0 ? (int64_t)a->len : 0;
+      int64_t st = n > 0 ? (int64_t)_tl_unbox_double(argv[0]) : 0;
+      if (st < 0) st += alen;
+      if (st < 0) st = 0;
+      if (st > alen) st = alen;
+      int64_t del = n > 1 ? (int64_t)_tl_unbox_double(argv[1]) : (alen - st);
+      if (del < 0) del = 0;
+      if (del > alen - st) del = alen - st;
+      int64_t ins = n > 2 ? (int64_t)(n - 2) : 0;
+      TLNumArray* removed = num_array_alloc((size_t)del);
+      for (int64_t i = 0; i < del; i++) {
+        removed->data[i] = a->data[st + i];
+      }
+      int64_t new_len = alen - del + ins;
+      uint32_t cap = 0u;
+      obj_lookup_info(a, NULL, &cap);
+      if ((uint32_t)new_len > cap || !a->data) {
+        uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
+        while (new_cap < (uint32_t)new_len) new_cap *= 2u;
+        double* nd = (double*)realloc(a->data, (size_t)new_cap * sizeof(double));
+        if (!nd) abort();
+        a->data = nd;
+        obj_set_cap(a, new_cap);
+      }
+      int64_t tail = alen - st - del;
+      if (tail > 0) {
+        memmove(&a->data[st + ins], &a->data[st + del], (size_t)tail * sizeof(double));
+      }
+      for (int64_t i = 0; i < ins; i++) {
+        a->data[st + i] = _tl_unbox_double(argv[2 + i]);
+      }
+      a->len = (int32_t)new_len;
+      return removed;
     }
     return NULL;
   }
@@ -1396,6 +1502,70 @@ static void* call_member_vec(void* obj, const char* name, int32_t n, void** argv
         }
       }
       return _tl_box_bool(false);
+    }
+    if (strcmp(name, "shift") == 0) {
+      if (a->len <= 0 || !a->data) return NULL;
+      void* first = a->data[0];
+      if (a->len > 1) {
+        memmove(&a->data[0], &a->data[1], (size_t)(a->len - 1) * sizeof(void*));
+      }
+      a->len--;
+      return first;
+    }
+    if (strcmp(name, "unshift") == 0 && n > 0) {
+      int32_t old_len = a->len > 0 ? a->len : 0;
+      int32_t new_len = old_len + n;
+      uint32_t cap = 0u;
+      obj_lookup_info(a, NULL, &cap);
+      if ((uint32_t)new_len > cap || !a->data) {
+        uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
+        while (new_cap < (uint32_t)new_len) new_cap *= 2u;
+        void** nd = (void**)realloc(a->data, (size_t)new_cap * sizeof(void*));
+        if (!nd) abort();
+        a->data = nd;
+        obj_set_cap(a, new_cap);
+      }
+      if (old_len > 0) {
+        memmove(&a->data[n], &a->data[0], (size_t)old_len * sizeof(void*));
+      }
+      for (int32_t i = 0; i < n; i++) a->data[i] = argv[i];
+      a->len = new_len;
+      return _tl_box_double((double)new_len);
+    }
+    if (strcmp(name, "splice") == 0) {
+      int64_t alen = a->len > 0 ? (int64_t)a->len : 0;
+      int64_t st = n > 0 ? (int64_t)_tl_unbox_double(argv[0]) : 0;
+      if (st < 0) st += alen;
+      if (st < 0) st = 0;
+      if (st > alen) st = alen;
+      int64_t del = n > 1 ? (int64_t)_tl_unbox_double(argv[1]) : (alen - st);
+      if (del < 0) del = 0;
+      if (del > alen - st) del = alen - st;
+      int64_t ins = n > 2 ? (int64_t)(n - 2) : 0;
+      TLArray* removed = array_alloc((size_t)del);
+      for (int64_t i = 0; i < del; i++) {
+        removed->data[i] = a->data[st + i];
+      }
+      int64_t new_len = alen - del + ins;
+      uint32_t cap = 0u;
+      obj_lookup_info(a, NULL, &cap);
+      if ((uint32_t)new_len > cap || !a->data) {
+        uint32_t new_cap = cap < 16u ? 16u : cap * 2u;
+        while (new_cap < (uint32_t)new_len) new_cap *= 2u;
+        void** nd = (void**)realloc(a->data, (size_t)new_cap * sizeof(void*));
+        if (!nd) abort();
+        a->data = nd;
+        obj_set_cap(a, new_cap);
+      }
+      int64_t tail = alen - st - del;
+      if (tail > 0) {
+        memmove(&a->data[st + ins], &a->data[st + del], (size_t)tail * sizeof(void*));
+      }
+      for (int64_t i = 0; i < ins; i++) {
+        a->data[st + i] = argv[2 + i];
+      }
+      a->len = (int32_t)new_len;
+      return removed;
     }
     return NULL;
   }
@@ -7708,3 +7878,2080 @@ double Time_addDays(double ms, double days) { return ms + days * 86400000.0; }
 double Time_diffMs(double a, double b) { return a - b; }
 void Time_sleep(double ms) { OS_sleep(ms); }
 
+/* ============================================================================
+ * 13. Raylib 2D Graphics, Input, Collision & ImGui Immediate-Mode UI Runtime
+ *     Pure C11 RGBA8888 software rasterizer + dynamic OS windowing (X11/Win32)
+ *     + deterministic headless mode (TL_HEADLESS=1 / no DISPLAY / __wasi__).
+ * ============================================================================ */
+
+#if !defined(__wasi__)
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+typedef struct {
+  uint8_t r;
+  uint8_t g;
+  uint8_t b;
+  uint8_t a;
+} TLRColor;
+
+static char* tl_gfx_strdup_malloc(const char* s) {
+  const char* src = s ? s : "";
+  size_t n = strlen(src);
+  char* out = (char*)malloc(n + 1u);
+  if (!out) abort();
+  memcpy(out, src, n + 1u);
+  return out;
+}
+
+static uint8_t tl_clamp_u8(double v) {
+  if (v <= 0.0 || v != v) return 0u;
+  if (v >= 255.0) return 255u;
+  return (uint8_t)(v + 0.5);
+}
+
+static int tl_gfx_hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+  if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+  return -1;
+}
+
+static bool tl_str_eq_ci(const char* a, const char* b) {
+  if (!a || !b) return false;
+  while (*a && *b) {
+    if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+    a++; b++;
+  }
+  return *a == '\0' && *b == '\0';
+}
+
+static TLRColor tl_parse_color(const char* s) {
+  TLRColor def = { 255u, 255u, 255u, 255u };
+  if (!s) return def;
+  while (*s && isspace((unsigned char)*s)) s++;
+  if (*s == '\0') return def;
+
+  if (s[0] == '#') {
+    size_t len = strlen(s + 1);
+    const char* h = s + 1;
+    if (len == 3 || len == 4) {
+      int r = tl_gfx_hex_digit(h[0]), g = tl_gfx_hex_digit(h[1]), b = tl_gfx_hex_digit(h[2]);
+      int a = (len == 4) ? tl_gfx_hex_digit(h[3]) : 15;
+      if (r >= 0 && g >= 0 && b >= 0 && a >= 0) {
+        TLRColor c = { (uint8_t)(r * 17), (uint8_t)(g * 17), (uint8_t)(b * 17), (uint8_t)(a * 17) };
+        return c;
+      }
+    } else if (len >= 6) {
+      int r1 = tl_gfx_hex_digit(h[0]), r2 = tl_gfx_hex_digit(h[1]);
+      int g1 = tl_gfx_hex_digit(h[2]), g2 = tl_gfx_hex_digit(h[3]);
+      int b1 = tl_gfx_hex_digit(h[4]), b2 = tl_gfx_hex_digit(h[5]);
+      if (r1 >= 0 && r2 >= 0 && g1 >= 0 && g2 >= 0 && b1 >= 0 && b2 >= 0) {
+        uint8_t a = 255u;
+        if (len >= 8) {
+          int a1 = tl_gfx_hex_digit(h[6]), a2 = tl_gfx_hex_digit(h[7]);
+          if (a1 >= 0 && a2 >= 0) a = (uint8_t)((a1 << 4) | a2);
+        }
+        TLRColor c = { (uint8_t)((r1 << 4) | r2), (uint8_t)((g1 << 4) | g2), (uint8_t)((b1 << 4) | b2), a };
+        return c;
+      }
+    }
+    return def;
+  }
+
+  if (strncmp(s, "rgba(", 5) == 0 || strncmp(s, "rgb(", 4) == 0) {
+    bool has_a = (s[3] == 'a');
+    const char* p = strchr(s, '(');
+    if (p) {
+      double vals[4] = { 255.0, 255.0, 255.0, 1.0 };
+      int idx = 0;
+      p++;
+      while (*p && idx < 4) {
+        while (*p && (isspace((unsigned char)*p) || *p == ',')) p++;
+        if (*p == ')' || *p == '\0') break;
+        char* endp = NULL;
+        double v = strtod(p, &endp);
+        if (endp == p) break;
+        vals[idx++] = v;
+        p = endp;
+      }
+      uint8_t a = 255u;
+      if (has_a && idx >= 4) {
+        a = tl_clamp_u8(vals[3] <= 1.0 ? vals[3] * 255.0 : vals[3]);
+      }
+      TLRColor c = { tl_clamp_u8(vals[0]), tl_clamp_u8(vals[1]), tl_clamp_u8(vals[2]), a };
+      return c;
+    }
+  }
+
+  if (tl_str_eq_ci(s, "transparent") || tl_str_eq_ci(s, "blank")) { TLRColor c = {0,0,0,0}; return c; }
+  if (tl_str_eq_ci(s, "white")) { TLRColor c = {255,255,255,255}; return c; }
+  if (tl_str_eq_ci(s, "black")) { TLRColor c = {0,0,0,255}; return c; }
+  if (tl_str_eq_ci(s, "red")) { TLRColor c = {230,41,55,255}; return c; }
+  if (tl_str_eq_ci(s, "green")) { TLRColor c = {0,228,48,255}; return c; }
+  if (tl_str_eq_ci(s, "blue")) { TLRColor c = {0,121,241,255}; return c; }
+  if (tl_str_eq_ci(s, "yellow")) { TLRColor c = {253,249,0,255}; return c; }
+  if (tl_str_eq_ci(s, "cyan")) { TLRColor c = {34,211,238,255}; return c; }
+  if (tl_str_eq_ci(s, "magenta")) { TLRColor c = {255,0,255,255}; return c; }
+  return def;
+}
+
+static char* tl_format_rgba(TLRColor c) {
+  char buf[64];
+  if (c.a == 255u) {
+    snprintf(buf, sizeof(buf), "rgb(%u, %u, %u)", (unsigned)c.r, (unsigned)c.g, (unsigned)c.b);
+  } else {
+    snprintf(buf, sizeof(buf), "rgba(%u, %u, %u, %.3f)",
+             (unsigned)c.r, (unsigned)c.g, (unsigned)c.b, (double)c.a / 255.0);
+  }
+  return tl_gfx_strdup_malloc(buf);
+}
+
+/* 5x7 ASCII font bitmap (ASCII 32..126), 5 bytes per char, bits 0..6 = top..bottom */
+static const uint8_t TL_FONT5X7[95][5] = {
+  {0x00,0x00,0x00,0x00,0x00}, /* ' ' */
+  {0x00,0x00,0x5F,0x00,0x00}, /* '!' */
+  {0x00,0x07,0x00,0x07,0x00}, /* '"' */
+  {0x14,0x7F,0x14,0x7F,0x14}, /* '#' */
+  {0x24,0x2A,0x7F,0x2A,0x12}, /* '$' */
+  {0x23,0x13,0x08,0x64,0x62}, /* '%' */
+  {0x36,0x49,0x55,0x22,0x50}, /* '&' */
+  {0x00,0x05,0x03,0x00,0x00}, /* ''' */
+  {0x00,0x1C,0x22,0x41,0x00}, /* '(' */
+  {0x00,0x41,0x22,0x1C,0x00}, /* ')' */
+  {0x08,0x2A,0x1C,0x2A,0x08}, /* '*' */
+  {0x08,0x08,0x3E,0x08,0x08}, /* '+' */
+  {0x00,0x50,0x30,0x00,0x00}, /* ',' */
+  {0x08,0x08,0x08,0x08,0x08}, /* '-' */
+  {0x00,0x60,0x60,0x00,0x00}, /* '.' */
+  {0x20,0x10,0x08,0x04,0x02}, /* '/' */
+  {0x3E,0x51,0x49,0x45,0x3E}, /* '0' */
+  {0x00,0x42,0x7F,0x40,0x00}, /* '1' */
+  {0x42,0x61,0x51,0x49,0x46}, /* '2' */
+  {0x21,0x41,0x45,0x4B,0x31}, /* '3' */
+  {0x18,0x14,0x12,0x7F,0x10}, /* '4' */
+  {0x27,0x45,0x45,0x45,0x39}, /* '5' */
+  {0x3C,0x4A,0x49,0x49,0x30}, /* '6' */
+  {0x01,0x71,0x09,0x05,0x03}, /* '7' */
+  {0x36,0x49,0x49,0x49,0x36}, /* '8' */
+  {0x06,0x49,0x49,0x29,0x1E}, /* '9' */
+  {0x00,0x36,0x36,0x00,0x00}, /* ':' */
+  {0x00,0x56,0x36,0x00,0x00}, /* ';' */
+  {0x00,0x08,0x14,0x22,0x41}, /* '<' */
+  {0x14,0x14,0x14,0x14,0x14}, /* '=' */
+  {0x41,0x22,0x14,0x08,0x00}, /* '>' */
+  {0x02,0x01,0x51,0x09,0x06}, /* '?' */
+  {0x32,0x49,0x79,0x41,0x3E}, /* '@' */
+  {0x7E,0x11,0x11,0x11,0x7E}, /* 'A' */
+  {0x7F,0x49,0x49,0x49,0x36}, /* 'B' */
+  {0x3E,0x41,0x41,0x41,0x22}, /* 'C' */
+  {0x7F,0x41,0x41,0x22,0x1C}, /* 'D' */
+  {0x7F,0x49,0x49,0x49,0x41}, /* 'E' */
+  {0x7F,0x09,0x09,0x01,0x01}, /* 'F' */
+  {0x3E,0x41,0x41,0x51,0x32}, /* 'G' */
+  {0x7F,0x08,0x08,0x08,0x7F}, /* 'H' */
+  {0x00,0x41,0x7F,0x41,0x00}, /* 'I' */
+  {0x20,0x40,0x41,0x3F,0x01}, /* 'J' */
+  {0x7F,0x08,0x14,0x22,0x41}, /* 'K' */
+  {0x7F,0x40,0x40,0x40,0x40}, /* 'L' */
+  {0x7F,0x02,0x04,0x02,0x7F}, /* 'M' */
+  {0x7F,0x04,0x08,0x10,0x7F}, /* 'N' */
+  {0x3E,0x41,0x41,0x41,0x3E}, /* 'O' */
+  {0x7F,0x09,0x09,0x09,0x06}, /* 'P' */
+  {0x3E,0x41,0x51,0x21,0x5E}, /* 'Q' */
+  {0x7F,0x09,0x19,0x29,0x46}, /* 'R' */
+  {0x46,0x49,0x49,0x49,0x31}, /* 'S' */
+  {0x01,0x01,0x7F,0x01,0x01}, /* 'T' */
+  {0x3F,0x40,0x40,0x40,0x3F}, /* 'U' */
+  {0x1F,0x20,0x40,0x20,0x1F}, /* 'V' */
+  {0x7F,0x20,0x18,0x20,0x7F}, /* 'W' */
+  {0x63,0x14,0x08,0x14,0x63}, /* 'X' */
+  {0x03,0x04,0x78,0x04,0x03}, /* 'Y' */
+  {0x61,0x51,0x49,0x45,0x43}, /* 'Z' */
+  {0x00,0x00,0x7F,0x41,0x41}, /* '[' */
+  {0x02,0x04,0x08,0x10,0x20}, /* '\' */
+  {0x41,0x41,0x7F,0x00,0x00}, /* ']' */
+  {0x04,0x02,0x01,0x02,0x04}, /* '^' */
+  {0x40,0x40,0x40,0x40,0x40}, /* '_' */
+  {0x00,0x01,0x02,0x04,0x00}, /* '`' */
+  {0x20,0x54,0x54,0x54,0x78}, /* 'a' */
+  {0x7F,0x48,0x44,0x44,0x38}, /* 'b' */
+  {0x38,0x44,0x44,0x44,0x20}, /* 'c' */
+  {0x38,0x44,0x44,0x48,0x7F}, /* 'd' */
+  {0x38,0x54,0x54,0x54,0x18}, /* 'e' */
+  {0x08,0x7E,0x09,0x01,0x02}, /* 'f' */
+  {0x08,0x14,0x54,0x54,0x3C}, /* 'g' */
+  {0x7F,0x08,0x04,0x04,0x78}, /* 'h' */
+  {0x00,0x44,0x7D,0x40,0x00}, /* 'i' */
+  {0x20,0x40,0x44,0x3D,0x00}, /* 'j' */
+  {0x00,0x7F,0x10,0x28,0x44}, /* 'k' */
+  {0x00,0x41,0x7F,0x40,0x00}, /* 'l' */
+  {0x7C,0x04,0x18,0x04,0x78}, /* 'm' */
+  {0x7C,0x08,0x04,0x04,0x78}, /* 'n' */
+  {0x38,0x44,0x44,0x44,0x38}, /* 'o' */
+  {0x7C,0x14,0x14,0x14,0x08}, /* 'p' */
+  {0x08,0x14,0x14,0x18,0x7C}, /* 'q' */
+  {0x7C,0x08,0x04,0x04,0x08}, /* 'r' */
+  {0x48,0x54,0x54,0x54,0x20}, /* 's' */
+  {0x04,0x3F,0x44,0x40,0x20}, /* 't' */
+  {0x3C,0x40,0x40,0x20,0x7C}, /* 'u' */
+  {0x1C,0x20,0x40,0x20,0x1C}, /* 'v' */
+  {0x3C,0x40,0x30,0x40,0x3C}, /* 'w' */
+  {0x44,0x28,0x10,0x28,0x44}, /* 'x' */
+  {0x0C,0x50,0x50,0x50,0x3C}, /* 'y' */
+  {0x44,0x64,0x54,0x4C,0x44}, /* 'z' */
+  {0x00,0x08,0x36,0x41,0x00}, /* '{' */
+  {0x00,0x00,0x7F,0x00,0x00}, /* '|' */
+  {0x00,0x41,0x36,0x08,0x00}, /* '}' */
+  {0x08,0x04,0x08,0x10,0x08}  /* '~' */
+};
+
+#define TL_MAX_KEY 512
+#define TL_MAX_GUI_WINS 32
+#define TL_MAX_GUI_WIDGETS 256
+#define TL_MAX_TEXT_BUF 256
+
+typedef struct {
+  char title[96];
+  double x, y, w, h;
+  bool collapsed;
+  bool dragging;
+  double drag_ox, drag_oy;
+  bool initialized;
+} TLGuiWinState;
+
+typedef struct {
+  char key[128];
+  bool focused;
+  bool combo_open;
+  bool color_open;
+  char text_buf[TL_MAX_TEXT_BUF];
+  double slider_val;
+} TLGuiWidgetState;
+
+typedef struct {
+  bool in_use;
+  int kind; /* 1 = combo popup, 2 = color popup */
+  char key[128];
+  double x, y, w;
+  int selected;
+  int count;
+  char items[16][64];
+  char color[64];
+} TLGuiPopup;
+
+typedef struct {
+  bool ready;
+  bool should_close;
+  bool headless;
+  bool in_drawing;
+  bool in_loop;
+  bool drew_this_frame;
+  int width;
+  int height;
+  char title[128];
+  double target_fps;
+  double dt;
+  double fps;
+  double start_time;
+  double last_frame_time;
+  uint64_t frame_count;
+
+  uint32_t* fb;
+  size_t fb_pixels;
+
+  int clip_x0, clip_y0, clip_x1, clip_y1;
+  bool cam_active;
+  double cam_ox, cam_oy, cam_tx, cam_ty, cam_rot, cam_zoom;
+
+  uint8_t key_down[TL_MAX_KEY];
+  uint8_t key_prev[TL_MAX_KEY];
+  int key_queue[32];
+  int key_q_len;
+  char char_queue[32];
+  int char_q_len;
+
+  uint8_t mouse_down[8];
+  uint8_t mouse_prev[8];
+  double mouse_x, mouse_y, mouse_px, mouse_py, wheel_move;
+
+  /* ImGui state */
+  char theme[32];
+  bool ig_has_window;
+  bool ig_win_open;
+  TLGuiWinState ig_wins[TL_MAX_GUI_WINS];
+  int ig_win_count;
+  int ig_cur_win;
+  double ig_cur_x, ig_cur_y, ig_row_h;
+  double ig_last_x, ig_last_y, ig_last_w, ig_last_h;
+  double ig_indent;
+  int ig_cols, ig_col_idx;
+  double ig_col_start_y, ig_col_max_y;
+  bool ig_same_line;
+  double ig_same_line_spacing;
+  bool ig_last_hovered;
+  bool ig_capture_mouse;
+  bool ig_capture_kbd;
+  TLGuiWidgetState ig_widgets[TL_MAX_GUI_WIDGETS];
+  int ig_widget_count;
+  TLGuiPopup ig_popup;
+
+#if defined(__linux__)
+  void* x11_so;
+  void* x11_dpy;
+  int x11_screen;
+  unsigned long x11_win;
+  unsigned long x11_wm_del;
+  void* x11_gc;
+  void* x11_img;
+  void* (*x_open_display)(const char*);
+  int (*x_close_display)(void*);
+  int (*x_default_screen)(void*);
+  unsigned long (*x_root_window)(void*, int);
+  unsigned long (*x_black_pixel)(void*, int);
+  unsigned long (*x_white_pixel)(void*, int);
+  void* (*x_default_visual)(void*, int);
+  int (*x_default_depth)(void*, int);
+  void* (*x_default_gc)(void*, int);
+  unsigned long (*x_create_simple_window)(void*, unsigned long, int, int, unsigned int, unsigned int, unsigned int, unsigned long, unsigned long);
+  int (*x_destroy_window)(void*, unsigned long);
+  int (*x_store_name)(void*, unsigned long, const char*);
+  int (*x_select_input)(void*, unsigned long, long);
+  int (*x_map_window)(void*, unsigned long);
+  unsigned long (*x_intern_atom)(void*, const char*, int);
+  int (*x_set_wm_protocols)(void*, unsigned long, unsigned long*, int);
+  void* (*x_create_image)(void*, void*, unsigned int, int, int, char*, unsigned int, unsigned int, int, int);
+  int (*x_put_image)(void*, unsigned long, void*, void*, int, int, int, int, unsigned int, unsigned int);
+  int (*x_pending)(void*);
+  int (*x_next_event)(void*, void*);
+  int (*x_flush)(void*);
+  int (*x_lookup_string)(void*, char*, int, unsigned long*, void*);
+#elif defined(_WIN32)
+  void* hwnd;
+  void* u32_mod;
+  void* gdi_mod;
+#endif
+} TLGfxState;
+
+static TLGfxState g_gfx = { 0 };
+
+static double tl_gfx_now_sec(void) {
+#if defined(_WIN32)
+  return (double)clock() / (double)CLOCKS_PER_SEC;
+#else
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+  }
+  return (double)time(NULL);
+#endif
+}
+
+static void tl_gfx_sleep_ms(double ms) {
+  if (ms <= 0.0) return;
+#if defined(_WIN32)
+  OS_sleep(ms);
+#else
+  struct timespec req;
+  req.tv_sec = (time_t)(ms / 1000.0);
+  req.tv_nsec = (long)((ms - (double)req.tv_sec * 1000.0) * 1000000.0);
+  if (req.tv_nsec < 0) req.tv_nsec = 0;
+  if (req.tv_nsec >= 1000000000L) { req.tv_sec += 1; req.tv_nsec -= 1000000000L; }
+  nanosleep(&req, NULL);
+#endif
+}
+
+static void tl_gfx_reset_clip(void) {
+  g_gfx.clip_x0 = 0;
+  g_gfx.clip_y0 = 0;
+  g_gfx.clip_x1 = g_gfx.width;
+  g_gfx.clip_y1 = g_gfx.height;
+}
+
+static void tl_gfx_xform(double wx, double wy, double* sx, double* sy) {
+  if (!g_gfx.cam_active) {
+    *sx = wx;
+    *sy = wy;
+    return;
+  }
+  double dx = (wx - g_gfx.cam_tx) * g_gfx.cam_zoom;
+  double dy = (wy - g_gfx.cam_ty) * g_gfx.cam_zoom;
+  double c = cos(g_gfx.cam_rot);
+  double s = sin(g_gfx.cam_rot);
+  *sx = g_gfx.cam_ox + dx * c - dy * s;
+  *sy = g_gfx.cam_oy + dx * s + dy * c;
+}
+
+static void tl_gfx_blend_px(int x, int y, TLRColor c) {
+  if (!g_gfx.fb || c.a == 0u) return;
+  if (x < g_gfx.clip_x0 || x >= g_gfx.clip_x1 || y < g_gfx.clip_y0 || y >= g_gfx.clip_y1) return;
+  if (x < 0 || x >= g_gfx.width || y < 0 || y >= g_gfx.height) return;
+  size_t idx = (size_t)y * (size_t)g_gfx.width + (size_t)x;
+  if (c.a == 255u) {
+    g_gfx.fb[idx] = 0xFF000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
+    return;
+  }
+  uint32_t dst = g_gfx.fb[idx];
+  uint32_t dr = (dst >> 16) & 0xFFu;
+  uint32_t dg = (dst >> 8) & 0xFFu;
+  uint32_t db = dst & 0xFFu;
+  uint32_t a = c.a;
+  uint32_t ia = 255u - a;
+  uint32_t rr = (c.r * a + dr * ia + 127u) / 255u;
+  uint32_t gg = (c.g * a + dg * ia + 127u) / 255u;
+  uint32_t bb = (c.b * a + db * ia + 127u) / 255u;
+  g_gfx.fb[idx] = 0xFF000000u | (rr << 16) | (gg << 8) | bb;
+}
+
+static void tl_raw_clear(TLRColor c) {
+  if (!g_gfx.fb) return;
+  uint32_t px = 0xFF000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
+  if (c.a == 255u) {
+    for (size_t i = 0; i < g_gfx.fb_pixels; i++) g_gfx.fb[i] = px;
+  } else {
+    for (int y = 0; y < g_gfx.height; y++) {
+      for (int x = 0; x < g_gfx.width; x++) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+static void tl_raw_fill_rect(double rx, double ry, double rw, double rh, TLRColor c) {
+  if (!g_gfx.fb || c.a == 0u || rw <= 0.0 || rh <= 0.0) return;
+  int x0 = (int)floor(rx), y0 = (int)floor(ry);
+  int x1 = (int)ceil(rx + rw), y1 = (int)ceil(ry + rh);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  if (c.a == 255u) {
+    uint32_t px = 0xFF000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
+    for (int y = y0; y < y1; y++) {
+      uint32_t* row = g_gfx.fb + (size_t)y * (size_t)g_gfx.width;
+      for (int x = x0; x < x1; x++) row[x] = px;
+    }
+  } else {
+    for (int y = y0; y < y1; y++) {
+      for (int x = x0; x < x1; x++) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+static void tl_raw_stroke_rect(double rx, double ry, double rw, double rh, double thick, TLRColor c) {
+  if (thick < 1.0) thick = 1.0;
+  tl_raw_fill_rect(rx, ry, rw, thick, c);
+  tl_raw_fill_rect(rx, ry + rh - thick, rw, thick, c);
+  tl_raw_fill_rect(rx, ry, thick, rh, c);
+  tl_raw_fill_rect(rx + rw - thick, ry, thick, rh, c);
+}
+
+static void tl_raw_fill_rounded_rect(double rx, double ry, double rw, double rh, double rad, TLRColor c) {
+  if (rad <= 0.5) { tl_raw_fill_rect(rx, ry, rw, rh, c); return; }
+  double mr = (rw < rh ? rw : rh) * 0.5;
+  if (rad > mr) rad = mr;
+  int x0 = (int)floor(rx), y0 = (int)floor(ry);
+  int x1 = (int)ceil(rx + rw), y1 = (int)ceil(ry + rh);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  double cx0 = rx + rad, cy0 = ry + rad;
+  double cx1 = rx + rw - rad, cy1 = ry + rh - rad;
+  double r2 = rad * rad;
+  for (int y = y0; y < y1; y++) {
+    double py = (double)y + 0.5;
+    for (int x = x0; x < x1; x++) {
+      double px = (double)x + 0.5;
+      double dx = (px < cx0) ? (cx0 - px) : (px > cx1 ? (px - cx1) : 0.0);
+      double dy = (py < cy0) ? (cy0 - py) : (py > cy1 ? (py - cy1) : 0.0);
+      if (dx * dx + dy * dy <= r2) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+static void tl_raw_line_thick(double x1, double y1, double x2, double y2, double thick, TLRColor c) {
+  if (c.a == 0u) return;
+  if (thick <= 1.2) {
+    double dx = x2 - x1, dy = y2 - y1;
+    double steps = fabs(dx) > fabs(dy) ? fabs(dx) : fabs(dy);
+    if (steps < 1.0) { tl_gfx_blend_px((int)floor(x1), (int)floor(y1), c); return; }
+    int n = (int)ceil(steps);
+    for (int i = 0; i <= n; i++) {
+      double t = (double)i / (double)n;
+      tl_gfx_blend_px((int)floor(x1 + dx * t + 0.5), (int)floor(y1 + dy * t + 0.5), c);
+    }
+    return;
+  }
+  double r = thick * 0.5;
+  int minx = (int)floor((x1 < x2 ? x1 : x2) - r - 1.0);
+  int miny = (int)floor((y1 < y2 ? y1 : y2) - r - 1.0);
+  int maxx = (int)ceil((x1 > x2 ? x1 : x2) + r + 1.0);
+  int maxy = (int)ceil((y1 > y2 ? y1 : y2) + r + 1.0);
+  if (minx < g_gfx.clip_x0) minx = g_gfx.clip_x0;
+  if (miny < g_gfx.clip_y0) miny = g_gfx.clip_y0;
+  if (maxx > g_gfx.clip_x1) maxx = g_gfx.clip_x1;
+  if (maxy > g_gfx.clip_y1) maxy = g_gfx.clip_y1;
+  double vx = x2 - x1, vy = y2 - y1;
+  double len2 = vx * vx + vy * vy;
+  double r2 = r * r;
+  for (int y = miny; y < maxy; y++) {
+    double py = (double)y + 0.5;
+    for (int x = minx; x < maxx; x++) {
+      double px = (double)x + 0.5;
+      double t = len2 > 1e-9 ? ((px - x1) * vx + (py - y1) * vy) / len2 : 0.0;
+      if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+      double nx = x1 + t * vx - px, ny = y1 + t * vy - py;
+      if (nx * nx + ny * ny <= r2) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+static void tl_raw_fill_circle(double cx, double cy, double rad, TLRColor c) {
+  if (rad <= 0.0 || c.a == 0u) return;
+  int x0 = (int)floor(cx - rad), y0 = (int)floor(cy - rad);
+  int x1 = (int)ceil(cx + rad), y1 = (int)ceil(cy + rad);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  double r2 = rad * rad;
+  for (int y = y0; y < y1; y++) {
+    double dy = (double)y + 0.5 - cy;
+    double dy2 = dy * dy;
+    for (int x = x0; x < x1; x++) {
+      double dx = (double)x + 0.5 - cx;
+      if (dx * dx + dy2 <= r2) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+static void tl_raw_stroke_circle(double cx, double cy, double rad, TLRColor c) {
+  if (rad <= 0.0 || c.a == 0u) return;
+  int segs = (int)(rad * 0.65);
+  if (segs < 24) segs = 24;
+  if (segs > 180) segs = 180;
+  double prev_x = cx + rad, prev_y = cy;
+  for (int i = 1; i <= segs; i++) {
+    double ang = ((double)i / (double)segs) * 2.0 * M_PI;
+    double nx = cx + cos(ang) * rad;
+    double ny = cy + sin(ang) * rad;
+    tl_raw_line_thick(prev_x, prev_y, nx, ny, 1.2, c);
+    prev_x = nx; prev_y = ny;
+  }
+}
+
+static double tl_raw_measure_text(const char* text, double fontSize) {
+  if (!text) return 0.0;
+  double sc = (fontSize > 0.0 ? fontSize : 14.0) / 7.0;
+  return (double)strlen(text) * (6.0 * sc);
+}
+
+static void tl_raw_draw_text(const char* text, double x, double y, double fontSize, TLRColor c) {
+  if (!text || c.a == 0u) return;
+  double sc = (fontSize > 0.0 ? fontSize : 14.0) / 7.0;
+  int cell = (int)floor(sc);
+  if (cell < 1) cell = 1;
+  double cur_x = x;
+  for (size_t i = 0; text[i] != '\0'; i++) {
+    unsigned char ch = (unsigned char)text[i];
+    if (ch >= 32u && ch <= 126u) {
+      const uint8_t* cols = TL_FONT5X7[ch - 32u];
+      for (int col = 0; col < 5; col++) {
+        uint8_t bits = cols[col];
+        for (int row = 0; row < 7; row++) {
+          if (bits & (1u << row)) {
+            double px = cur_x + (double)col * sc;
+            double py = y + (double)row * sc;
+            if (cell == 1) {
+              tl_gfx_blend_px((int)floor(px + 0.5), (int)floor(py + 0.5), c);
+            } else {
+              tl_raw_fill_rect(px, py, sc, sc, c);
+            }
+          }
+        }
+      }
+    }
+    cur_x += 6.0 * sc;
+  }
+}
+
+static void tl_gfx_fill_triangle(double x1, double y1, double x2, double y2, double x3, double y3, TLRColor c) {
+  if (c.a == 0u) return;
+  double minxd = x1 < x2 ? (x1 < x3 ? x1 : x3) : (x2 < x3 ? x2 : x3);
+  double maxxd = x1 > x2 ? (x1 > x3 ? x1 : x3) : (x2 > x3 ? x2 : x3);
+  double minyd = y1 < y2 ? (y1 < y3 ? y1 : y3) : (y2 < y3 ? y2 : y3);
+  double maxyd = y1 > y2 ? (y1 > y3 ? y1 : y3) : (y2 > y3 ? y2 : y3);
+  int x0 = (int)floor(minxd), x1i = (int)ceil(maxxd);
+  int y0 = (int)floor(minyd), y1i = (int)ceil(maxyd);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1i > g_gfx.clip_x1) x1i = g_gfx.clip_x1;
+  if (y1i > g_gfx.clip_y1) y1i = g_gfx.clip_y1;
+  double denom = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3);
+  if (fabs(denom) < 1e-9) return;
+  for (int y = y0; y < y1i; y++) {
+    double py = (double)y + 0.5;
+    for (int x = x0; x < x1i; x++) {
+      double px = (double)x + 0.5;
+      double w1 = ((y2 - y3) * (px - x3) + (x3 - x2) * (py - y3)) / denom;
+      double w2 = ((y3 - y1) * (px - x3) + (x1 - x3) * (py - y3)) / denom;
+      double w3 = 1.0 - w1 - w2;
+      if (w1 >= -1e-4 && w2 >= -1e-4 && w3 >= -1e-4) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+/* --- OS Windowing Backend (Linux dynamic X11 / Windows dynamic GDI / Headless) --- */
+
+static void tl_gfx_record_key(int key, bool down, char ch) {
+  if (key > 0 && key < TL_MAX_KEY) {
+    if (down && !g_gfx.key_down[key] && g_gfx.key_q_len < 32) {
+      g_gfx.key_queue[g_gfx.key_q_len++] = key;
+    }
+    g_gfx.key_down[key] = down ? 1u : 0u;
+  }
+  if (down && ch >= 32 && ch < 127 && g_gfx.char_q_len < 32) {
+    g_gfx.char_queue[g_gfx.char_q_len++] = ch;
+  }
+}
+
+#if defined(__linux__)
+typedef struct { int type; unsigned long serial; int send_event; void* display; unsigned long window; unsigned long root; unsigned long subwindow; unsigned long time; int x; int y; int x_root; int y_root; unsigned int state; unsigned int keycode; int same_screen; } TLXKeyEv;
+typedef struct { int type; unsigned long serial; int send_event; void* display; unsigned long window; unsigned long root; unsigned long subwindow; unsigned long time; int x; int y; int x_root; int y_root; unsigned int state; unsigned int button; int same_screen; } TLXBtnEv;
+typedef struct { int type; unsigned long serial; int send_event; void* display; unsigned long window; unsigned long root; unsigned long subwindow; unsigned long time; int x; int y; int x_root; int y_root; unsigned int state; char is_hint; int same_screen; } TLXMotEv;
+typedef struct { int type; unsigned long serial; int send_event; void* display; unsigned long window; unsigned long message_type; int format; union { char b[20]; short s[10]; long l[5]; } data; } TLXClientEv;
+typedef union { int type; TLXKeyEv xkey; TLXBtnEv xbutton; TLXMotEv xmotion; TLXClientEv xclient; long pad[24]; } TLXEv;
+
+static int tl_x11_keysym_to_raylib(unsigned long ks) {
+  if (ks >= 'a' && ks <= 'z') return (int)(ks - 'a' + 'A');
+  if (ks >= 'A' && ks <= 'Z') return (int)ks;
+  if (ks >= '0' && ks <= '9') return (int)ks;
+  if (ks == ' ') return 32;
+  if (ks == 0xff0dUL) return 257; /* Enter */
+  if (ks == 0xff1bUL) return 256; /* Escape */
+  if (ks == 0xff08UL) return 259; /* Backspace */
+  if (ks == 0xff09UL) return 258; /* Tab */
+  if (ks == 0xff51UL) return 263; /* Left */
+  if (ks == 0xff52UL) return 265; /* Up */
+  if (ks == 0xff53UL) return 262; /* Right */
+  if (ks == 0xff54UL) return 264; /* Down */
+  if (ks == 0xffe1UL || ks == 0xffe2UL) return 340; /* Shift */
+  if (ks == 0xffe3UL || ks == 0xffe4UL) return 341; /* Ctrl */
+  return (int)(ks & 0x1ffu);
+}
+
+static bool tl_gfx_open_native_window(void) {
+  const char* hl = getenv("TL_HEADLESS");
+  if (hl && strcmp(hl, "1") == 0) return false;
+  const char* disp = getenv("DISPLAY");
+  if (!disp || disp[0] == '\0') return false;
+
+  void* so = dlopen("libX11.so.6", RTLD_LAZY);
+  if (!so) so = dlopen("libX11.so", RTLD_LAZY);
+  if (!so) return false;
+
+  g_gfx.x11_so = so;
+  g_gfx.x_open_display = (void* (*)(const char*))dlsym(so, "XOpenDisplay");
+  g_gfx.x_close_display = (int (*)(void*))dlsym(so, "XCloseDisplay");
+  g_gfx.x_default_screen = (int (*)(void*))dlsym(so, "XDefaultScreen");
+  g_gfx.x_root_window = (unsigned long (*)(void*, int))dlsym(so, "XRootWindow");
+  g_gfx.x_black_pixel = (unsigned long (*)(void*, int))dlsym(so, "XBlackPixel");
+  g_gfx.x_white_pixel = (unsigned long (*)(void*, int))dlsym(so, "XWhitePixel");
+  g_gfx.x_default_visual = (void* (*)(void*, int))dlsym(so, "XDefaultVisual");
+  g_gfx.x_default_depth = (int (*)(void*, int))dlsym(so, "XDefaultDepth");
+  g_gfx.x_default_gc = (void* (*)(void*, int))dlsym(so, "XDefaultGC");
+  g_gfx.x_create_simple_window = (unsigned long (*)(void*, unsigned long, int, int, unsigned int, unsigned int, unsigned int, unsigned long, unsigned long))dlsym(so, "XCreateSimpleWindow");
+  g_gfx.x_destroy_window = (int (*)(void*, unsigned long))dlsym(so, "XDestroyWindow");
+  g_gfx.x_store_name = (int (*)(void*, unsigned long, const char*))dlsym(so, "XStoreName");
+  g_gfx.x_select_input = (int (*)(void*, unsigned long, long))dlsym(so, "XSelectInput");
+  g_gfx.x_map_window = (int (*)(void*, unsigned long))dlsym(so, "XMapWindow");
+  g_gfx.x_intern_atom = (unsigned long (*)(void*, const char*, int))dlsym(so, "XInternAtom");
+  g_gfx.x_set_wm_protocols = (int (*)(void*, unsigned long, unsigned long*, int))dlsym(so, "XSetWMProtocols");
+  g_gfx.x_create_image = (void* (*)(void*, void*, unsigned int, int, int, char*, unsigned int, unsigned int, int, int))dlsym(so, "XCreateImage");
+  g_gfx.x_put_image = (int (*)(void*, unsigned long, void*, void*, int, int, int, int, unsigned int, unsigned int))dlsym(so, "XPutImage");
+  g_gfx.x_pending = (int (*)(void*))dlsym(so, "XPending");
+  g_gfx.x_next_event = (int (*)(void*, void*))dlsym(so, "XNextEvent");
+  g_gfx.x_flush = (int (*)(void*))dlsym(so, "XFlush");
+  g_gfx.x_lookup_string = (int (*)(void*, char*, int, unsigned long*, void*))dlsym(so, "XLookupString");
+
+  if (!g_gfx.x_open_display || !g_gfx.x_create_simple_window || !g_gfx.x_put_image || !g_gfx.x_create_image) {
+    dlclose(so); g_gfx.x11_so = NULL; return false;
+  }
+  void* dpy = g_gfx.x_open_display(NULL);
+  if (!dpy) { dlclose(so); g_gfx.x11_so = NULL; return false; }
+
+  int scr = g_gfx.x_default_screen(dpy);
+  unsigned long root = g_gfx.x_root_window(dpy, scr);
+  unsigned long black = g_gfx.x_black_pixel(dpy, scr);
+  unsigned long win = g_gfx.x_create_simple_window(dpy, root, 40, 40, (unsigned)g_gfx.width, (unsigned)g_gfx.height, 0, black, black);
+  if (!win) { g_gfx.x_close_display(dpy); dlclose(so); g_gfx.x11_so = NULL; return false; }
+
+  if (g_gfx.x_store_name) g_gfx.x_store_name(dpy, win, g_gfx.title);
+  long mask = (1L<<0) | (1L<<1) | (1L<<2) | (1L<<3) | (1L<<6) | (1L<<15) | (1L<<17);
+  if (g_gfx.x_select_input) g_gfx.x_select_input(dpy, win, mask);
+  if (g_gfx.x_intern_atom && g_gfx.x_set_wm_protocols) {
+    unsigned long wm_del = g_gfx.x_intern_atom(dpy, "WM_DELETE_WINDOW", 0);
+    g_gfx.x11_wm_del = wm_del;
+    g_gfx.x_set_wm_protocols(dpy, win, &wm_del, 1);
+  }
+  if (g_gfx.x_map_window) g_gfx.x_map_window(dpy, win);
+
+  void* vis = g_gfx.x_default_visual(dpy, scr);
+  int depth = g_gfx.x_default_depth(dpy, scr);
+  g_gfx.x11_gc = g_gfx.x_default_gc(dpy, scr);
+  g_gfx.x11_img = g_gfx.x_create_image(dpy, vis, (unsigned)depth, 2 /* ZPixmap */, 0,
+                                       (char*)g_gfx.fb, (unsigned)g_gfx.width, (unsigned)g_gfx.height,
+                                       32, g_gfx.width * 4);
+  if (!g_gfx.x11_img) {
+    g_gfx.x_destroy_window(dpy, win);
+    g_gfx.x_close_display(dpy);
+    dlclose(so);
+    g_gfx.x11_so = NULL;
+    return false;
+  }
+  g_gfx.x11_dpy = dpy;
+  g_gfx.x11_screen = scr;
+  g_gfx.x11_win = win;
+  if (g_gfx.x_flush) g_gfx.x_flush(dpy);
+  return true;
+}
+
+static void tl_gfx_pump_native_events(void) {
+  if (!g_gfx.x11_dpy || g_gfx.headless) return;
+  while (g_gfx.x_pending(g_gfx.x11_dpy) > 0) {
+    TLXEv ev;
+    memset(&ev, 0, sizeof(ev));
+    g_gfx.x_next_event(g_gfx.x11_dpy, &ev);
+    if (ev.type == 2 || ev.type == 3) {
+      char buf[8] = {0};
+      unsigned long ks = 0;
+      int cnt = g_gfx.x_lookup_string ? g_gfx.x_lookup_string(&ev.xkey, buf, 7, &ks, NULL) : 0;
+      int rk = tl_x11_keysym_to_raylib(ks);
+      bool down = (ev.type == 2);
+      tl_gfx_record_key(rk, down, (cnt > 0) ? buf[0] : 0);
+      if (down && rk == 256) g_gfx.should_close = true;
+    } else if (ev.type == 4 || ev.type == 5) {
+      bool down = (ev.type == 4);
+      g_gfx.mouse_x = (double)ev.xbutton.x;
+      g_gfx.mouse_y = (double)ev.xbutton.y;
+      if (ev.xbutton.button == 1) g_gfx.mouse_down[0] = down ? 1u : 0u;
+      else if (ev.xbutton.button == 3) g_gfx.mouse_down[1] = down ? 1u : 0u;
+      else if (ev.xbutton.button == 2) g_gfx.mouse_down[2] = down ? 1u : 0u;
+      else if (down && ev.xbutton.button == 4) g_gfx.wheel_move += 1.0;
+      else if (down && ev.xbutton.button == 5) g_gfx.wheel_move -= 1.0;
+    } else if (ev.type == 6) {
+      g_gfx.mouse_x = (double)ev.xmotion.x;
+      g_gfx.mouse_y = (double)ev.xmotion.y;
+    } else if (ev.type == 33) {
+      if ((unsigned long)ev.xclient.data.l[0] == g_gfx.x11_wm_del) {
+        g_gfx.should_close = true;
+      }
+    }
+  }
+}
+
+static void tl_gfx_present_native(void) {
+  if (!g_gfx.x11_dpy || !g_gfx.x11_img || g_gfx.headless) return;
+  g_gfx.x_put_image(g_gfx.x11_dpy, g_gfx.x11_win, g_gfx.x11_gc, g_gfx.x11_img,
+                    0, 0, 0, 0, (unsigned)g_gfx.width, (unsigned)g_gfx.height);
+  if (g_gfx.x_flush) g_gfx.x_flush(g_gfx.x11_dpy);
+}
+
+static void tl_gfx_close_native(void) {
+  if (g_gfx.x11_dpy) {
+    if (g_gfx.x11_win && g_gfx.x_destroy_window) g_gfx.x_destroy_window(g_gfx.x11_dpy, g_gfx.x11_win);
+    if (g_gfx.x_close_display) g_gfx.x_close_display(g_gfx.x11_dpy);
+    g_gfx.x11_dpy = NULL;
+    g_gfx.x11_win = 0;
+    g_gfx.x11_img = NULL;
+  }
+  if (g_gfx.x11_so) { dlclose(g_gfx.x11_so); g_gfx.x11_so = NULL; }
+}
+#else
+static bool tl_gfx_open_native_window(void) { return false; }
+static void tl_gfx_pump_native_events(void) {}
+static void tl_gfx_present_native(void) {}
+static void tl_gfx_close_native(void) {}
+#endif
+
+static void tl_gfx_save_ppm_if_requested(void) {
+  const char* path = getenv("TL_SAVE_FRAME");
+  if (!path || path[0] == '\0' || !g_gfx.fb) return;
+  FILE* f = fopen(path, "wb");
+  if (!f) return;
+  fprintf(f, "P6\n%d %d\n255\n", g_gfx.width, g_gfx.height);
+  for (size_t i = 0; i < g_gfx.fb_pixels; i++) {
+    uint32_t px = g_gfx.fb[i];
+    uint8_t rgb[3] = { (uint8_t)((px >> 16) & 0xFFu), (uint8_t)((px >> 8) & 0xFFu), (uint8_t)(px & 0xFFu) };
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
+static void tl_gfx_begin_frame_input(void) {
+  memcpy(g_gfx.key_prev, g_gfx.key_down, sizeof(g_gfx.key_down));
+  memcpy(g_gfx.mouse_prev, g_gfx.mouse_down, sizeof(g_gfx.mouse_down));
+  g_gfx.mouse_px = g_gfx.mouse_x;
+  g_gfx.mouse_py = g_gfx.mouse_y;
+  g_gfx.wheel_move = 0.0;
+  tl_gfx_pump_native_events();
+}
+
+static void tl_gfx_step_clock(void) {
+  double now = tl_gfx_now_sec();
+  if (g_gfx.headless) {
+    g_gfx.dt = 1.0 / (g_gfx.target_fps > 0.0 ? g_gfx.target_fps : 60.0);
+    g_gfx.fps = g_gfx.target_fps > 0.0 ? g_gfx.target_fps : 60.0;
+  } else {
+    double target_dt = 1.0 / (g_gfx.target_fps > 0.0 ? g_gfx.target_fps : 60.0);
+    double elapsed = now - g_gfx.last_frame_time;
+    if (elapsed < target_dt) {
+      tl_gfx_sleep_ms((target_dt - elapsed) * 1000.0);
+      now = tl_gfx_now_sec();
+      elapsed = now - g_gfx.last_frame_time;
+    }
+    g_gfx.dt = elapsed > 0.0 ? (elapsed < 0.25 ? elapsed : 0.25) : target_dt;
+    g_gfx.fps = g_gfx.dt > 1e-6 ? 1.0 / g_gfx.dt : 60.0;
+  }
+  g_gfx.last_frame_time = now;
+  g_gfx.frame_count++;
+}
+
+static void tl_gfx_init_common(double width, double height, const char* title, const char* prefix) {
+  tl_gfx_close_native();
+  int w = width > 16.0 ? (int)width : 800;
+  int h = height > 16.0 ? (int)height : 450;
+  if (w > 4096) w = 4096;
+  if (h > 4096) h = 4096;
+  free(g_gfx.fb);
+  g_gfx.width = w;
+  g_gfx.height = h;
+  g_gfx.fb_pixels = (size_t)w * (size_t)h;
+  g_gfx.fb = (uint32_t*)calloc(g_gfx.fb_pixels, sizeof(uint32_t));
+  if (!g_gfx.fb) abort();
+
+  snprintf(g_gfx.title, sizeof(g_gfx.title), "%s", (title && title[0]) ? title : "TypeLang Window");
+  if (g_gfx.target_fps <= 0.0) g_gfx.target_fps = 60.0;
+  if (g_gfx.theme[0] == '\0') snprintf(g_gfx.theme, sizeof(g_gfx.theme), "indigo");
+  g_gfx.start_time = tl_gfx_now_sec();
+  g_gfx.last_frame_time = g_gfx.start_time;
+  g_gfx.dt = 1.0 / g_gfx.target_fps;
+  g_gfx.fps = g_gfx.target_fps;
+  g_gfx.ready = true;
+  g_gfx.should_close = false;
+  g_gfx.frame_count = 0;
+  g_gfx.cam_active = false;
+  tl_gfx_reset_clip();
+  tl_raw_clear(tl_parse_color("#0b1020"));
+
+  g_gfx.headless = !tl_gfx_open_native_window();
+  if (g_gfx.headless) {
+    printf("[%s] %s(%d, %d, \"%s\")\n",
+           prefix,
+           strcmp(prefix, "ImGui") == 0 ? "init" : "initWindow",
+           w, h, g_gfx.title);
+    fflush(stdout);
+  }
+}
+
+/* --- Raylib Public C API --- */
+
+char* Raylib_color(double r, double g, double b, double a) {
+  TLRColor c = { tl_clamp_u8(r), tl_clamp_u8(g), tl_clamp_u8(b), tl_clamp_u8(a) };
+  return tl_format_rgba(c);
+}
+
+char* Raylib_rgb(double r, double g, double b) {
+  TLRColor c = { tl_clamp_u8(r), tl_clamp_u8(g), tl_clamp_u8(b), 255u };
+  return tl_format_rgba(c);
+}
+
+char* Raylib_hexColor(const char* hex) {
+  return tl_gfx_strdup_malloc((hex && hex[0]) ? hex : "#ffffff");
+}
+
+char* Raylib_fade(const char* color, double alpha) {
+  TLRColor c = tl_parse_color(color);
+  double al = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+  c.a = tl_clamp_u8(al * 255.0);
+  return tl_format_rgba(c);
+}
+
+void Raylib_initWindow(double width, double height, const char* title) {
+  tl_gfx_init_common(width, height, title ? title : "TypeLang Raylib", "Raylib");
+}
+
+void Raylib_closeWindow(void) {
+  tl_gfx_close_native();
+  g_gfx.ready = false;
+  g_gfx.should_close = true;
+}
+
+bool Raylib_isWindowReady(void) { return g_gfx.ready; }
+bool Raylib_windowShouldClose(void) { return g_gfx.should_close; }
+void Raylib_setTargetFPS(double fps) { g_gfx.target_fps = fps > 1.0 ? fps : 60.0; }
+double Raylib_getScreenWidth(void) { return (double)(g_gfx.width > 0 ? g_gfx.width : 800); }
+double Raylib_getScreenHeight(void) { return (double)(g_gfx.height > 0 ? g_gfx.height : 450); }
+double Raylib_getFrameTime(void) { return g_gfx.dt > 0.0 ? g_gfx.dt : (1.0 / 60.0); }
+double Raylib_getFPS(void) { return g_gfx.fps > 0.0 ? g_gfx.fps : 60.0; }
+double Raylib_getTime(void) {
+  if (!g_gfx.ready) return 0.0;
+  return g_gfx.headless ? ((double)g_gfx.frame_count * g_gfx.dt) : (tl_gfx_now_sec() - g_gfx.start_time);
+}
+void* Raylib_getCanvas(void) { return NULL; }
+void* Raylib_getContext(void) { return NULL; }
+
+void Raylib_beginDrawing(void) {
+  if (!g_gfx.ready) Raylib_initWindow(800.0, 450.0, "TypeLang Raylib");
+  g_gfx.in_drawing = true;
+  g_gfx.drew_this_frame = true;
+  g_gfx.cam_active = false;
+  tl_gfx_reset_clip();
+}
+
+void Raylib_endDrawing(void) {
+  g_gfx.cam_active = false;
+  tl_gfx_reset_clip();
+  g_gfx.in_drawing = false;
+  tl_gfx_present_native();
+  tl_gfx_save_ppm_if_requested();
+}
+
+void Raylib_clearBackground(const char* color) {
+  tl_raw_clear(tl_parse_color(color ? color : "#0f172a"));
+}
+
+void Raylib_runLoop(void* callback) {
+  if (!callback) return;
+  if (!g_gfx.ready) Raylib_initWindow(800.0, 450.0, "TypeLang");
+  g_gfx.in_loop = true;
+  int max_hl = 1;
+  const char* hl_frames = getenv("TL_HEADLESS_FRAMES");
+  if (hl_frames && hl_frames[0]) {
+    int n = atoi(hl_frames);
+    if (n >= 1) max_hl = n;
+  }
+  int iter = 0;
+  while (!g_gfx.should_close) {
+    if (g_gfx.headless && iter >= max_hl) break;
+    g_gfx.drew_this_frame = false;
+    tl_gfx_begin_frame_input();
+    invoke_closure_vec(callback, 0, NULL);
+    if (!g_gfx.drew_this_frame) {
+      tl_gfx_present_native();
+      tl_gfx_save_ppm_if_requested();
+    }
+    tl_gfx_step_clock();
+    iter++;
+  }
+  g_gfx.in_loop = false;
+}
+
+void Raylib_beginMode2D(double ox, double oy, double tx, double ty, double rotation, double zoom) {
+  g_gfx.cam_active = true;
+  g_gfx.cam_ox = ox;
+  g_gfx.cam_oy = oy;
+  g_gfx.cam_tx = tx;
+  g_gfx.cam_ty = ty;
+  g_gfx.cam_rot = rotation * (M_PI / 180.0);
+  g_gfx.cam_zoom = zoom != 0.0 ? zoom : 1.0;
+}
+
+void Raylib_endMode2D(void) { g_gfx.cam_active = false; }
+
+void Raylib_drawPixel(double x, double y, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  tl_gfx_blend_px((int)floor(sx + 0.5), (int)floor(sy + 0.5), tl_parse_color(color));
+}
+
+void Raylib_drawLine(double x1, double y1, double x2, double y2, const char* color) {
+  double sx1, sy1, sx2, sy2;
+  tl_gfx_xform(x1, y1, &sx1, &sy1);
+  tl_gfx_xform(x2, y2, &sx2, &sy2);
+  tl_raw_line_thick(sx1, sy1, sx2, sy2, 1.0, tl_parse_color(color));
+}
+
+void Raylib_drawLineEx(double x1, double y1, double x2, double y2, double thick, const char* color) {
+  double sx1, sy1, sx2, sy2;
+  tl_gfx_xform(x1, y1, &sx1, &sy1);
+  tl_gfx_xform(x2, y2, &sx2, &sy2);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_line_thick(sx1, sy1, sx2, sy2, thick * z, tl_parse_color(color));
+}
+
+void Raylib_drawRectangle(double x, double y, double w, double h, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_fill_rect(sx, sy, w * z, h * z, tl_parse_color(color));
+}
+
+void Raylib_drawRectangleLines(double x, double y, double w, double h, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_stroke_rect(sx, sy, w * z, h * z, 1.0, tl_parse_color(color));
+}
+
+void Raylib_drawRectangleRounded(double x, double y, double w, double h, double roundness, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double rw = w * z, rh = h * z;
+  double rad = (roundness <= 1.0) ? (roundness * 0.5 * (rw < rh ? rw : rh)) : (roundness * z);
+  tl_raw_fill_rounded_rect(sx, sy, rw, rh, rad, tl_parse_color(color));
+}
+
+void Raylib_drawRectangleRoundedLines(double x, double y, double w, double h, double roundness, double thick, const char* color) {
+  (void)roundness;
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_stroke_rect(sx, sy, w * z, h * z, thick * z, tl_parse_color(color));
+}
+
+void Raylib_drawRectangleGradientV(double x, double y, double w, double h, const char* top, const char* bottom) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double rw = w * z, rh = h * z;
+  TLRColor ct = tl_parse_color(top), cb = tl_parse_color(bottom);
+  int x0 = (int)floor(sx), y0 = (int)floor(sy);
+  int x1 = (int)ceil(sx + rw), y1 = (int)ceil(sy + rh);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  double denom = rh > 1.0 ? rh : 1.0;
+  for (int py = y0; py < y1; py++) {
+    double t = ((double)py - sy) / denom;
+    if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+    TLRColor c = {
+      tl_clamp_u8(ct.r + (cb.r - ct.r) * t),
+      tl_clamp_u8(ct.g + (cb.g - ct.g) * t),
+      tl_clamp_u8(ct.b + (cb.b - ct.b) * t),
+      tl_clamp_u8(ct.a + (cb.a - ct.a) * t)
+    };
+    if (c.a == 255u) {
+      uint32_t px = 0xFF000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
+      uint32_t* row = g_gfx.fb + (size_t)py * (size_t)g_gfx.width;
+      for (int px_i = x0; px_i < x1; px_i++) row[px_i] = px;
+    } else {
+      for (int px_i = x0; px_i < x1; px_i++) tl_gfx_blend_px(px_i, py, c);
+    }
+  }
+}
+
+void Raylib_drawRectangleGradientH(double x, double y, double w, double h, const char* left, const char* right) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double rw = w * z, rh = h * z;
+  TLRColor cl = tl_parse_color(left), cr = tl_parse_color(right);
+  int x0 = (int)floor(sx), y0 = (int)floor(sy);
+  int x1 = (int)ceil(sx + rw), y1 = (int)ceil(sy + rh);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  double denom = rw > 1.0 ? rw : 1.0;
+  for (int px_i = x0; px_i < x1; px_i++) {
+    double t = ((double)px_i - sx) / denom;
+    if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+    TLRColor c = {
+      tl_clamp_u8(cl.r + (cr.r - cl.r) * t),
+      tl_clamp_u8(cl.g + (cr.g - cl.g) * t),
+      tl_clamp_u8(cl.b + (cr.b - cl.b) * t),
+      tl_clamp_u8(cl.a + (cr.a - cl.a) * t)
+    };
+    for (int py = y0; py < y1; py++) tl_gfx_blend_px(px_i, py, c);
+  }
+}
+
+void Raylib_drawCircle(double cx, double cy, double radius, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_fill_circle(sx, sy, radius * z, tl_parse_color(color));
+}
+
+void Raylib_drawCircleLines(double cx, double cy, double radius, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_stroke_circle(sx, sy, radius * z, tl_parse_color(color));
+}
+
+void Raylib_drawCircleGradient(double cx, double cy, double radius, const char* inner, const char* outer) {
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double rad = radius * z;
+  if (rad <= 0.0) return;
+  TLRColor ci = tl_parse_color(inner), co = tl_parse_color(outer);
+  int x0 = (int)floor(sx - rad), y0 = (int)floor(sy - rad);
+  int x1 = (int)ceil(sx + rad), y1 = (int)ceil(sy + rad);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  double r2 = rad * rad;
+  for (int y = y0; y < y1; y++) {
+    double dy = (double)y + 0.5 - sy;
+    for (int x = x0; x < x1; x++) {
+      double dx = (double)x + 0.5 - sx;
+      double d2 = dx * dx + dy * dy;
+      if (d2 <= r2) {
+        double t = sqrt(d2) / rad;
+        TLRColor c = {
+          tl_clamp_u8(ci.r + (co.r - ci.r) * t),
+          tl_clamp_u8(ci.g + (co.g - ci.g) * t),
+          tl_clamp_u8(ci.b + (co.b - ci.b) * t),
+          tl_clamp_u8(ci.a + (co.a - ci.a) * t)
+        };
+        tl_gfx_blend_px(x, y, c);
+      }
+    }
+  }
+}
+
+void Raylib_drawEllipse(double cx, double cy, double rx, double ry, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double arx = rx * z, ary = ry * z;
+  if (arx <= 0.0 || ary <= 0.0) return;
+  TLRColor c = tl_parse_color(color);
+  int x0 = (int)floor(sx - arx), y0 = (int)floor(sy - ary);
+  int x1 = (int)ceil(sx + arx), y1 = (int)ceil(sy + ary);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  for (int y = y0; y < y1; y++) {
+    double dy = ((double)y + 0.5 - sy) / ary;
+    for (int x = x0; x < x1; x++) {
+      double dx = ((double)x + 0.5 - sx) / arx;
+      if (dx * dx + dy * dy <= 1.0) tl_gfx_blend_px(x, y, c);
+    }
+  }
+}
+
+void Raylib_drawRing(double cx, double cy, double innerR, double outerR, double startAngle, double endAngle, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double ri = innerR * z, ro = outerR * z;
+  if (ro <= 0.0 || ro <= ri) return;
+  TLRColor c = tl_parse_color(color);
+  int x0 = (int)floor(sx - ro), y0 = (int)floor(sy - ro);
+  int x1 = (int)ceil(sx + ro), y1 = (int)ceil(sy + ro);
+  if (x0 < g_gfx.clip_x0) x0 = g_gfx.clip_x0;
+  if (y0 < g_gfx.clip_y0) y0 = g_gfx.clip_y0;
+  if (x1 > g_gfx.clip_x1) x1 = g_gfx.clip_x1;
+  if (y1 > g_gfx.clip_y1) y1 = g_gfx.clip_y1;
+  double ri2 = ri * ri, ro2 = ro * ro;
+  bool full = fabs(endAngle - startAngle) >= 359.9;
+  for (int y = y0; y < y1; y++) {
+    double dy = (double)y + 0.5 - sy;
+    for (int x = x0; x < x1; x++) {
+      double dx = (double)x + 0.5 - sx;
+      double d2 = dx * dx + dy * dy;
+      if (d2 >= ri2 && d2 <= ro2) {
+        if (!full) {
+          double ang = atan2(dy, dx) * (180.0 / M_PI);
+          double s = startAngle, e = endAngle;
+          while (ang < s) ang += 360.0;
+          if (ang > e && ang - 360.0 < s) continue;
+        }
+        tl_gfx_blend_px(x, y, c);
+      }
+    }
+  }
+}
+
+void Raylib_drawTriangle(double x1, double y1, double x2, double y2, double x3, double y3, const char* color) {
+  double sx1, sy1, sx2, sy2, sx3, sy3;
+  tl_gfx_xform(x1, y1, &sx1, &sy1);
+  tl_gfx_xform(x2, y2, &sx2, &sy2);
+  tl_gfx_xform(x3, y3, &sx3, &sy3);
+  tl_gfx_fill_triangle(sx1, sy1, sx2, sy2, sx3, sy3, tl_parse_color(color));
+}
+
+void Raylib_drawTriangleLines(double x1, double y1, double x2, double y2, double x3, double y3, const char* color) {
+  Raylib_drawLine(x1, y1, x2, y2, color);
+  Raylib_drawLine(x2, y2, x3, y3, color);
+  Raylib_drawLine(x3, y3, x1, y1, color);
+}
+
+void Raylib_drawPoly(double cx, double cy, double sides, double radius, double rotation, const char* color) {
+  int n = (int)sides;
+  if (n < 3) n = 3;
+  if (n > 64) n = 64;
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double rad = radius * z;
+  double rot = rotation * (M_PI / 180.0) + (g_gfx.cam_active ? g_gfx.cam_rot : 0.0);
+  TLRColor c = tl_parse_color(color);
+  double vx[64], vy[64];
+  for (int i = 0; i < n; i++) {
+    double a = rot + ((double)i / (double)n) * 2.0 * M_PI;
+    vx[i] = sx + cos(a) * rad;
+    vy[i] = sy + sin(a) * rad;
+  }
+  for (int i = 1; i + 1 < n; i++) {
+    tl_gfx_fill_triangle(vx[0], vy[0], vx[i], vy[i], vx[i + 1], vy[i + 1], c);
+  }
+}
+
+void Raylib_drawPolyLines(double cx, double cy, double sides, double radius, double rotation, const char* color) {
+  int n = (int)sides;
+  if (n < 3) n = 3;
+  if (n > 64) n = 64;
+  double sx, sy;
+  tl_gfx_xform(cx, cy, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  double rad = radius * z;
+  double rot = rotation * (M_PI / 180.0) + (g_gfx.cam_active ? g_gfx.cam_rot : 0.0);
+  TLRColor c = tl_parse_color(color);
+  for (int i = 0; i < n; i++) {
+    double a1 = rot + ((double)i / (double)n) * 2.0 * M_PI;
+    double a2 = rot + ((double)((i + 1) % n) / (double)n) * 2.0 * M_PI;
+    tl_raw_line_thick(sx + cos(a1) * rad, sy + sin(a1) * rad,
+                      sx + cos(a2) * rad, sy + sin(a2) * rad, 1.2, c);
+  }
+}
+
+void Raylib_drawGrid(double slices, double spacing, const char* color) {
+  (void)slices;
+  double step = spacing > 2.0 ? spacing : 24.0;
+  TLRColor c = tl_parse_color(color ? color : "rgba(148,163,184,0.14)");
+  for (double x = 0.0; x < (double)g_gfx.width; x += step) {
+    tl_raw_line_thick(x, 0.0, x, (double)g_gfx.height, 1.0, c);
+  }
+  for (double y = 0.0; y < (double)g_gfx.height; y += step) {
+    tl_raw_line_thick(0.0, y, (double)g_gfx.width, y, 1.0, c);
+  }
+}
+
+void Raylib_drawText(const char* text, double x, double y, double fontSize, const char* color) {
+  double sx, sy;
+  tl_gfx_xform(x, y, &sx, &sy);
+  double z = g_gfx.cam_active ? g_gfx.cam_zoom : 1.0;
+  tl_raw_draw_text(text, sx, sy, fontSize * z, tl_parse_color(color ? color : "#ffffff"));
+}
+
+void Raylib_drawTextEx(const char* text, double x, double y, double fontSize, const char* fontFamily, const char* color) {
+  (void)fontFamily;
+  Raylib_drawText(text, x, y, fontSize, color);
+}
+
+double Raylib_measureText(const char* text, double fontSize) {
+  return tl_raw_measure_text(text, fontSize);
+}
+
+void Raylib_drawFPS(double x, double y) {
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%d FPS", (int)(g_gfx.fps + 0.5));
+  tl_raw_draw_text(buf, x, y, 14.0, tl_parse_color("#22c55e"));
+}
+
+bool Raylib_isKeyDown(double key) {
+  int k = (int)key;
+  return (k >= 0 && k < TL_MAX_KEY) ? (g_gfx.key_down[k] != 0u) : false;
+}
+bool Raylib_isKeyPressed(double key) {
+  int k = (int)key;
+  return (k >= 0 && k < TL_MAX_KEY) ? (g_gfx.key_down[k] != 0u && g_gfx.key_prev[k] == 0u) : false;
+}
+bool Raylib_isKeyReleased(double key) {
+  int k = (int)key;
+  return (k >= 0 && k < TL_MAX_KEY) ? (g_gfx.key_down[k] == 0u && g_gfx.key_prev[k] != 0u) : false;
+}
+double Raylib_getKeyPressed(void) {
+  if (g_gfx.key_q_len <= 0) return 0.0;
+  int k = g_gfx.key_queue[0];
+  memmove(&g_gfx.key_queue[0], &g_gfx.key_queue[1], (size_t)(g_gfx.key_q_len - 1) * sizeof(int));
+  g_gfx.key_q_len--;
+  return (double)k;
+}
+char* Raylib_getCharPressed(void) {
+  if (g_gfx.char_q_len <= 0) return tl_gfx_strdup_malloc("");
+  char buf[2] = { g_gfx.char_queue[0], '\0' };
+  memmove(&g_gfx.char_queue[0], &g_gfx.char_queue[1], (size_t)(g_gfx.char_q_len - 1));
+  g_gfx.char_q_len--;
+  return tl_gfx_strdup_malloc(buf);
+}
+
+bool Raylib_isMouseButtonDown(double btn) {
+  int b = (int)btn;
+  return (b >= 0 && b < 8) ? (g_gfx.mouse_down[b] != 0u) : false;
+}
+bool Raylib_isMouseButtonPressed(double btn) {
+  int b = (int)btn;
+  return (b >= 0 && b < 8) ? (g_gfx.mouse_down[b] != 0u && g_gfx.mouse_prev[b] == 0u) : false;
+}
+bool Raylib_isMouseButtonReleased(double btn) {
+  int b = (int)btn;
+  return (b >= 0 && b < 8) ? (g_gfx.mouse_down[b] == 0u && g_gfx.mouse_prev[b] != 0u) : false;
+}
+double Raylib_getMouseX(void) { return g_gfx.mouse_x; }
+double Raylib_getMouseY(void) { return g_gfx.mouse_y; }
+double Raylib_getMouseDeltaX(void) { return g_gfx.mouse_x - g_gfx.mouse_px; }
+double Raylib_getMouseDeltaY(void) { return g_gfx.mouse_y - g_gfx.mouse_py; }
+double Raylib_getMouseWheelMove(void) { return g_gfx.wheel_move; }
+
+bool Raylib_checkCollisionRecs(double x1, double y1, double w1, double h1, double x2, double y2, double w2, double h2) {
+  return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2;
+}
+bool Raylib_checkCollisionCircles(double x1, double y1, double r1, double x2, double y2, double r2) {
+  double dx = x2 - x1, dy = y2 - y1;
+  return dx * dx + dy * dy <= (r1 + r2) * (r1 + r2);
+}
+bool Raylib_checkCollisionCircleRec(double cx, double cy, double r, double rx, double ry, double rw, double rh) {
+  double nx = cx < rx ? rx : (cx > rx + rw ? rx + rw : cx);
+  double ny = cy < ry ? ry : (cy > ry + rh ? ry + rh : cy);
+  double dx = cx - nx, dy = cy - ny;
+  return dx * dx + dy * dy <= r * r;
+}
+bool Raylib_checkCollisionPointRec(double px, double py, double rx, double ry, double rw, double rh) {
+  return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh;
+}
+bool Raylib_checkCollisionPointCircle(double px, double py, double cx, double cy, double r) {
+  double dx = px - cx, dy = py - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+void Raylib_playSound(double freq, double duration, const char* waveType, double volume) {
+  (void)freq; (void)duration; (void)waveType; (void)volume;
+}
+
+/* --- ImGui Immediate-Mode UI Implementation --- */
+
+typedef struct {
+  TLRColor win_bg, title_bg, border, text, text_dim, accent, frame_bg, frame_hover, btn, btn_hover, sep;
+} TLGuiTheme;
+
+static TLGuiTheme tl_gui_theme_colors(void) {
+  if (strcmp(g_gfx.theme, "light") == 0) {
+    TLGuiTheme t = {
+      {244,246,250,245}, {226,232,240,255}, {148,163,184,220},
+      {15,23,42,255}, {100,116,139,255}, {79,70,229,255},
+      {226,232,240,255}, {203,213,225,255}, {99,102,241,255}, {79,70,229,255}, {203,213,225,255}
+    };
+    return t;
+  }
+  if (strcmp(g_gfx.theme, "dark") == 0) {
+    TLGuiTheme t = {
+      {20,22,28,238}, {32,36,46,255}, {68,76,92,220},
+      {236,240,248,255}, {148,163,184,255}, {56,189,248,255},
+      {38,42,54,255}, {52,58,74,255}, {51,65,85,255}, {71,85,105,255}, {56,64,82,255}
+    };
+    return t;
+  }
+  if (strcmp(g_gfx.theme, "classic") == 0) {
+    TLGuiTheme t = {
+      {26,28,44,235}, {52,56,102,255}, {99,102,160,210},
+      {238,242,255,255}, {165,180,220,255}, {129,140,248,255},
+      {44,48,76,255}, {62,68,108,255}, {68,74,124,255}, {88,96,158,255}, {78,84,132,255}
+    };
+    return t;
+  }
+  /* default: indigo */
+  TLGuiTheme t = {
+    {15,23,42,232}, {30,41,59,248}, {99,102,241,180},
+    {241,245,249,255}, {148,163,184,255}, {99,102,241,255},
+    {30,41,59,240}, {51,65,85,250}, {79,70,229,235}, {99,102,241,255}, {51,65,85,210}
+  };
+  return t;
+}
+
+static TLGuiWidgetState* tl_gui_get_widget(const char* label) {
+  const char* l = label ? label : "";
+  const char* wname = (g_gfx.ig_cur_win >= 0 && g_gfx.ig_cur_win < g_gfx.ig_win_count)
+    ? g_gfx.ig_wins[g_gfx.ig_cur_win].title : "";
+  char key[128];
+  snprintf(key, sizeof(key), "%s::%s", wname, l);
+  for (int i = 0; i < g_gfx.ig_widget_count; i++) {
+    if (strcmp(g_gfx.ig_widgets[i].key, key) == 0) return &g_gfx.ig_widgets[i];
+  }
+  int slot = g_gfx.ig_widget_count < TL_MAX_GUI_WIDGETS ? g_gfx.ig_widget_count++ : (TL_MAX_GUI_WIDGETS - 1);
+  memset(&g_gfx.ig_widgets[slot], 0, sizeof(TLGuiWidgetState));
+  snprintf(g_gfx.ig_widgets[slot].key, sizeof(g_gfx.ig_widgets[slot].key), "%s", key);
+  return &g_gfx.ig_widgets[slot];
+}
+
+static bool tl_gui_pt_in(double rx, double ry, double rw, double rh) {
+  return g_gfx.mouse_x >= rx && g_gfx.mouse_x <= rx + rw &&
+         g_gfx.mouse_y >= ry && g_gfx.mouse_y <= ry + rh;
+}
+
+static void tl_gui_alloc_item(double want_w, double want_h, double* ox, double* oy, double* ow) {
+  TLGuiWinState* win = &g_gfx.ig_wins[g_gfx.ig_cur_win];
+  double content_x0 = win->x + 10.0 + g_gfx.ig_indent;
+  double content_w = win->w - 20.0 - g_gfx.ig_indent;
+  if (content_w < 40.0) content_w = 40.0;
+  double col_w = (g_gfx.ig_cols > 1) ? ((content_w - (double)(g_gfx.ig_cols - 1) * 6.0) / (double)g_gfx.ig_cols) : content_w;
+  double col_x0 = content_x0 + (double)g_gfx.ig_col_idx * (col_w + 6.0);
+  double w = (want_w > 0.0 && want_w < col_w) ? want_w : col_w;
+  double x = col_x0;
+  double y = g_gfx.ig_cur_y;
+  if (g_gfx.ig_same_line) {
+    x = g_gfx.ig_last_x + g_gfx.ig_last_w + g_gfx.ig_same_line_spacing;
+    y = g_gfx.ig_last_y;
+    g_gfx.ig_same_line = false;
+    if (want_w <= 0.0 && x + w > col_x0 + col_w) {
+      w = (col_x0 + col_w) - x;
+      if (w < 20.0) w = 20.0;
+    }
+  }
+  *ox = x; *oy = y; *ow = w;
+  g_gfx.ig_last_x = x;
+  g_gfx.ig_last_y = y;
+  g_gfx.ig_last_w = w;
+  g_gfx.ig_last_h = want_h;
+  double next_y = y + want_h + 4.0;
+  if (next_y > g_gfx.ig_cur_y) g_gfx.ig_cur_y = next_y;
+  if (next_y > g_gfx.ig_col_max_y) g_gfx.ig_col_max_y = next_y;
+}
+
+static size_t tl_extract_items(void* items, char out[16][64]) {
+  size_t cnt = 0;
+  size_t alen = items ? array_len_u(items) : 0u;
+  if (alen > 16u) alen = 16u;
+  for (size_t i = 0; i < alen; i++) {
+    const char* s = _tl_any_to_string(array_get_idx(items, i));
+    snprintf(out[cnt], 64, "%s", s ? s : "");
+    cnt++;
+  }
+  return cnt;
+}
+
+void ImGui_init(double width, double height, const char* title) {
+  tl_gfx_init_common(width, height, title ? title : "TypeLang ImGui", "ImGui");
+}
+
+void ImGui_newFrame(void) {
+  if (!g_gfx.ready) Raylib_initWindow(800.0, 500.0, "TypeLang ImGui");
+  g_gfx.ig_has_window = false;
+  g_gfx.ig_win_open = false;
+  g_gfx.ig_cur_win = -1;
+  g_gfx.ig_capture_mouse = false;
+  g_gfx.ig_capture_kbd = false;
+  g_gfx.ig_last_hovered = false;
+  for (int i = 0; i < g_gfx.ig_widget_count; i++) {
+    if (g_gfx.ig_widgets[i].focused) g_gfx.ig_capture_kbd = true;
+  }
+}
+
+bool ImGui_begin(const char* title, double x, double y, double w, double h) {
+  if (!g_gfx.ready) Raylib_initWindow(800.0, 500.0, title ? title : "ImGui");
+  const char* t = (title && title[0]) ? title : "Window";
+  int idx = -1;
+  for (int i = 0; i < g_gfx.ig_win_count; i++) {
+    if (strcmp(g_gfx.ig_wins[i].title, t) == 0) { idx = i; break; }
+  }
+  if (idx < 0) {
+    idx = g_gfx.ig_win_count < TL_MAX_GUI_WINS ? g_gfx.ig_win_count++ : (TL_MAX_GUI_WINS - 1);
+    TLGuiWinState* nw = &g_gfx.ig_wins[idx];
+    memset(nw, 0, sizeof(*nw));
+    snprintf(nw->title, sizeof(nw->title), "%s", t);
+    nw->x = x; nw->y = y; nw->w = w > 60.0 ? w : 260.0; nw->h = h > 40.0 ? h : 260.0;
+    nw->initialized = true;
+  } else {
+    g_gfx.ig_wins[idx].w = w > 60.0 ? w : g_gfx.ig_wins[idx].w;
+    g_gfx.ig_wins[idx].h = h > 40.0 ? h : g_gfx.ig_wins[idx].h;
+  }
+  TLGuiWinState* win = &g_gfx.ig_wins[idx];
+  /* Titlebar drag / collapse */
+  double tb_h = 24.0;
+  if (tl_gui_pt_in(win->x, win->y, win->w, win->collapsed ? tb_h : win->h)) {
+    g_gfx.ig_capture_mouse = true;
+  }
+  if (tl_gui_pt_in(win->x + win->w - 22.0, win->y + 2.0, 18.0, 20.0) && Raylib_isMouseButtonPressed(0.0)) {
+    win->collapsed = !win->collapsed;
+  } else if (tl_gui_pt_in(win->x, win->y, win->w, tb_h) && Raylib_isMouseButtonPressed(0.0)) {
+    win->dragging = true;
+    win->drag_ox = g_gfx.mouse_x - win->x;
+    win->drag_oy = g_gfx.mouse_y - win->y;
+  }
+  if (win->dragging) {
+    if (Raylib_isMouseButtonDown(0.0)) {
+      win->x = g_gfx.mouse_x - win->drag_ox;
+      win->y = g_gfx.mouse_y - win->drag_oy;
+    } else {
+      win->dragging = false;
+    }
+  }
+
+  g_gfx.ig_has_window = true;
+  g_gfx.ig_cur_win = idx;
+  g_gfx.ig_win_open = !win->collapsed;
+  g_gfx.ig_indent = 0.0;
+  g_gfx.ig_cols = 1;
+  g_gfx.ig_col_idx = 0;
+  g_gfx.ig_same_line = false;
+  g_gfx.ig_cur_x = win->x + 10.0;
+  g_gfx.ig_cur_y = win->y + tb_h + 8.0;
+  g_gfx.ig_col_start_y = g_gfx.ig_cur_y;
+  g_gfx.ig_col_max_y = g_gfx.ig_cur_y;
+
+  TLGuiTheme th = tl_gui_theme_colors();
+  double draw_h = win->collapsed ? tb_h : win->h;
+  tl_raw_fill_rounded_rect(win->x, win->y, win->w, draw_h, 6.0, th.win_bg);
+  tl_raw_fill_rect(win->x + 1.0, win->y + 1.0, win->w - 2.0, tb_h, th.title_bg);
+  tl_raw_stroke_rect(win->x, win->y, win->w, draw_h, 1.0, th.border);
+  tl_raw_draw_text(win->title, win->x + 10.0, win->y + 7.0, 10.0, th.text);
+  tl_raw_draw_text(win->collapsed ? "+" : "-", win->x + win->w - 16.0, win->y + 7.0, 10.0, th.text_dim);
+
+  if (g_gfx.ig_win_open) {
+    g_gfx.clip_x0 = (int)floor(win->x + 2.0);
+    g_gfx.clip_y0 = (int)floor(win->y + tb_h + 2.0);
+    g_gfx.clip_x1 = (int)ceil(win->x + win->w - 2.0);
+    g_gfx.clip_y1 = (int)ceil(win->y + win->h - 2.0);
+    if (g_gfx.clip_x0 < 0) g_gfx.clip_x0 = 0;
+    if (g_gfx.clip_y0 < 0) g_gfx.clip_y0 = 0;
+    if (g_gfx.clip_x1 > g_gfx.width) g_gfx.clip_x1 = g_gfx.width;
+    if (g_gfx.clip_y1 > g_gfx.height) g_gfx.clip_y1 = g_gfx.height;
+  }
+  return g_gfx.ig_win_open;
+}
+
+void ImGui_end(void) {
+  tl_gfx_reset_clip();
+  g_gfx.ig_has_window = false;
+  g_gfx.ig_win_open = false;
+  g_gfx.ig_cur_win = -1;
+}
+
+void ImGui_render(void) {
+  tl_gfx_reset_clip();
+  if (g_gfx.ig_popup.in_use) {
+    TLGuiTheme th = tl_gui_theme_colors();
+    if (g_gfx.ig_popup.kind == 1) {
+      double ph = (double)g_gfx.ig_popup.count * 20.0 + 4.0;
+      tl_raw_fill_rect(g_gfx.ig_popup.x, g_gfx.ig_popup.y, g_gfx.ig_popup.w, ph, th.win_bg);
+      tl_raw_stroke_rect(g_gfx.ig_popup.x, g_gfx.ig_popup.y, g_gfx.ig_popup.w, ph, 1.0, th.accent);
+      for (int i = 0; i < g_gfx.ig_popup.count; i++) {
+        double iy = g_gfx.ig_popup.y + 2.0 + (double)i * 20.0;
+        bool hov = tl_gui_pt_in(g_gfx.ig_popup.x + 2.0, iy, g_gfx.ig_popup.w - 4.0, 18.0);
+        if (i == g_gfx.ig_popup.selected || hov) {
+          tl_raw_fill_rect(g_gfx.ig_popup.x + 2.0, iy, g_gfx.ig_popup.w - 4.0, 18.0, hov ? th.accent : th.frame_hover);
+        }
+        tl_raw_draw_text(g_gfx.ig_popup.items[i], g_gfx.ig_popup.x + 6.0, iy + 5.0, 9.0, th.text);
+      }
+    }
+    g_gfx.ig_popup.in_use = false;
+  }
+  if (!g_gfx.in_drawing) {
+    g_gfx.drew_this_frame = true;
+    tl_gfx_present_native();
+    tl_gfx_save_ppm_if_requested();
+  }
+}
+
+void ImGui_runLoop(void* callback) { Raylib_runLoop(callback); }
+void ImGui_setTheme(const char* name) { snprintf(g_gfx.theme, sizeof(g_gfx.theme), "%s", (name && name[0]) ? name : "indigo"); }
+char* ImGui_getTheme(void) { return tl_gfx_strdup_malloc(g_gfx.theme[0] ? g_gfx.theme : "indigo"); }
+bool ImGui_wantCaptureMouse(void) { return g_gfx.ig_capture_mouse; }
+bool ImGui_wantCaptureKeyboard(void) { return g_gfx.ig_capture_kbd; }
+bool ImGui_isItemHovered(void) { return g_gfx.ig_last_hovered; }
+
+void ImGui_sameLine(double spacing) {
+  g_gfx.ig_same_line = true;
+  g_gfx.ig_same_line_spacing = spacing >= 0.0 ? spacing : 8.0;
+}
+void ImGui_spacing(double height) {
+  g_gfx.ig_same_line = false;
+  g_gfx.ig_cur_y += (height >= 0.0 ? height : 6.0);
+}
+void ImGui_indent(double amount) { g_gfx.ig_indent += (amount > 0.0 ? amount : 14.0); }
+void ImGui_unindent(double amount) {
+  g_gfx.ig_indent -= (amount > 0.0 ? amount : 14.0);
+  if (g_gfx.ig_indent < 0.0) g_gfx.ig_indent = 0.0;
+}
+void ImGui_columns(double count) {
+  int c = (int)count;
+  if (c < 1) c = 1;
+  if (c > 8) c = 8;
+  g_gfx.ig_cols = c;
+  g_gfx.ig_col_idx = 0;
+  g_gfx.ig_col_start_y = g_gfx.ig_cur_y;
+  g_gfx.ig_col_max_y = g_gfx.ig_cur_y;
+  g_gfx.ig_same_line = false;
+}
+void ImGui_nextColumn(void) {
+  if (g_gfx.ig_cols <= 1) return;
+  g_gfx.ig_same_line = false;
+  g_gfx.ig_col_idx++;
+  if (g_gfx.ig_col_idx >= g_gfx.ig_cols) {
+    g_gfx.ig_col_idx = 0;
+    g_gfx.ig_cur_y = g_gfx.ig_col_max_y;
+    g_gfx.ig_col_start_y = g_gfx.ig_cur_y;
+  } else {
+    g_gfx.ig_cur_y = g_gfx.ig_col_start_y;
+  }
+}
+void ImGui_separator(void) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  g_gfx.ig_same_line = false;
+  tl_gui_alloc_item(0.0, 4.0, &x, &y, &w);
+  tl_raw_fill_rect(x, y + 1.0, w, 1.0, th.sep);
+}
+
+void ImGui_text(const char* txt) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 14.0, &x, &y, &w);
+  tl_raw_draw_text(txt ? txt : "", x, y + 2.0, 9.0, th.text);
+}
+
+void ImGui_textColored(const char* txt, const char* color) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 14.0, &x, &y, &w);
+  tl_raw_draw_text(txt ? txt : "", x, y + 2.0, 9.0, tl_parse_color(color ? color : "#ffffff"));
+}
+
+void ImGui_textDisabled(const char* txt) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 14.0, &x, &y, &w);
+  tl_raw_draw_text(txt ? txt : "", x, y + 2.0, 9.0, th.text_dim);
+}
+
+void ImGui_textWrapped(const char* txt) { ImGui_text(txt); }
+
+void ImGui_bulletText(const char* txt) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 14.0, &x, &y, &w);
+  tl_raw_fill_circle(x + 4.0, y + 6.0, 2.0, th.accent);
+  tl_raw_draw_text(txt ? txt : "", x + 12.0, y + 2.0, 9.0, th.text);
+}
+
+void ImGui_labelText(const char* label, const char* value) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 14.0, &x, &y, &w);
+  tl_raw_draw_text(label ? label : "", x, y + 2.0, 9.0, th.text_dim);
+  tl_raw_draw_text(value ? value : "", x + w * 0.48, y + 2.0, 9.0, th.text);
+}
+
+void ImGui_progressBar(double fraction, const char* overlay) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 16.0, &x, &y, &w);
+  double f = fraction < 0.0 ? 0.0 : (fraction > 1.0 ? 1.0 : fraction);
+  tl_raw_fill_rect(x, y, w, 16.0, th.frame_bg);
+  tl_raw_fill_rect(x + 1.0, y + 1.0, (w - 2.0) * f, 14.0, th.accent);
+  char buf[32];
+  const char* ov = (overlay && overlay[0]) ? overlay : (snprintf(buf, sizeof(buf), "%d%%", (int)(f * 100.0 + 0.5)), buf);
+  tl_raw_draw_text(ov, x + w * 0.42, y + 3.0, 9.0, th.text);
+}
+
+static bool tl_gui_button_impl(const char* label, double h, bool custom, TLRColor bg) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return false;
+  TLGuiTheme th = tl_gui_theme_colors();
+  const char* lbl = label ? label : "";
+  double tw = tl_raw_measure_text(lbl, 9.0) + 18.0;
+  double x, y, w;
+  tl_gui_alloc_item(tw, h, &x, &y, &w);
+  bool hov = tl_gui_pt_in(x, y, w, h);
+  g_gfx.ig_last_hovered = hov;
+  TLRColor fill = custom ? bg : (hov ? th.btn_hover : th.btn);
+  tl_raw_fill_rounded_rect(x, y, w, h, 4.0, fill);
+  tl_raw_draw_text(lbl, x + 8.0, y + (h - 9.0) * 0.5, 9.0, th.text);
+  return hov && Raylib_isMouseButtonPressed(0.0);
+}
+
+bool ImGui_button(const char* label) {
+  TLRColor unused = {0,0,0,0};
+  return tl_gui_button_impl(label, 20.0, false, unused);
+}
+bool ImGui_smallButton(const char* label) {
+  TLRColor unused = {0,0,0,0};
+  return tl_gui_button_impl(label, 16.0, false, unused);
+}
+bool ImGui_coloredButton(const char* label, const char* color) {
+  return tl_gui_button_impl(label, 20.0, true, tl_parse_color(color ? color : "#6366f1"));
+}
+
+bool ImGui_checkbox(const char* label, bool checked) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return checked;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 18.0, &x, &y, &w);
+  bool hov = tl_gui_pt_in(x, y, w, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  tl_raw_fill_rect(x, y + 1.0, 16.0, 16.0, hov ? th.frame_hover : th.frame_bg);
+  tl_raw_stroke_rect(x, y + 1.0, 16.0, 16.0, 1.0, th.border);
+  if (checked) tl_raw_fill_rect(x + 4.0, y + 5.0, 8.0, 8.0, th.accent);
+  tl_raw_draw_text(label ? label : "", x + 22.0, y + 4.0, 9.0, th.text);
+  if (hov && Raylib_isMouseButtonPressed(0.0)) return !checked;
+  return checked;
+}
+
+bool ImGui_radioButton(const char* label, bool active) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return false;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 18.0, &x, &y, &w);
+  bool hov = tl_gui_pt_in(x, y, w, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  tl_raw_fill_circle(x + 8.0, y + 9.0, 7.0, hov ? th.frame_hover : th.frame_bg);
+  tl_raw_stroke_circle(x + 8.0, y + 9.0, 7.0, th.border);
+  if (active) tl_raw_fill_circle(x + 8.0, y + 9.0, 4.0, th.accent);
+  tl_raw_draw_text(label ? label : "", x + 22.0, y + 4.0, 9.0, th.text);
+  return hov && Raylib_isMouseButtonPressed(0.0);
+}
+
+static double tl_gui_slider_impl(const char* label, double value, double minVal, double maxVal, bool isInt) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return value;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 20.0, &x, &y, &w);
+  double bar_w = w * 0.56;
+  if (bar_w < 50.0) bar_w = w;
+  bool hov = tl_gui_pt_in(x, y, bar_w, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  double lo = minVal, hi = maxVal > minVal ? maxVal : (minVal + 1.0);
+  double v = value;
+  if (hov && Raylib_isMouseButtonDown(0.0)) {
+    double t = (g_gfx.mouse_x - x) / bar_w;
+    if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+    v = lo + t * (hi - lo);
+    if (isInt) v = floor(v + 0.5);
+  }
+  double norm = (v - lo) / (hi - lo);
+  if (norm < 0.0) norm = 0.0; else if (norm > 1.0) norm = 1.0;
+  tl_raw_fill_rect(x, y + 1.0, bar_w, 16.0, hov ? th.frame_hover : th.frame_bg);
+  tl_raw_fill_rect(x + 2.0 + norm * (bar_w - 10.0), y + 3.0, 6.0, 12.0, th.accent);
+  char val_buf[32];
+  if (isInt) snprintf(val_buf, sizeof(val_buf), "%lld", (long long)llround(v));
+  else snprintf(val_buf, sizeof(val_buf), "%.2f", v);
+  tl_raw_draw_text(val_buf, x + 6.0, y + 5.0, 9.0, th.text);
+  tl_raw_draw_text(label ? label : "", x + bar_w + 6.0, y + 5.0, 9.0, th.text);
+  return v;
+}
+
+double ImGui_sliderFloat(const char* label, double value, double minVal, double maxVal) {
+  return tl_gui_slider_impl(label, value, minVal, maxVal, false);
+}
+double ImGui_sliderInt(const char* label, double value, double minVal, double maxVal) {
+  return tl_gui_slider_impl(label, value, minVal, maxVal, true);
+}
+double ImGui_dragFloat(const char* label, double value, double speed, double minVal, double maxVal) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return value;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 20.0, &x, &y, &w);
+  double box_w = w * 0.56;
+  bool hov = tl_gui_pt_in(x, y, box_w, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  double v = value;
+  if (hov && Raylib_isMouseButtonDown(0.0)) {
+    v += (g_gfx.mouse_x - g_gfx.mouse_px) * (speed > 0.0 ? speed : 0.1);
+    if (v < minVal) v = minVal;
+    if (v > maxVal) v = maxVal;
+  }
+  tl_raw_fill_rect(x, y + 1.0, box_w, 16.0, hov ? th.frame_hover : th.frame_bg);
+  char val_buf[32];
+  snprintf(val_buf, sizeof(val_buf), "%.2f", v);
+  tl_raw_draw_text(val_buf, x + 6.0, y + 5.0, 9.0, th.text);
+  tl_raw_draw_text(label ? label : "", x + box_w + 6.0, y + 5.0, 9.0, th.text);
+  return v;
+}
+
+char* ImGui_inputText(const char* label, const char* text) {
+  const char* src = text ? text : "";
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return tl_gfx_strdup_malloc(src);
+  TLGuiTheme th = tl_gui_theme_colors();
+  TLGuiWidgetState* st = tl_gui_get_widget(label);
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 20.0, &x, &y, &w);
+  double box_w = w * 0.58;
+  bool hov = tl_gui_pt_in(x, y, box_w, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  if (Raylib_isMouseButtonPressed(0.0)) {
+    st->focused = hov;
+  }
+  snprintf(st->text_buf, sizeof(st->text_buf), "%s", src);
+  if (st->focused) {
+    g_gfx.ig_capture_kbd = true;
+    size_t blen = strlen(st->text_buf);
+    if (Raylib_isKeyPressed(259.0) && blen > 0u) st->text_buf[blen - 1u] = '\0';
+    for (int i = 0; i < g_gfx.char_q_len && blen + 1u < TL_MAX_TEXT_BUF; i++) {
+      st->text_buf[blen++] = g_gfx.char_queue[i];
+      st->text_buf[blen] = '\0';
+    }
+    g_gfx.char_q_len = 0;
+  }
+  tl_raw_fill_rect(x, y + 1.0, box_w, 16.0, hov ? th.frame_hover : th.frame_bg);
+  tl_raw_stroke_rect(x, y + 1.0, box_w, 16.0, 1.0, st->focused ? th.accent : th.border);
+  tl_raw_draw_text(st->text_buf, x + 5.0, y + 5.0, 9.0, th.text);
+  tl_raw_draw_text(label ? label : "", x + box_w + 6.0, y + 5.0, 9.0, th.text);
+  return tl_gfx_strdup_malloc(st->text_buf);
+}
+
+double ImGui_combo(const char* label, double selectedIndex, void* items) {
+  int sel = (int)selectedIndex;
+  char names[16][64];
+  size_t cnt = tl_extract_items(items, names);
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0 || cnt == 0u) return (double)sel;
+  if (sel < 0 || (size_t)sel >= cnt) sel = 0;
+  TLGuiTheme th = tl_gui_theme_colors();
+  TLGuiWidgetState* st = tl_gui_get_widget(label);
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 20.0, &x, &y, &w);
+  double box_w = w * 0.58;
+  bool hov = tl_gui_pt_in(x, y, box_w, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  if (hov && Raylib_isMouseButtonPressed(0.0)) {
+    st->combo_open = !st->combo_open;
+  } else if (st->combo_open && Raylib_isMouseButtonPressed(0.0)) {
+    for (size_t i = 0; i < cnt; i++) {
+      double iy = y + 20.0 + (double)i * 20.0;
+      if (tl_gui_pt_in(x, iy, box_w, 20.0)) { sel = (int)i; break; }
+    }
+    st->combo_open = false;
+  }
+  if (st->combo_open) {
+    g_gfx.ig_popup.in_use = true;
+    g_gfx.ig_popup.kind = 1;
+    g_gfx.ig_popup.x = x; g_gfx.ig_popup.y = y + 19.0; g_gfx.ig_popup.w = box_w;
+    g_gfx.ig_popup.selected = sel; g_gfx.ig_popup.count = (int)cnt;
+    for (size_t i = 0; i < cnt; i++) snprintf(g_gfx.ig_popup.items[i], 64, "%s", names[i]);
+  }
+  tl_raw_fill_rect(x, y + 1.0, box_w, 16.0, hov ? th.frame_hover : th.frame_bg);
+  tl_raw_stroke_rect(x, y + 1.0, box_w, 16.0, 1.0, th.border);
+  tl_raw_draw_text(names[sel], x + 5.0, y + 5.0, 9.0, th.text);
+  tl_raw_draw_text("v", x + box_w - 11.0, y + 5.0, 9.0, th.text_dim);
+  tl_raw_draw_text(label ? label : "", x + box_w + 6.0, y + 5.0, 9.0, th.text);
+  return (double)sel;
+}
+
+char* ImGui_colorEdit(const char* label, const char* color) {
+  const char* cur = (color && color[0]) ? color : "#6366f1";
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return tl_gfx_strdup_malloc(cur);
+  static const char* PAL[6] = {"#22d3ee","#818cf8","#fbbf24","#f43f5e","#34d399","#38bdf8"};
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 20.0, &x, &y, &w);
+  bool hov = tl_gui_pt_in(x, y, 24.0, 18.0);
+  g_gfx.ig_last_hovered = hov;
+  tl_raw_fill_rect(x, y + 1.0, 22.0, 16.0, tl_parse_color(cur));
+  tl_raw_stroke_rect(x, y + 1.0, 22.0, 16.0, 1.0, th.border);
+  tl_raw_draw_text(label ? label : "", x + 28.0, y + 5.0, 9.0, th.text);
+  if (hov && Raylib_isMouseButtonPressed(0.0)) {
+    for (int i = 0; i < 6; i++) {
+      if (tl_str_eq_ci(cur, PAL[i])) return tl_gfx_strdup_malloc(PAL[(i + 1) % 6]);
+    }
+    return tl_gfx_strdup_malloc(PAL[0]);
+  }
+  return tl_gfx_strdup_malloc(cur);
+}
+
+bool ImGui_collapsingHeader(const char* label, bool defaultOpen) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return defaultOpen;
+  TLGuiTheme th = tl_gui_theme_colors();
+  TLGuiWidgetState* st = tl_gui_get_widget(label);
+  if (st->slider_val == 0.0) st->slider_val = defaultOpen ? 1.0 : -1.0;
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 20.0, &x, &y, &w);
+  bool hov = tl_gui_pt_in(x, y, w, 18.0);
+  if (hov && Raylib_isMouseButtonPressed(0.0)) st->slider_val = -st->slider_val;
+  bool open = st->slider_val > 0.0;
+  tl_raw_fill_rect(x, y + 1.0, w, 18.0, hov ? th.frame_hover : th.frame_bg);
+  tl_raw_draw_text(open ? "v" : ">", x + 5.0, y + 5.0, 9.0, th.text);
+  tl_raw_draw_text(label ? label : "", x + 18.0, y + 5.0, 9.0, th.text);
+  return open;
+}
+
+double ImGui_tabBar(const char* id, void* tabs, double activeIndex) {
+  (void)id;
+  int act = (int)activeIndex;
+  char names[16][64];
+  size_t cnt = tl_extract_items(tabs, names);
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0 || cnt == 0u) return (double)act;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double x, y, w;
+  tl_gui_alloc_item(0.0, 22.0, &x, &y, &w);
+  double tw = w / (double)cnt;
+  for (size_t i = 0; i < cnt; i++) {
+    double tx = x + (double)i * tw;
+    bool hov = tl_gui_pt_in(tx, y, tw - 2.0, 20.0);
+    if (hov && Raylib_isMouseButtonPressed(0.0)) act = (int)i;
+    bool is_act = (act == (int)i);
+    tl_raw_fill_rect(tx, y + 1.0, tw - 2.0, 19.0, is_act ? th.accent : (hov ? th.frame_hover : th.frame_bg));
+    tl_raw_draw_text(names[i], tx + 6.0, y + 6.0, 9.0, th.text);
+  }
+  return (double)act;
+}
+
+static void tl_gui_plot_impl(const char* label, void* values, double minVal, double maxVal, double height, bool bars) {
+  if (!g_gfx.ig_win_open || g_gfx.ig_cur_win < 0) return;
+  TLGuiTheme th = tl_gui_theme_colors();
+  double ph = height > 18.0 ? height : 44.0;
+  double x, y, w;
+  tl_gui_alloc_item(0.0, ph + 14.0, &x, &y, &w);
+  if (label && label[0]) tl_raw_draw_text(label, x, y + 1.0, 8.0, th.text_dim);
+  double py = y + 12.0;
+  tl_raw_fill_rect(x, py, w, ph, th.frame_bg);
+  tl_raw_stroke_rect(x, py, w, ph, 1.0, th.border);
+  size_t n = values ? array_len_u(values) : 0u;
+  if (n >= (bars ? 1u : 2u)) {
+    double span = (maxVal > minVal) ? (maxVal - minVal) : 1.0;
+    double dx = w / (double)(bars ? n : (n - 1u));
+    double px_prev = x, py_prev = py + ph;
+    for (size_t i = 0; i < n; i++) {
+      double v = _tl_unbox_double(array_get_idx(values, i));
+      double norm = (v - minVal) / span;
+      if (norm < 0.0) norm = 0.0; else if (norm > 1.0) norm = 1.0;
+      if (bars) {
+        double bh = norm * (ph - 4.0);
+        tl_raw_fill_rect(x + (double)i * dx + 1.0, py + ph - 2.0 - bh, dx > 3.0 ? dx - 2.0 : dx, bh, th.accent);
+      } else {
+        double px_cur = x + (double)i * dx;
+        double py_cur = py + ph - 2.0 - norm * (ph - 4.0);
+        if (i > 0u) tl_raw_line_thick(px_prev, py_prev, px_cur, py_cur, 1.5, th.accent);
+        px_prev = px_cur; py_prev = py_cur;
+      }
+    }
+  }
+}
+
+void ImGui_plotLines(const char* label, void* values, double minVal, double maxVal, double height) {
+  tl_gui_plot_impl(label, values, minVal, maxVal, height, false);
+}
+void ImGui_plotHistogram(const char* label, void* values, double minVal, double maxVal, double height) {
+  tl_gui_plot_impl(label, values, minVal, maxVal, height, true);
+}
+
+#else /* __wasi__ freestanding headless stubs */
+
+char* Raylib_color(double r, double g, double b, double a) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), "rgba(%d, %d, %d, %.3f)", (int)r, (int)g, (int)b, a / 255.0);
+  return tl_strdup_scoped(buf);
+}
+char* Raylib_rgb(double r, double g, double b) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), "rgb(%d, %d, %d)", (int)r, (int)g, (int)b);
+  return tl_strdup_scoped(buf);
+}
+char* Raylib_hexColor(const char* hex) { return tl_strdup_scoped(hex ? hex : "#ffffff"); }
+char* Raylib_fade(const char* color, double alpha) { (void)alpha; return tl_strdup_scoped(color ? color : "#ffffff"); }
+static double g_wasi_rl_w = 800.0, g_wasi_rl_h = 450.0;
+void Raylib_initWindow(double w, double h, const char* t) { g_wasi_rl_w = w; g_wasi_rl_h = h; printf("[Raylib] initWindow(%d, %d, \"%s\")\n", (int)w, (int)h, t ? t : ""); }
+void Raylib_closeWindow(void) {}
+bool Raylib_isWindowReady(void) { return true; }
+bool Raylib_windowShouldClose(void) { return true; }
+void Raylib_setTargetFPS(double fps) { (void)fps; }
+double Raylib_getScreenWidth(void) { return g_wasi_rl_w; }
+double Raylib_getScreenHeight(void) { return g_wasi_rl_h; }
+double Raylib_getFrameTime(void) { return 1.0 / 60.0; }
+double Raylib_getFPS(void) { return 60.0; }
+double Raylib_getTime(void) { return 0.0; }
+void* Raylib_getCanvas(void) { return NULL; }
+void* Raylib_getContext(void) { return NULL; }
+void Raylib_beginDrawing(void) {}
+void Raylib_endDrawing(void) {}
+void Raylib_clearBackground(const char* c) { (void)c; }
+void Raylib_runLoop(void* cb) { if (cb) invoke_closure_vec(cb, 0, NULL); }
+void Raylib_beginMode2D(double ox, double oy, double tx, double ty, double r, double z) { (void)ox;(void)oy;(void)tx;(void)ty;(void)r;(void)z; }
+void Raylib_endMode2D(void) {}
+void Raylib_drawPixel(double x, double y, const char* c) { (void)x;(void)y;(void)c; }
+void Raylib_drawLine(double x1, double y1, double x2, double y2, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)c; }
+void Raylib_drawLineEx(double x1, double y1, double x2, double y2, double t, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)t;(void)c; }
+void Raylib_drawRectangle(double x, double y, double w, double h, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)c; }
+void Raylib_drawRectangleLines(double x, double y, double w, double h, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)c; }
+void Raylib_drawRectangleRounded(double x, double y, double w, double h, double r, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)r;(void)c; }
+void Raylib_drawRectangleRoundedLines(double x, double y, double w, double h, double r, double t, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)r;(void)t;(void)c; }
+void Raylib_drawRectangleGradientV(double x, double y, double w, double h, const char* t, const char* b) { (void)x;(void)y;(void)w;(void)h;(void)t;(void)b; }
+void Raylib_drawRectangleGradientH(double x, double y, double w, double h, const char* l, const char* r) { (void)x;(void)y;(void)w;(void)h;(void)l;(void)r; }
+void Raylib_drawCircle(double cx, double cy, double r, const char* c) { (void)cx;(void)cy;(void)r;(void)c; }
+void Raylib_drawCircleLines(double cx, double cy, double r, const char* c) { (void)cx;(void)cy;(void)r;(void)c; }
+void Raylib_drawCircleGradient(double cx, double cy, double r, const char* i, const char* o) { (void)cx;(void)cy;(void)r;(void)i;(void)o; }
+void Raylib_drawEllipse(double cx, double cy, double rx, double ry, const char* c) { (void)cx;(void)cy;(void)rx;(void)ry;(void)c; }
+void Raylib_drawRing(double cx, double cy, double ri, double ro, double s, double e, const char* c) { (void)cx;(void)cy;(void)ri;(void)ro;(void)s;(void)e;(void)c; }
+void Raylib_drawTriangle(double x1, double y1, double x2, double y2, double x3, double y3, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)x3;(void)y3;(void)c; }
+void Raylib_drawTriangleLines(double x1, double y1, double x2, double y2, double x3, double y3, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)x3;(void)y3;(void)c; }
+void Raylib_drawPoly(double cx, double cy, double s, double r, double rot, const char* c) { (void)cx;(void)cy;(void)s;(void)r;(void)rot;(void)c; }
+void Raylib_drawPolyLines(double cx, double cy, double s, double r, double rot, const char* c) { (void)cx;(void)cy;(void)s;(void)r;(void)rot;(void)c; }
+void Raylib_drawGrid(double s, double sp, const char* c) { (void)s;(void)sp;(void)c; }
+void Raylib_drawText(const char* t, double x, double y, double sz, const char* c) { (void)t;(void)x;(void)y;(void)sz;(void)c; }
+void Raylib_drawTextEx(const char* t, double x, double y, double sz, const char* f, const char* c) { (void)t;(void)x;(void)y;(void)sz;(void)f;(void)c; }
+double Raylib_measureText(const char* t, double sz) { return (double)(t ? strlen(t) : 0u) * (sz > 0.0 ? sz : 14.0) * 0.6; }
+void Raylib_drawFPS(double x, double y) { (void)x;(void)y; }
+bool Raylib_isKeyDown(double k) { (void)k; return false; }
+bool Raylib_isKeyPressed(double k) { (void)k; return false; }
+bool Raylib_isKeyReleased(double k) { (void)k; return false; }
+double Raylib_getKeyPressed(void) { return 0.0; }
+char* Raylib_getCharPressed(void) { return tl_strdup_scoped(""); }
+bool Raylib_isMouseButtonDown(double b) { (void)b; return false; }
+bool Raylib_isMouseButtonPressed(double b) { (void)b; return false; }
+bool Raylib_isMouseButtonReleased(double b) { (void)b; return false; }
+double Raylib_getMouseX(void) { return 0.0; }
+double Raylib_getMouseY(void) { return 0.0; }
+double Raylib_getMouseDeltaX(void) { return 0.0; }
+double Raylib_getMouseDeltaY(void) { return 0.0; }
+double Raylib_getMouseWheelMove(void) { return 0.0; }
+bool Raylib_checkCollisionRecs(double x1, double y1, double w1, double h1, double x2, double y2, double w2, double h2) { return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2; }
+bool Raylib_checkCollisionCircles(double x1, double y1, double r1, double x2, double y2, double r2) { double dx=x2-x1, dy=y2-y1; return dx*dx+dy*dy <= (r1+r2)*(r1+r2); }
+bool Raylib_checkCollisionCircleRec(double cx, double cy, double r, double rx, double ry, double rw, double rh) { double nx=cx<rx?rx:(cx>rx+rw?rx+rw:cx), ny=cy<ry?ry:(cy>ry+rh?ry+rh:cy), dx=cx-nx, dy=cy-ny; return dx*dx+dy*dy <= r*r; }
+bool Raylib_checkCollisionPointRec(double px, double py, double rx, double ry, double rw, double rh) { return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh; }
+bool Raylib_checkCollisionPointCircle(double px, double py, double cx, double cy, double r) { double dx=px-cx, dy=py-cy; return dx*dx+dy*dy <= r*r; }
+void Raylib_playSound(double f, double d, const char* w, double v) { (void)f;(void)d;(void)w;(void)v; }
+
+void ImGui_init(double w, double h, const char* t) { g_wasi_rl_w = w; g_wasi_rl_h = h; printf("[ImGui] init(%d, %d, \"%s\")\n", (int)w, (int)h, t ? t : ""); }
+void ImGui_newFrame(void) {}
+bool ImGui_begin(const char* t, double x, double y, double w, double h) { (void)t;(void)x;(void)y;(void)w;(void)h; return true; }
+void ImGui_end(void) {}
+void ImGui_render(void) {}
+void ImGui_runLoop(void* cb) { if (cb) invoke_closure_vec(cb, 0, NULL); }
+void ImGui_setTheme(const char* n) { (void)n; }
+char* ImGui_getTheme(void) { return tl_strdup_scoped("indigo"); }
+bool ImGui_wantCaptureMouse(void) { return false; }
+bool ImGui_wantCaptureKeyboard(void) { return false; }
+bool ImGui_isItemHovered(void) { return false; }
+void ImGui_sameLine(double s) { (void)s; }
+void ImGui_spacing(double h) { (void)h; }
+void ImGui_indent(double a) { (void)a; }
+void ImGui_unindent(double a) { (void)a; }
+void ImGui_columns(double c) { (void)c; }
+void ImGui_nextColumn(void) {}
+void ImGui_separator(void) {}
+void ImGui_text(const char* t) { (void)t; }
+void ImGui_textColored(const char* t, const char* c) { (void)t;(void)c; }
+void ImGui_textDisabled(const char* t) { (void)t; }
+void ImGui_textWrapped(const char* t) { (void)t; }
+void ImGui_bulletText(const char* t) { (void)t; }
+void ImGui_labelText(const char* l, const char* v) { (void)l;(void)v; }
+void ImGui_progressBar(double f, const char* o) { (void)f;(void)o; }
+bool ImGui_button(const char* l) { (void)l; return false; }
+bool ImGui_smallButton(const char* l) { (void)l; return false; }
+bool ImGui_coloredButton(const char* l, const char* c) { (void)l;(void)c; return false; }
+bool ImGui_checkbox(const char* l, bool c) { (void)l; return c; }
+bool ImGui_radioButton(const char* l, bool a) { (void)l;(void)a; return false; }
+double ImGui_sliderFloat(const char* l, double v, double mn, double mx) { (void)l;(void)mn;(void)mx; return v; }
+double ImGui_sliderInt(const char* l, double v, double mn, double mx) { (void)l;(void)mn;(void)mx; return v; }
+double ImGui_dragFloat(const char* l, double v, double sp, double mn, double mx) { (void)l;(void)sp;(void)mn;(void)mx; return v; }
+char* ImGui_inputText(const char* l, const char* t) { (void)l; return tl_strdup_scoped(t ? t : ""); }
+double ImGui_combo(const char* l, double idx, void* it) { (void)l;(void)it; return idx; }
+char* ImGui_colorEdit(const char* l, const char* c) { (void)l; return tl_strdup_scoped(c ? c : "#6366f1"); }
+bool ImGui_collapsingHeader(const char* l, bool d) { (void)l; return d; }
+double ImGui_tabBar(const char* id, void* tabs, double idx) { (void)id;(void)tabs; return idx; }
+void ImGui_plotLines(const char* l, void* v, double mn, double mx, double h) { (void)l;(void)v;(void)mn;(void)mx;(void)h; }
+void ImGui_plotHistogram(const char* l, void* v, double mn, double mx, double h) { (void)l;(void)v;(void)mn;(void)mx;(void)h; }
+
+#endif /* !defined(__wasi__) */

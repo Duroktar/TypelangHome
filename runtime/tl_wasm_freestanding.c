@@ -1588,6 +1588,91 @@ void* _tl_call_member_argv(void* obj, const char* name, int32_t argc, void** arg
       return obj;
     }
     if (strcmp(name, "pop") == 0) return Array_pop(obj);
+    if (strcmp(name, "shift") == 0) {
+      if (k == TL_OBJ_NUM_ARRAY) {
+        TLNumArray* na = (TLNumArray*)obj;
+        if (na->len <= 0 || !na->data) return _tl_box_double(0.0);
+        double first = na->data[0];
+        for (int32_t i = 1; i < na->len; i++) na->data[i - 1] = na->data[i];
+        na->len--;
+        return _tl_box_double(first);
+      }
+      TLArray* a = (TLArray*)obj;
+      if (a->len <= 0 || !a->data) return NULL;
+      void* first = a->data[0];
+      for (int32_t i = 1; i < a->len; i++) a->data[i - 1] = a->data[i];
+      a->len--;
+      return first;
+    }
+    if (strcmp(name, "unshift") == 0) {
+      void* val = argc > 0 ? argv[0] : NULL;
+      if (k == TL_OBJ_NUM_ARRAY) {
+        TLNumArray* na = (TLNumArray*)obj;
+        double dv = _tl_unbox_double(val);
+        num_array_append_in_place(na, 0.0);
+        for (int32_t i = na->len - 1; i > 0; i--) na->data[i] = na->data[i - 1];
+        na->data[0] = dv;
+        return _tl_box_double((double)na->len);
+      }
+      TLArray* a = (TLArray*)obj;
+      array_append_in_place(a, NULL);
+      for (int32_t i = a->len - 1; i > 0; i--) a->data[i] = a->data[i - 1];
+      a->data[0] = val;
+      return _tl_box_double((double)a->len);
+    }
+    if (strcmp(name, "splice") == 0) {
+      int32_t n = alen > 0 ? alen : 0;
+      int32_t start = argc > 0 ? (int32_t)_tl_unbox_double(argv[0]) : 0;
+      if (start < 0) start = n + start;
+      if (start < 0) start = 0;
+      if (start > n) start = n;
+      int32_t del = argc > 1 ? (int32_t)_tl_unbox_double(argv[1]) : (n - start);
+      if (del < 0) del = 0;
+      if (start + del > n) del = n - start;
+      int32_t ins = argc > 2 ? (argc - 2) : 0;
+      if (k == TL_OBJ_NUM_ARRAY) {
+        TLNumArray* na = (TLNumArray*)obj;
+        TLNumArray* removed = num_array_alloc((size_t)del);
+        for (int32_t i = 0; i < del; i++) {
+          removed->data[i] = na->data ? na->data[start + i] : 0.0;
+        }
+        int32_t new_len = n - del + ins;
+        if (new_len > n) {
+          for (int32_t k_add = 0; k_add < new_len - n; k_add++) num_array_append_in_place(na, 0.0);
+        }
+        int32_t tail = n - (start + del);
+        if (tail > 0) {
+          if (ins > del) {
+            for (int32_t i = tail - 1; i >= 0; i--) na->data[start + ins + i] = na->data[start + del + i];
+          } else if (ins < del) {
+            for (int32_t i = 0; i < tail; i++) na->data[start + ins + i] = na->data[start + del + i];
+          }
+        }
+        for (int32_t i = 0; i < ins; i++) na->data[start + i] = _tl_unbox_double(argv[2 + i]);
+        na->len = new_len;
+        return removed;
+      }
+      TLArray* a = (TLArray*)obj;
+      TLArray* removed = array_alloc((size_t)del);
+      for (int32_t i = 0; i < del; i++) {
+        removed->data[i] = a->data ? a->data[start + i] : NULL;
+      }
+      int32_t new_len = n - del + ins;
+      if (new_len > n) {
+        for (int32_t k_add = 0; k_add < new_len - n; k_add++) array_append_in_place(a, NULL);
+      }
+      int32_t tail = n - (start + del);
+      if (tail > 0) {
+        if (ins > del) {
+          for (int32_t i = tail - 1; i >= 0; i--) a->data[start + ins + i] = a->data[start + del + i];
+        } else if (ins < del) {
+          for (int32_t i = 0; i < tail; i++) a->data[start + ins + i] = a->data[start + del + i];
+        }
+      }
+      for (int32_t i = 0; i < ins; i++) a->data[start + i] = argv[2 + i];
+      a->len = new_len;
+      return removed;
+    }
     if (strcmp(name, "map") == 0) return Array_map(obj, argc > 0 ? argv[0] : NULL);
     if (strcmp(name, "filter") == 0) return Array_filter(obj, argc > 0 ? argv[0] : NULL);
     if (strcmp(name, "flatMap") == 0) return flatMap(obj, argc > 0 ? argv[0] : NULL);
@@ -4931,5 +5016,133 @@ double Time_addHours(double ms, double hrs) { return ms + hrs * 3600000.0; }
 double Time_addDays(double ms, double days) { return ms + days * 86400000.0; }
 double Time_diffMs(double a, double b) { return a - b; }
 void Time_sleep(double ms) { _tl_host_sleep(ms); }
+
+/* ============================================================================
+ * Freestanding Headless Raylib & ImGui Stubs
+ * ============================================================================ */
+
+static double g_wasm_rl_w = 800.0;
+static double g_wasm_rl_h = 450.0;
+
+char* Raylib_color(double r, double g, double b, double a) {
+  (void)a;
+  char* s = concat("rgb(", concat(to_string((double)(int32_t)r), concat(", ", concat(to_string((double)(int32_t)g), concat(", ", concat(to_string((double)(int32_t)b), ")"))))));
+  return s;
+}
+char* Raylib_rgb(double r, double g, double b) { return Raylib_color(r, g, b, 255.0); }
+char* Raylib_hexColor(const char* hex) { return tl_strdup(hex ? hex : "#ffffff"); }
+char* Raylib_fade(const char* color, double alpha) { (void)alpha; return tl_strdup(color ? color : "#ffffff"); }
+void Raylib_initWindow(double w, double h, const char* t) {
+  g_wasm_rl_w = w;
+  g_wasm_rl_h = h;
+  char* msg = concat("[Raylib] initWindow(", concat(to_string((double)(int32_t)w), concat(", ", concat(to_string((double)(int32_t)h), concat(", \"", concat(t ? t : "", "\")"))))));
+  _tl_println_str(msg);
+}
+void Raylib_closeWindow(void) {}
+bool Raylib_isWindowReady(void) { return true; }
+bool Raylib_windowShouldClose(void) { return true; }
+void Raylib_setTargetFPS(double fps) { (void)fps; }
+double Raylib_getScreenWidth(void) { return g_wasm_rl_w; }
+double Raylib_getScreenHeight(void) { return g_wasm_rl_h; }
+double Raylib_getFrameTime(void) { return 1.0 / 60.0; }
+double Raylib_getFPS(void) { return 60.0; }
+double Raylib_getTime(void) { return 0.0; }
+void* Raylib_getCanvas(void) { return NULL; }
+void* Raylib_getContext(void) { return NULL; }
+void Raylib_beginDrawing(void) {}
+void Raylib_endDrawing(void) {}
+void Raylib_clearBackground(const char* c) { (void)c; }
+void Raylib_runLoop(void* cb) { if (cb) _tl_call_closure_argv(cb, 0, NULL); }
+void Raylib_beginMode2D(double ox, double oy, double tx, double ty, double r, double z) { (void)ox;(void)oy;(void)tx;(void)ty;(void)r;(void)z; }
+void Raylib_endMode2D(void) {}
+void Raylib_drawPixel(double x, double y, const char* c) { (void)x;(void)y;(void)c; }
+void Raylib_drawLine(double x1, double y1, double x2, double y2, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)c; }
+void Raylib_drawLineEx(double x1, double y1, double x2, double y2, double t, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)t;(void)c; }
+void Raylib_drawRectangle(double x, double y, double w, double h, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)c; }
+void Raylib_drawRectangleLines(double x, double y, double w, double h, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)c; }
+void Raylib_drawRectangleRounded(double x, double y, double w, double h, double r, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)r;(void)c; }
+void Raylib_drawRectangleRoundedLines(double x, double y, double w, double h, double r, double t, const char* c) { (void)x;(void)y;(void)w;(void)h;(void)r;(void)t;(void)c; }
+void Raylib_drawRectangleGradientV(double x, double y, double w, double h, const char* t, const char* b) { (void)x;(void)y;(void)w;(void)h;(void)t;(void)b; }
+void Raylib_drawRectangleGradientH(double x, double y, double w, double h, const char* l, const char* r) { (void)x;(void)y;(void)w;(void)h;(void)l;(void)r; }
+void Raylib_drawCircle(double cx, double cy, double r, const char* c) { (void)cx;(void)cy;(void)r;(void)c; }
+void Raylib_drawCircleLines(double cx, double cy, double r, const char* c) { (void)cx;(void)cy;(void)r;(void)c; }
+void Raylib_drawCircleGradient(double cx, double cy, double r, const char* i, const char* o) { (void)cx;(void)cy;(void)r;(void)i;(void)o; }
+void Raylib_drawEllipse(double cx, double cy, double rx, double ry, const char* c) { (void)cx;(void)cy;(void)rx;(void)ry;(void)c; }
+void Raylib_drawRing(double cx, double cy, double ri, double ro, double s, double e, const char* c) { (void)cx;(void)cy;(void)ri;(void)ro;(void)s;(void)e;(void)c; }
+void Raylib_drawTriangle(double x1, double y1, double x2, double y2, double x3, double y3, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)x3;(void)y3;(void)c; }
+void Raylib_drawTriangleLines(double x1, double y1, double x2, double y2, double x3, double y3, const char* c) { (void)x1;(void)y1;(void)x2;(void)y2;(void)x3;(void)y3;(void)c; }
+void Raylib_drawPoly(double cx, double cy, double s, double r, double rot, const char* c) { (void)cx;(void)cy;(void)s;(void)r;(void)rot;(void)c; }
+void Raylib_drawPolyLines(double cx, double cy, double s, double r, double rot, const char* c) { (void)cx;(void)cy;(void)s;(void)r;(void)rot;(void)c; }
+void Raylib_drawGrid(double s, double sp, const char* c) { (void)s;(void)sp;(void)c; }
+void Raylib_drawText(const char* t, double x, double y, double sz, const char* c) { (void)t;(void)x;(void)y;(void)sz;(void)c; }
+void Raylib_drawTextEx(const char* t, double x, double y, double sz, const char* f, const char* c) { (void)t;(void)x;(void)y;(void)sz;(void)f;(void)c; }
+double Raylib_measureText(const char* t, double sz) { return (double)(t ? strlen(t) : 0u) * (sz > 0.0 ? sz : 14.0) * 0.6; }
+void Raylib_drawFPS(double x, double y) { (void)x;(void)y; }
+bool Raylib_isKeyDown(double k) { (void)k; return false; }
+bool Raylib_isKeyPressed(double k) { (void)k; return false; }
+bool Raylib_isKeyReleased(double k) { (void)k; return false; }
+double Raylib_getKeyPressed(void) { return 0.0; }
+char* Raylib_getCharPressed(void) { return tl_strdup(""); }
+bool Raylib_isMouseButtonDown(double b) { (void)b; return false; }
+bool Raylib_isMouseButtonPressed(double b) { (void)b; return false; }
+bool Raylib_isMouseButtonReleased(double b) { (void)b; return false; }
+double Raylib_getMouseX(void) { return 0.0; }
+double Raylib_getMouseY(void) { return 0.0; }
+double Raylib_getMouseDeltaX(void) { return 0.0; }
+double Raylib_getMouseDeltaY(void) { return 0.0; }
+double Raylib_getMouseWheelMove(void) { return 0.0; }
+bool Raylib_checkCollisionRecs(double x1, double y1, double w1, double h1, double x2, double y2, double w2, double h2) { return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2; }
+bool Raylib_checkCollisionCircles(double x1, double y1, double r1, double x2, double y2, double r2) { double dx=x2-x1, dy=y2-y1; return dx*dx+dy*dy <= (r1+r2)*(r1+r2); }
+bool Raylib_checkCollisionCircleRec(double cx, double cy, double r, double rx, double ry, double rw, double rh) { double nx=cx<rx?rx:(cx>rx+rw?rx+rw:cx), ny=cy<ry?ry:(cy>ry+rh?ry+rh:cy), dx=cx-nx, dy=cy-ny; return dx*dx+dy*dy <= r*r; }
+bool Raylib_checkCollisionPointRec(double px, double py, double rx, double ry, double rw, double rh) { return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh; }
+bool Raylib_checkCollisionPointCircle(double px, double py, double cx, double cy, double r) { double dx=px-cx, dy=py-cy; return dx*dx+dy*dy <= r*r; }
+void Raylib_playSound(double f, double d, const char* w, double v) { (void)f;(void)d;(void)w;(void)v; }
+
+void ImGui_init(double w, double h, const char* t) {
+  g_wasm_rl_w = w;
+  g_wasm_rl_h = h;
+  char* msg = concat("[ImGui] init(", concat(to_string((double)(int32_t)w), concat(", ", concat(to_string((double)(int32_t)h), concat(", \"", concat(t ? t : "", "\")"))))));
+  _tl_println_str(msg);
+}
+void ImGui_newFrame(void) {}
+bool ImGui_begin(const char* t, double x, double y, double w, double h) { (void)t;(void)x;(void)y;(void)w;(void)h; return true; }
+void ImGui_end(void) {}
+void ImGui_render(void) {}
+void ImGui_runLoop(void* cb) { if (cb) _tl_call_closure_argv(cb, 0, NULL); }
+void ImGui_setTheme(const char* n) { (void)n; }
+char* ImGui_getTheme(void) { return tl_strdup("indigo"); }
+bool ImGui_wantCaptureMouse(void) { return false; }
+bool ImGui_wantCaptureKeyboard(void) { return false; }
+bool ImGui_isItemHovered(void) { return false; }
+void ImGui_sameLine(double s) { (void)s; }
+void ImGui_spacing(double h) { (void)h; }
+void ImGui_indent(double a) { (void)a; }
+void ImGui_unindent(double a) { (void)a; }
+void ImGui_columns(double c) { (void)c; }
+void ImGui_nextColumn(void) {}
+void ImGui_separator(void) {}
+void ImGui_text(const char* t) { (void)t; }
+void ImGui_textColored(const char* t, const char* c) { (void)t;(void)c; }
+void ImGui_textDisabled(const char* t) { (void)t; }
+void ImGui_textWrapped(const char* t) { (void)t; }
+void ImGui_bulletText(const char* t) { (void)t; }
+void ImGui_labelText(const char* l, const char* v) { (void)l;(void)v; }
+void ImGui_progressBar(double f, const char* o) { (void)f;(void)o; }
+bool ImGui_button(const char* l) { (void)l; return false; }
+bool ImGui_smallButton(const char* l) { (void)l; return false; }
+bool ImGui_coloredButton(const char* l, const char* c) { (void)l;(void)c; return false; }
+bool ImGui_checkbox(const char* l, bool c) { (void)l; return c; }
+bool ImGui_radioButton(const char* l, bool a) { (void)l;(void)a; return false; }
+double ImGui_sliderFloat(const char* l, double v, double mn, double mx) { (void)l;(void)mn;(void)mx; return v; }
+double ImGui_sliderInt(const char* l, double v, double mn, double mx) { (void)l;(void)mn;(void)mx; return v; }
+double ImGui_dragFloat(const char* l, double v, double sp, double mn, double mx) { (void)l;(void)sp;(void)mn;(void)mx; return v; }
+char* ImGui_inputText(const char* l, const char* t) { (void)l; return tl_strdup(t ? t : ""); }
+double ImGui_combo(const char* l, double idx, void* it) { (void)l;(void)it; return idx; }
+char* ImGui_colorEdit(const char* l, const char* c) { (void)l; return tl_strdup(c ? c : "#6366f1"); }
+bool ImGui_collapsingHeader(const char* l, bool d) { (void)l; return d; }
+double ImGui_tabBar(const char* id, void* tabs, double idx) { (void)id;(void)tabs; return idx; }
+void ImGui_plotLines(const char* l, void* v, double mn, double mx, double h) { (void)l;(void)v;(void)mn;(void)mx;(void)h; }
+void ImGui_plotHistogram(const char* l, void* v, double mn, double mx, double h) { (void)l;(void)v;(void)mn;(void)mx;(void)h; }
+
 
 

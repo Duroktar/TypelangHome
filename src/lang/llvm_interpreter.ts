@@ -117,6 +117,10 @@ export class LLVMInterpreter {
   private virtualStdin: string | null = null;
   private onReadLine?: () => string | undefined;
   private hostRuntime!: TLHostRuntime;
+  private gfxWidth = 800;
+  private gfxHeight = 450;
+  private gfxReady = false;
+  private imguiTheme = 'indigo';
 
   constructor() {}
 
@@ -187,6 +191,10 @@ export class LLVMInterpreter {
     this.onStdout = options.onStdout;
     this.virtualStdin = typeof options.stdin === 'string' ? options.stdin : null;
     this.onReadLine = options.onReadLine;
+    this.gfxWidth = 800;
+    this.gfxHeight = 450;
+    this.gfxReady = false;
+    this.imguiTheme = 'indigo';
     this.hostRuntime =
       options.runtime ||
       getRegisteredHostRuntime() ||
@@ -1406,6 +1414,18 @@ export class LLVMInterpreter {
       case 'push': {
         const target = args[0];
         const rawVal = args[1];
+        if (target && typeof target === 'object' && target._isNumArray) {
+          const numVal = this.unboxNumber(rawVal);
+          const curLen = typeof target._len === 'number' ? target._len : Array.isArray(target._arr) ? target._arr.length : 0;
+          if (!Array.isArray(target._arr)) target._arr = [];
+          target._arr[curLen] = numVal;
+          target._len = curLen + 1;
+          if (target._dataPtr) {
+            target._dataPtr._data = target._dataPtr._data || {};
+            target._dataPtr._data[curLen] = numVal;
+          }
+          return { handled: true, value: target._len };
+        }
         const val = typeof rawVal === 'number' ? this.boxNumber(rawVal) : typeof rawVal === 'boolean' ? this.boxBool(rawVal) : rawVal;
         if (target && typeof target === 'object' && target._isArray) {
           const curLen = typeof target._len === 'number' ? target._len : Array.isArray(target._arr) ? target._arr.length : 0;
@@ -1433,10 +1453,11 @@ export class LLVMInterpreter {
           target._arr = elems;
           target._len = elems.length;
           if (target._dataPtr) {
-            target._dataPtr._data = target._dataPtr._data || {};
+            const nextData: Record<number, any> = {};
             elems.forEach((el, idx) => {
-              target._dataPtr._data[idx] = el;
+              nextData[idx] = el;
             });
+            target._dataPtr._data = nextData;
           }
           return { handled: true, value: popped };
         }
@@ -1444,6 +1465,92 @@ export class LLVMInterpreter {
           return { handled: true, value: target.length > 0 ? target.pop() : null };
         }
         return { handled: true, value: null };
+      }
+      case 'shift':
+      case 'Array_shift': {
+        const target = args[0];
+        if (target && typeof target === 'object' && target._isArray) {
+          const elems = this.extractArrayElements(target);
+          if (elems.length === 0) return { handled: true, value: target._isNumArray ? 0 : null };
+          const shifted = elems.shift();
+          target._arr = elems;
+          target._len = elems.length;
+          if (target._dataPtr) {
+            const nextData: Record<number, any> = {};
+            elems.forEach((el, idx) => {
+              nextData[idx] = el;
+            });
+            target._dataPtr._data = nextData;
+          }
+          return { handled: true, value: shifted };
+        }
+        if (Array.isArray(target)) {
+          return { handled: true, value: target.length > 0 ? target.shift() : null };
+        }
+        return { handled: true, value: null };
+      }
+      case 'unshift':
+      case 'Array_unshift': {
+        const target = args[0];
+        const rawVal = args[1];
+        if (target && typeof target === 'object' && target._isArray) {
+          const elems = this.extractArrayElements(target);
+          const item = target._isNumArray ? this.unboxNumber(rawVal) : this.boxIfPrimitive(rawVal);
+          elems.unshift(item);
+          target._arr = elems;
+          target._len = elems.length;
+          if (target._dataPtr) {
+            const nextData: Record<number, any> = {};
+            elems.forEach((el, idx) => {
+              nextData[idx] = el;
+            });
+            target._dataPtr._data = nextData;
+          }
+          return { handled: true, value: elems.length };
+        }
+        if (Array.isArray(target)) {
+          return { handled: true, value: target.unshift(this.boxIfPrimitive(rawVal)) };
+        }
+        return { handled: true, value: 0 };
+      }
+      case 'splice':
+      case 'Array_splice': {
+        const target = args[0];
+        if (target && typeof target === 'object' && target._isArray) {
+          const elems = this.extractArrayElements(target);
+          const n = elems.length;
+          let start = args.length > 1 ? Math.trunc(this.unboxNumber(args[1])) : 0;
+          if (start < 0) start = Math.max(0, n + start);
+          if (start > n) start = n;
+          let deleteCount = args.length > 2 ? Math.trunc(this.unboxNumber(args[2])) : (n - start);
+          if (deleteCount < 0) deleteCount = 0;
+          if (start + deleteCount > n) deleteCount = n - start;
+          const inserts = args.slice(3).map(v => target._isNumArray ? this.unboxNumber(v) : this.boxIfPrimitive(v));
+          const removed = elems.splice(start, deleteCount, ...inserts);
+          target._arr = elems;
+          target._len = elems.length;
+          if (target._dataPtr) {
+            const nextData: Record<number, any> = {};
+            elems.forEach((el, idx) => {
+              nextData[idx] = el;
+            });
+            target._dataPtr._data = nextData;
+          }
+          return {
+            handled: true,
+            value: target._isNumArray
+              ? this.makeNumArrayObject(removed.map(v => this.unboxNumber(v)))
+              : this.makeArrayObject(removed),
+          };
+        }
+        if (Array.isArray(target)) {
+          const start = args.length > 1 ? Math.trunc(this.unboxNumber(args[1])) : 0;
+          const deleteCount = args.length > 2 ? Math.trunc(this.unboxNumber(args[2])) : target.length;
+          const inserts = args.slice(3).map(v => this.boxIfPrimitive(v));
+          const removed = target.splice(start, deleteCount, ...inserts);
+          return { handled: true, value: this.makeArrayObject(removed) };
+        }
+        return { handled: true, value: this.makeArrayObject([]) };
       }
       case 'Array_push': {
         const elems = this.extractArrayElements(args[0]);
@@ -3644,6 +3751,226 @@ export class LLVMInterpreter {
         return { handled: true, value: timeDiffMs(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
       case 'Time_sleep':
         return this.executeBuiltin('OS_sleep', args);
+
+      // Raylib 2D Graphics, Input & Collision
+      case 'Raylib_color':
+      case 'Raylib_rgb': {
+        const r = Math.max(0, Math.min(255, Math.round(this.unboxNumber(args[0]))));
+        const g = Math.max(0, Math.min(255, Math.round(this.unboxNumber(args[1]))));
+        const b = Math.max(0, Math.min(255, Math.round(this.unboxNumber(args[2]))));
+        const a = name === 'Raylib_color' && args.length >= 4 ? this.unboxNumber(args[3]) : 255;
+        const al = Math.max(0, Math.min(1, a / 255));
+        return {
+          handled: true,
+          value: al >= 0.999 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${al.toFixed(3)})`,
+        };
+      }
+      case 'Raylib_hexColor':
+        return { handled: true, value: this.unwrapString(args[0]) || '#ffffff' };
+      case 'Raylib_fade': {
+        const col = this.unwrapString(args[0]) || '#ffffff';
+        return { handled: true, value: col };
+      }
+      case 'Raylib_initWindow': {
+        const w = this.unboxNumber(args[0]) || 800;
+        const h = this.unboxNumber(args[1]) || 450;
+        const title = args.length >= 3 ? this.unwrapString(args[2]) : 'TypeLang';
+        this.gfxWidth = w;
+        this.gfxHeight = h;
+        this.gfxReady = true;
+        this.appendStdout(`[Raylib] initWindow(${w}, ${h}, "${title}")\n`);
+        return { handled: true, value: 0 };
+      }
+      case 'Raylib_closeWindow':
+        this.gfxReady = false;
+        return { handled: true, value: 0 };
+      case 'Raylib_isWindowReady':
+        return { handled: true, value: this.gfxReady };
+      case 'Raylib_windowShouldClose':
+        return { handled: true, value: true };
+      case 'Raylib_setTargetFPS':
+        return { handled: true, value: 0 };
+      case 'Raylib_getScreenWidth':
+        return { handled: true, value: this.gfxWidth };
+      case 'Raylib_getScreenHeight':
+        return { handled: true, value: this.gfxHeight };
+      case 'Raylib_getFrameTime':
+        return { handled: true, value: 1 / 60 };
+      case 'Raylib_getFPS':
+        return { handled: true, value: 60 };
+      case 'Raylib_getTime':
+        return { handled: true, value: 0 };
+      case 'Raylib_getCanvas':
+      case 'Raylib_getContext':
+        return { handled: true, value: null };
+      case 'Raylib_beginDrawing':
+      case 'Raylib_endDrawing':
+      case 'Raylib_clearBackground':
+      case 'Raylib_beginMode2D':
+      case 'Raylib_endMode2D':
+      case 'Raylib_drawPixel':
+      case 'Raylib_drawLine':
+      case 'Raylib_drawLineEx':
+      case 'Raylib_drawRectangle':
+      case 'Raylib_drawRectangleLines':
+      case 'Raylib_drawRectangleRounded':
+      case 'Raylib_drawRectangleRoundedLines':
+      case 'Raylib_drawRectangleGradientV':
+      case 'Raylib_drawRectangleGradientH':
+      case 'Raylib_drawCircle':
+      case 'Raylib_drawCircleLines':
+      case 'Raylib_drawCircleGradient':
+      case 'Raylib_drawEllipse':
+      case 'Raylib_drawRing':
+      case 'Raylib_drawTriangle':
+      case 'Raylib_drawTriangleLines':
+      case 'Raylib_drawPoly':
+      case 'Raylib_drawPolyLines':
+      case 'Raylib_drawGrid':
+      case 'Raylib_drawText':
+      case 'Raylib_drawTextEx':
+      case 'Raylib_drawFPS':
+      case 'Raylib_playSound':
+        return { handled: true, value: 0 };
+      case 'Raylib_runLoop': {
+        const cb = args[0];
+        const rawFrames =
+          typeof process !== 'undefined' && process.env && process.env.TL_HEADLESS_FRAMES
+            ? parseInt(process.env.TL_HEADLESS_FRAMES, 10)
+            : 1;
+        const frames = Number.isFinite(rawFrames) && rawFrames >= 1 ? Math.min(rawFrames, 1000) : 1;
+        if (cb) {
+          for (let f = 0; f < frames; f++) {
+            this.invokeClosure(cb, []);
+          }
+        }
+        return { handled: true, value: 0 };
+      }
+      case 'Raylib_measureText': {
+        const s = this.unwrapString(args[0]);
+        const sz = this.unboxNumber(args[1]) || 14;
+        return { handled: true, value: s.length * sz * 0.6 };
+      }
+      case 'Raylib_isKeyDown':
+      case 'Raylib_isKeyPressed':
+      case 'Raylib_isKeyReleased':
+      case 'Raylib_isMouseButtonDown':
+      case 'Raylib_isMouseButtonPressed':
+      case 'Raylib_isMouseButtonReleased':
+        return { handled: true, value: false };
+      case 'Raylib_getKeyPressed':
+      case 'Raylib_getMouseX':
+      case 'Raylib_getMouseY':
+      case 'Raylib_getMouseDeltaX':
+      case 'Raylib_getMouseDeltaY':
+      case 'Raylib_getMouseWheelMove':
+        return { handled: true, value: 0 };
+      case 'Raylib_getCharPressed':
+        return { handled: true, value: '' };
+      case 'Raylib_checkCollisionRecs': {
+        const [x1, y1, w1, h1, x2, y2, w2, h2] = args.map(a => this.unboxNumber(a));
+        return { handled: true, value: x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2 };
+      }
+      case 'Raylib_checkCollisionCircles': {
+        const [x1, y1, r1, x2, y2, r2] = args.map(a => this.unboxNumber(a));
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        return { handled: true, value: dx * dx + dy * dy <= (r1 + r2) * (r1 + r2) };
+      }
+      case 'Raylib_checkCollisionCircleRec': {
+        const [cx, cy, r, rx, ry, rw, rh] = args.map(a => this.unboxNumber(a));
+        const nx = Math.max(rx, Math.min(cx, rx + rw));
+        const ny = Math.max(ry, Math.min(cy, ry + rh));
+        const dx = cx - nx;
+        const dy = cy - ny;
+        return { handled: true, value: dx * dx + dy * dy <= r * r };
+      }
+      case 'Raylib_checkCollisionPointRec': {
+        const [px, py, rx, ry, rw, rh] = args.map(a => this.unboxNumber(a));
+        return { handled: true, value: px >= rx && px <= rx + rw && py >= ry && py <= ry + rh };
+      }
+      case 'Raylib_checkCollisionPointCircle': {
+        const [px, py, cx, cy, r] = args.map(a => this.unboxNumber(a));
+        const dx = px - cx;
+        const dy = py - cy;
+        return { handled: true, value: dx * dx + dy * dy <= r * r };
+      }
+
+      // ImGui Immediate-Mode GUI
+      case 'ImGui_init': {
+        const w = this.unboxNumber(args[0]) || 800;
+        const h = this.unboxNumber(args[1]) || 500;
+        const title = args.length >= 3 ? this.unwrapString(args[2]) : 'TypeLang ImGui';
+        this.gfxWidth = w;
+        this.gfxHeight = h;
+        this.gfxReady = true;
+        this.appendStdout(`[ImGui] init(${w}, ${h}, "${title}")\n`);
+        return { handled: true, value: 0 };
+      }
+      case 'ImGui_newFrame':
+      case 'ImGui_end':
+      case 'ImGui_render':
+      case 'ImGui_sameLine':
+      case 'ImGui_spacing':
+      case 'ImGui_indent':
+      case 'ImGui_unindent':
+      case 'ImGui_columns':
+      case 'ImGui_nextColumn':
+      case 'ImGui_separator':
+      case 'ImGui_text':
+      case 'ImGui_textColored':
+      case 'ImGui_textDisabled':
+      case 'ImGui_textWrapped':
+      case 'ImGui_bulletText':
+      case 'ImGui_labelText':
+      case 'ImGui_progressBar':
+      case 'ImGui_plotLines':
+      case 'ImGui_plotHistogram':
+        return { handled: true, value: 0 };
+      case 'ImGui_begin':
+        return { handled: true, value: true };
+      case 'ImGui_runLoop': {
+        const cb = args[0];
+        const rawFrames =
+          typeof process !== 'undefined' && process.env && process.env.TL_HEADLESS_FRAMES
+            ? parseInt(process.env.TL_HEADLESS_FRAMES, 10)
+            : 1;
+        const frames = Number.isFinite(rawFrames) && rawFrames >= 1 ? Math.min(rawFrames, 1000) : 1;
+        if (cb) {
+          for (let f = 0; f < frames; f++) {
+            this.invokeClosure(cb, []);
+          }
+        }
+        return { handled: true, value: 0 };
+      }
+      case 'ImGui_setTheme':
+        this.imguiTheme = this.unwrapString(args[0]) || 'indigo';
+        return { handled: true, value: 0 };
+      case 'ImGui_getTheme':
+        return { handled: true, value: this.imguiTheme };
+      case 'ImGui_wantCaptureMouse':
+      case 'ImGui_wantCaptureKeyboard':
+      case 'ImGui_isItemHovered':
+      case 'ImGui_button':
+      case 'ImGui_smallButton':
+      case 'ImGui_coloredButton':
+      case 'ImGui_radioButton':
+        return { handled: true, value: false };
+      case 'ImGui_checkbox':
+      case 'ImGui_collapsingHeader':
+        return { handled: true, value: this.unboxBool(args[1]) };
+      case 'ImGui_sliderFloat':
+      case 'ImGui_dragFloat':
+        return { handled: true, value: this.unboxNumber(args[1]) };
+      case 'ImGui_sliderInt':
+      case 'ImGui_combo':
+        return { handled: true, value: Math.round(this.unboxNumber(args[1])) };
+      case 'ImGui_inputText':
+        return { handled: true, value: args.length >= 2 ? this.unwrapString(args[1]) : '' };
+      case 'ImGui_colorEdit':
+        return { handled: true, value: (args.length >= 2 ? this.unwrapString(args[1]) : '') || '#6366f1' };
+      case 'ImGui_tabBar':
+        return { handled: true, value: Math.round(this.unboxNumber(args[2])) };
 
       default:
         return { handled: false, value: 0 };

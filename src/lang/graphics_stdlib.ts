@@ -218,6 +218,33 @@ export function registerRaylibAndImGuiTypes(
   registerStdModule('ImGui', ig);
 }
 
+export const RAYLIB_COLORS: Record<string, string> = {
+  RAYWHITE: '#f5f5f5', WHITE: '#ffffff', BLACK: '#000000', BLANK: 'rgba(0,0,0,0)',
+  RED: '#e62937', MAROON: '#be2137', ORANGE: '#ffa100', GOLD: '#ffcc00',
+  YELLOW: '#fdf900', LIME: '#00e430', GREEN: '#009e2f', DARKGREEN: '#00752c',
+  SKYBLUE: '#66bfff', BLUE: '#0079f1', DARKBLUE: '#0052ac', PURPLE: '#c87aff',
+  VIOLET: '#873cbe', DARKPURPLE: '#701f7e', PINK: '#ff6dc2', MAGENTA: '#ff00ff',
+  LIGHTGRAY: '#c8c8c8', GRAY: '#828282', DARKGRAY: '#505050', BROWN: '#7f6a4f',
+  BEIGE: '#d3b083', SLATE: '#1e293b', DARKSLATE: '#0f172a', INDIGO: '#6366f1',
+  CYAN: '#22d3ee', EMERALD: '#34d399',
+};
+
+export const RAYLIB_KEYS: Record<string, number> = {
+  KEY_SPACE: 32, KEY_ENTER: 257, KEY_ESCAPE: 256, KEY_BACKSPACE: 259, KEY_TAB: 258,
+  KEY_RIGHT: 262, KEY_LEFT: 263, KEY_DOWN: 264, KEY_UP: 265, KEY_SHIFT: 340, KEY_CTRL: 341,
+  KEY_W: 87, KEY_A: 65, KEY_S: 83, KEY_D: 68, KEY_Q: 81, KEY_E: 69, KEY_R: 82,
+  KEY_Z: 90, KEY_X: 88, KEY_C: 67, KEY_P: 80,
+  MOUSE_LEFT: 0, MOUSE_RIGHT: 2, MOUSE_MIDDLE: 1,
+};
+
+export const RAYLIB_COLOR_CONSTANTS: Record<string, string> = Object.fromEntries(
+  Object.entries(RAYLIB_COLORS).map(([k, v]) => [`Raylib_${k}`, v])
+);
+
+export const RAYLIB_KEY_CONSTANTS: Record<string, number> = Object.fromEntries(
+  Object.entries(RAYLIB_KEYS).map(([k, v]) => [`Raylib_${k}`, v])
+);
+
 export function registerRaylibAndImGuiRuntime(
   registerStdModule: (name: string, modEnv: RuntimeEnv) => void,
   stdout: string[]
@@ -236,26 +263,8 @@ export function registerRaylibAndImGuiRuntime(
   };
 
   const rl = mkEmptyRuntimeEnv();
-  const colorMap: Record<string, string> = {
-    RAYWHITE: '#f5f5f5', WHITE: '#ffffff', BLACK: '#000000', BLANK: 'rgba(0,0,0,0)',
-    RED: '#e62937', MAROON: '#be2137', ORANGE: '#ffa100', GOLD: '#ffcc00',
-    YELLOW: '#fdf900', LIME: '#00e430', GREEN: '#009e2f', DARKGREEN: '#00752c',
-    SKYBLUE: '#66bfff', BLUE: '#0079f1', DARKBLUE: '#0052ac', PURPLE: '#c87aff',
-    VIOLET: '#873cbe', DARKPURPLE: '#701f7e', PINK: '#ff6dc2', MAGENTA: '#ff00ff',
-    LIGHTGRAY: '#c8c8c8', GRAY: '#828282', DARKGRAY: '#505050', BROWN: '#7f6a4f',
-    BEIGE: '#d3b083', SLATE: '#1e293b', DARKSLATE: '#0f172a', INDIGO: '#6366f1',
-    CYAN: '#22d3ee', EMERALD: '#34d399',
-  };
-  for (const [k, v] of Object.entries(colorMap)) rl.vars.set(k, v);
-
-  const keyMap: Record<string, number> = {
-    KEY_SPACE: 32, KEY_ENTER: 257, KEY_ESCAPE: 256, KEY_BACKSPACE: 259, KEY_TAB: 258,
-    KEY_RIGHT: 262, KEY_LEFT: 263, KEY_DOWN: 264, KEY_UP: 265, KEY_SHIFT: 340, KEY_CTRL: 341,
-    KEY_W: 87, KEY_A: 65, KEY_S: 83, KEY_D: 68, KEY_Q: 81, KEY_E: 69, KEY_R: 82,
-    KEY_Z: 90, KEY_X: 88, KEY_C: 67, KEY_P: 80,
-    MOUSE_LEFT: 0, MOUSE_RIGHT: 2, MOUSE_MIDDLE: 1,
-  };
-  for (const [k, v] of Object.entries(keyMap)) rl.vars.set(k, v);
+  for (const [k, v] of Object.entries(RAYLIB_COLORS)) rl.vars.set(k, v);
+  for (const [k, v] of Object.entries(RAYLIB_KEYS)) rl.vars.set(k, v);
 
   const noop = () => null;
   rl.vars.set('color', (r: any, g: any, b: any, a: any = 255) => mkColor(r, g, b, a));
