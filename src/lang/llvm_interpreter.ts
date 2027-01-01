@@ -3600,6 +3600,52 @@ export class LLVMInterpreter {
       case 'Math_atan2':
       case 'atan2':
         return { handled: true, value: Math.atan2(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Math_tan':
+      case 'tan':
+        return { handled: true, value: Math.tan(this.unboxNumber(args[0])) };
+      case 'Math_asin':
+      case 'asin':
+        return { handled: true, value: Math.asin(this.unboxNumber(args[0])) };
+      case 'Math_acos':
+      case 'acos':
+        return { handled: true, value: Math.acos(this.unboxNumber(args[0])) };
+      case 'Math_atan':
+      case 'atan':
+        return { handled: true, value: Math.atan(this.unboxNumber(args[0])) };
+      case 'Math_hypot':
+      case 'hypot':
+        return { handled: true, value: Math.hypot(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+      case 'Math_clamp':
+      case 'clamp': {
+        const x = this.unboxNumber(args[0]);
+        const lo = this.unboxNumber(args[1]);
+        const hi = this.unboxNumber(args[2]);
+        return { handled: true, value: x < lo ? lo : x > hi ? hi : x };
+      }
+      case 'Math_lerp':
+      case 'lerp': {
+        const a = this.unboxNumber(args[0]);
+        const b = this.unboxNumber(args[1]);
+        const t = this.unboxNumber(args[2]);
+        return { handled: true, value: a + (b - a) * t };
+      }
+      case 'Math_sign':
+      case 'sign':
+        return { handled: true, value: Math.sign(this.unboxNumber(args[0])) };
+      case 'Math_trunc':
+      case 'trunc':
+        return { handled: true, value: Math.trunc(this.unboxNumber(args[0])) };
+      case 'Math_fract':
+      case 'fract': {
+        const x = this.unboxNumber(args[0]);
+        return { handled: true, value: x - Math.floor(x) };
+      }
+      case 'Math_degToRad':
+      case 'degToRad':
+        return { handled: true, value: this.unboxNumber(args[0]) * (Math.PI / 180) };
+      case 'Math_radToDeg':
+      case 'radToDeg':
+        return { handled: true, value: this.unboxNumber(args[0]) * (180 / Math.PI) };
       case 'Math_bitwise_and':
         return { handled: true, value: this.unboxNumber(args[0]) & this.unboxNumber(args[1]) };
       case 'Math_bitwise_or':

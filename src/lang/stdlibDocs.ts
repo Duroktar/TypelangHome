@@ -1486,7 +1486,19 @@ const $IO = {
   export extern function random(): number
   export extern function cos(rad: number): number
   export extern function sin(rad: number): number
+  export extern function tan(rad: number): number
+  export extern function asin(x: number): number
+  export extern function acos(x: number): number
+  export extern function atan(x: number): number
   export extern function atan2(y: number, x: number): number
+  export extern function hypot(x: number, y: number): number
+  export extern function clamp(x: number, lo: number, hi: number): number
+  export extern function lerp(a: number, b: number, t: number): number
+  export extern function sign(x: number): number
+  export extern function trunc(x: number): number
+  export extern function fract(x: number): number
+  export extern function degToRad(deg: number): number
+  export extern function radToDeg(rad: number): number
   export extern function log(x: number): number
   export extern function bitwise_and(a: number, b: number): number
   export extern function bitwise_or(a: number, b: number): number
@@ -1495,6 +1507,8 @@ const $IO = {
   export extern function bitwise_shl(a: number, b: number): number
   export extern function bitwise_shr(a: number, b: number): number
   export let PI: number = 3.141592653589793
+  export let TAU: number = 6.283185307179586
+  export let E: number = 2.718281828459045
 }`,
     jsSource: `const $Math = {
   sqrt: Math.sqrt,
@@ -1508,7 +1522,19 @@ const $IO = {
   random: Math.random,
   cos: Math.cos,
   sin: Math.sin,
+  tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
   atan2: Math.atan2,
+  hypot: Math.hypot,
+  clamp: (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x),
+  lerp: (a, b, t) => a + (b - a) * t,
+  sign: Math.sign,
+  trunc: Math.trunc,
+  fract: (x) => x - Math.floor(x),
+  degToRad: (d) => d * (Math.PI / 180),
+  radToDeg: (r) => r * (180 / Math.PI),
   log: Math.log,
   bitwise_and: (a, b) => Number(a) & Number(b),
   bitwise_or: (a, b) => Number(a) | Number(b),
@@ -1516,7 +1542,9 @@ const $IO = {
   bitwise_not: (x) => ~Number(x),
   bitwise_shl: (a, b) => Number(a) << Number(b),
   bitwise_shr: (a, b) => Number(a) >> Number(b),
-  PI: Math.PI
+  PI: Math.PI,
+  TAU: Math.PI * 2,
+  E: Math.E
 };`,
     functions: [
       {
@@ -1678,6 +1706,110 @@ const $IO = {
         typeLangImpl: 'export let PI: number = 3.141592653589793',
         jsImpl: 'Math.PI',
         example: 'import Math\nprintln(to_string(Math.PI))'
+      },
+      {
+        name: 'tan',
+        signature: 'tan(rad: number): number',
+        description: 'Returns the tangent of an angle in radians.',
+        typeLangImpl: 'extern function tan(rad: number): number',
+        jsImpl: 'Math.tan',
+        example: 'import Math\nprintln(to_string(Math.tan(0)))'
+      },
+      {
+        name: 'asin',
+        signature: 'asin(x: number): number',
+        description: 'Returns the arcsine of x in radians.',
+        typeLangImpl: 'extern function asin(x: number): number',
+        jsImpl: 'Math.asin',
+        example: 'import Math\nprintln(to_string(Math.asin(1)))'
+      },
+      {
+        name: 'acos',
+        signature: 'acos(x: number): number',
+        description: 'Returns the arccosine of x in radians.',
+        typeLangImpl: 'extern function acos(x: number): number',
+        jsImpl: 'Math.acos',
+        example: 'import Math\nprintln(to_string(Math.acos(1)))'
+      },
+      {
+        name: 'atan',
+        signature: 'atan(x: number): number',
+        description: 'Returns the arctangent of x in radians.',
+        typeLangImpl: 'extern function atan(x: number): number',
+        jsImpl: 'Math.atan',
+        example: 'import Math\nprintln(to_string(Math.atan(1)))'
+      },
+      {
+        name: 'hypot',
+        signature: 'hypot(x: number, y: number): number',
+        description: 'Returns sqrt(x*x + y*y) without intermediate overflow.',
+        typeLangImpl: 'extern function hypot(x: number, y: number): number',
+        jsImpl: 'Math.hypot',
+        example: 'import Math\nprintln(to_string(Math.hypot(3, 4)))'
+      },
+      {
+        name: 'clamp',
+        signature: 'clamp(x: number, lo: number, hi: number): number',
+        description: 'Constrains x to the inclusive range [lo, hi].',
+        typeLangImpl: 'extern function clamp(x: number, lo: number, hi: number): number',
+        jsImpl: '(x, lo, hi) => (x < lo ? lo : x > hi ? hi : x)',
+        example: 'import Math\nprintln(to_string(Math.clamp(12, 0, 10)))'
+      },
+      {
+        name: 'lerp',
+        signature: 'lerp(a: number, b: number, t: number): number',
+        description: 'Linearly interpolates between a and b by factor t.',
+        typeLangImpl: 'extern function lerp(a: number, b: number, t: number): number',
+        jsImpl: '(a, b, t) => a + (b - a) * t',
+        example: 'import Math\nprintln(to_string(Math.lerp(0, 10, 0.25)))'
+      },
+      {
+        name: 'sign',
+        signature: 'sign(x: number): number',
+        description: 'Returns -1, 0, or 1 indicating the sign of x.',
+        typeLangImpl: 'extern function sign(x: number): number',
+        jsImpl: 'Math.sign',
+        example: 'import Math\nprintln(to_string(Math.sign(-5)))'
+      },
+      {
+        name: 'trunc',
+        signature: 'trunc(x: number): number',
+        description: 'Truncates x toward zero by removing the fractional part.',
+        typeLangImpl: 'extern function trunc(x: number): number',
+        jsImpl: 'Math.trunc',
+        example: 'import Math\nprintln(to_string(Math.trunc(-3.8)))'
+      },
+      {
+        name: 'fract',
+        signature: 'fract(x: number): number',
+        description: 'Returns the fractional part x - floor(x) in [0, 1).',
+        typeLangImpl: 'extern function fract(x: number): number',
+        jsImpl: '(x) => x - Math.floor(x)',
+        example: 'import Math\nprintln(to_string(Math.fract(3.25)))'
+      },
+      {
+        name: 'degToRad',
+        signature: 'degToRad(deg: number): number',
+        description: 'Converts degrees to radians.',
+        typeLangImpl: 'extern function degToRad(deg: number): number',
+        jsImpl: '(d) => d * (Math.PI / 180)',
+        example: 'import Math\nprintln(to_string(Math.degToRad(180)))'
+      },
+      {
+        name: 'radToDeg',
+        signature: 'radToDeg(rad: number): number',
+        description: 'Converts radians to degrees.',
+        typeLangImpl: 'extern function radToDeg(rad: number): number',
+        jsImpl: '(r) => r * (180 / Math.PI)',
+        example: 'import Math\nprintln(to_string(Math.radToDeg(Math.PI)))'
+      },
+      {
+        name: 'TAU',
+        signature: 'TAU: number',
+        description: 'Full circle constant 2 * PI (6.283185307179586).',
+        typeLangImpl: 'export let TAU: number = 6.283185307179586',
+        jsImpl: 'Math.PI * 2',
+        example: 'import Math\nprintln(to_string(Math.TAU))'
       },
       {
         name: 'E',

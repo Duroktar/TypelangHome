@@ -55,28 +55,23 @@ export function normalize3(v: Vec3): Vec3 {
 }
 
 export function clamp(v: number, lo: number, hi: number): number {
-  if (v < lo) { return lo; }
-  if (v > hi) { return hi; }
-  return v;
+  return Math.clamp(v, lo, hi);
 }
 
 export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
+  return Math.lerp(a, b, t);
 }
 
 export function absNum(v: number): number {
-  if (v < 0) { return -v; }
-  return v;
+  return Math.abs(v);
 }
 
 export function minNum(a: number, b: number): number {
-  if (a < b) { return a; }
-  return b;
+  return Math.min(a, b);
 }
 
 export function maxNum(a: number, b: number): number {
-  if (a > b) { return a; }
-  return b;
+  return Math.max(a, b);
 }
 
 export function floorNum(v: number): number {
@@ -141,24 +136,20 @@ export function shadeAndFogHex(
   fogB: number,
   fogFactor: number
 ): string {
-  let t = clamp(fogFactor, 0.0, 1.0);
+  let t = Math.clamp(fogFactor, 0.0, 1.0);
   let sr = baseR * shade;
   let sg = baseG * shade;
   let sb = baseB * shade;
-  let r = lerp(sr, fogR, t);
-  let g = lerp(sg, fogG, t);
-  let b = lerp(sb, fogB, t);
+  let r = Math.lerp(sr, fogR, t);
+  let g = Math.lerp(sg, fogG, t);
+  let b = Math.lerp(sb, fogB, t);
   return colorToHex(r, g, b);
 }
 
 export function degToRad(deg: number): number {
-  return deg * (Math.PI / 180.0);
+  return Math.degToRad(deg);
 }
 
 export function tanNum(rad: number): number {
-  let c = Math.cos(rad);
-  if (c > -0.0001 && c < 0.0001) {
-    return if (c >= 0) Math.sin(rad) / 0.0001 else Math.sin(rad) / -0.0001;
-  }
-  return Math.sin(rad) / c;
+  return Math.tan(rad);
 }

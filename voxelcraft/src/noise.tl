@@ -15,7 +15,7 @@ function absVal(x: number): number {
 export function hash2i(ix: number, iz: number, seed: number): number {
   let n = ix * 374761393.0 + iz * 668265263.0 + seed * 1442695041.0;
   let s = Math.sin(n * 0.0001731 + seed * 0.137) * 43758.5453123;
-  return fract(absVal(s));
+  return Math.fract(Math.abs(s));
 }
 
 function smoothstep(t: number): number {

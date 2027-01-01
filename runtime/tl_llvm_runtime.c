@@ -2133,6 +2133,18 @@ double Math_floor(double a) { return floor(a); }
 double Math_ceil(double a) { return ceil(a); }
 double Math_sin(double a) { return sin(a); }
 double Math_cos(double a) { return cos(a); }
+double Math_tan(double a) { return tan(a); }
+double Math_asin(double a) { return asin(a); }
+double Math_acos(double a) { return acos(a); }
+double Math_atan(double a) { return atan(a); }
+double Math_hypot(double a, double b) { return hypot(a, b); }
+double Math_clamp(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }
+double Math_lerp(double a, double b, double t) { return a + (b - a) * t; }
+double Math_sign(double a) { return (a > 0.0) - (a < 0.0); }
+double Math_trunc(double a) { return trunc(a); }
+double Math_fract(double a) { return a - floor(a); }
+double Math_degToRad(double a) { return a * (3.14159265358979323846 / 180.0); }
+double Math_radToDeg(double a) { return a * (180.0 / 3.14159265358979323846); }
 double Math_round(double a) { return round(a); }
 
 double Math_bitwise_and(double a, double b) {

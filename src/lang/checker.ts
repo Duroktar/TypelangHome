@@ -436,7 +436,19 @@ function buildInitialEnvTemplate(): TypeEnv {
   mathEnv.vars.set('random', { kind: 'fun', params: [], returnType: PRIM_NUMBER });
   mathEnv.vars.set('cos', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('sin', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('tan', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('asin', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('acos', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('atan', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('atan2', { kind: 'fun', params: [{ name: 'y', type: PRIM_NUMBER }, { name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('hypot', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }, { name: 'y', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('clamp', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }, { name: 'lo', type: PRIM_NUMBER }, { name: 'hi', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('lerp', { kind: 'fun', params: [{ name: 'a', type: PRIM_NUMBER }, { name: 'b', type: PRIM_NUMBER }, { name: 't', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('sign', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('trunc', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('fract', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('degToRad', { kind: 'fun', params: [{ name: 'deg', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set('radToDeg', { kind: 'fun', params: [{ name: 'rad', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('log', { kind: 'fun', params: [{ name: 'x', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('bitwise_and', { kind: 'fun', params: [{ name: 'a', type: PRIM_NUMBER }, { name: 'b', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('bitwise_or', { kind: 'fun', params: [{ name: 'a', type: PRIM_NUMBER }, { name: 'b', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
@@ -445,6 +457,7 @@ function buildInitialEnvTemplate(): TypeEnv {
   mathEnv.vars.set('bitwise_shl', { kind: 'fun', params: [{ name: 'a', type: PRIM_NUMBER }, { name: 'b', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('bitwise_shr', { kind: 'fun', params: [{ name: 'a', type: PRIM_NUMBER }, { name: 'b', type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set('PI', PRIM_NUMBER);
+  mathEnv.vars.set('TAU', PRIM_NUMBER);
   mathEnv.vars.set('E', PRIM_NUMBER);
   for (const name of Array.from(mathEnv.vars.keys())) mathEnv.exports.add(name);
   registerStdModule('Math', mathEnv);

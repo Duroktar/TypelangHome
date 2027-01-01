@@ -246,7 +246,27 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   mathEnv.vars.set('random', () => Math.random());
   mathEnv.vars.set('cos', (x: number) => Math.cos(Number(x)));
   mathEnv.vars.set('sin', (x: number) => Math.sin(Number(x)));
+  mathEnv.vars.set('tan', (x: number) => Math.tan(Number(x)));
+  mathEnv.vars.set('asin', (x: number) => Math.asin(Number(x)));
+  mathEnv.vars.set('acos', (x: number) => Math.acos(Number(x)));
+  mathEnv.vars.set('atan', (x: number) => Math.atan(Number(x)));
   mathEnv.vars.set('atan2', (y: number, x: number) => Math.atan2(Number(y), Number(x)));
+  mathEnv.vars.set('hypot', (x: number, y: number) => Math.hypot(Number(x), Number(y)));
+  mathEnv.vars.set('clamp', (x: number, lo: number, hi: number) => {
+    const v = Number(x);
+    const l = Number(lo);
+    const h = Number(hi);
+    return v < l ? l : v > h ? h : v;
+  });
+  mathEnv.vars.set('lerp', (a: number, b: number, t: number) => Number(a) + (Number(b) - Number(a)) * Number(t));
+  mathEnv.vars.set('sign', (x: number) => Math.sign(Number(x)));
+  mathEnv.vars.set('trunc', (x: number) => Math.trunc(Number(x)));
+  mathEnv.vars.set('fract', (x: number) => {
+    const v = Number(x);
+    return v - Math.floor(v);
+  });
+  mathEnv.vars.set('degToRad', (deg: number) => Number(deg) * (Math.PI / 180));
+  mathEnv.vars.set('radToDeg', (rad: number) => Number(rad) * (180 / Math.PI));
   mathEnv.vars.set('log', (x: number) => Math.log(Number(x)));
   mathEnv.vars.set('bitwise_and', (a: number, b: number) => Number(a) & Number(b));
   mathEnv.vars.set('bitwise_or', (a: number, b: number) => Number(a) | Number(b));
@@ -255,6 +275,8 @@ export function createInitialRuntimeEnv(stdout: string[], options: RuntimeEnvOpt
   mathEnv.vars.set('bitwise_shl', (a: number, b: number) => Number(a) << Number(b));
   mathEnv.vars.set('bitwise_shr', (a: number, b: number) => Number(a) >> Number(b));
   mathEnv.vars.set('PI', Math.PI);
+  mathEnv.vars.set('TAU', Math.PI * 2);
+  mathEnv.vars.set('E', Math.E);
   for (const name of mathEnv.vars.keys()) mathEnv.exports.add(name);
   registerStdModule('Math', mathEnv);
 

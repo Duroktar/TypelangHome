@@ -1,6 +1,6 @@
 {
   "name": "@typelang/lsp",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "type": "module",
   "description": "TypeLang Language Server Protocol implementation",
   "bin": {

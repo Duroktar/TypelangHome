@@ -1,6 +1,6 @@
 # AGENTS.md — voxelcraft
 
-This is a **TypeLang v0.11.0** project. **TypeLang is NOT TypeScript or JavaScript** — it is a distinct statically typed functional + imperative language with its own lexer, parser, type checker, Core IR, and native C11 / LLVM / JS backends.
+This is a **TypeLang v0.12.0** project. **TypeLang is NOT TypeScript or JavaScript** — it is a distinct statically typed functional + imperative language with its own lexer, parser, type checker, Core IR, and native C11 / LLVM / JS backends.
 
 Before writing or modifying `.tl` files, read **[docs/TYPELANG_REFERENCE.md](docs/TYPELANG_REFERENCE.md)** for the full syntax, scoping rules, standard library signatures, and runtime/compiler reference.
 

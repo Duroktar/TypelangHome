@@ -350,6 +350,18 @@ export class CoreLLVMCodeGen {
       'declare double @Math_sin(double)',
       'declare double @Math_cos(double)',
       'declare double @Math_round(double)',
+      'declare double @Math_tan(double)',
+      'declare double @Math_asin(double)',
+      'declare double @Math_acos(double)',
+      'declare double @Math_atan(double)',
+      'declare double @Math_hypot(double, double)',
+      'declare double @Math_clamp(double, double, double)',
+      'declare double @Math_lerp(double, double, double)',
+      'declare double @Math_sign(double)',
+      'declare double @Math_trunc(double)',
+      'declare double @Math_fract(double)',
+      'declare double @Math_degToRad(double)',
+      'declare double @Math_radToDeg(double)',
       'declare double @parse_int(ptr)',
       'declare double @parse_float(ptr)',
       'declare double @time_now()',
@@ -739,6 +751,8 @@ export class CoreLLVMCodeGen {
       'JSON_parse', 'JSON_stringify',
       'tl_frame_begin', 'tl_frame_end', '_tl_panic',
       'Math_sqrt', 'Math_pow', 'Math_abs', 'Math_floor', 'Math_ceil', 'Math_sin', 'Math_cos', 'Math_round',
+      'Math_tan', 'Math_asin', 'Math_acos', 'Math_atan', 'Math_hypot', 'Math_clamp', 'Math_lerp',
+      'Math_sign', 'Math_trunc', 'Math_fract', 'Math_degToRad', 'Math_radToDeg',
       'String_charCodeAt', 'String_fromCharCode',
       'OS_args', 'OS_argCount', 'OS_env', 'OS_exit', 'OS_sleep',
       'FS_readFile', 'FS_writeFile', 'FS_exists', 'FS_readDir', 'FS_mkdir', 'FS_remove',
@@ -1124,7 +1138,7 @@ export class CoreLLVMCodeGen {
         return { type: 'double', kind: 'number' };
       case 'e_var': {
         if (varTypes?.has(expr.name)) return varTypes.get(expr.name)!;
-        if (expr.name === 'Math_PI') return { type: 'double', kind: 'number' };
+        if (expr.name === 'Math_PI' || expr.name === 'Math_TAU' || expr.name === 'Math_E') return { type: 'double', kind: 'number' };
         if (expr.name === 'Path_sep') return { type: 'ptr', kind: 'string' };
         if (expr.name in RAYLIB_COLOR_CONSTANTS) return { type: 'ptr', kind: 'string' };
         if (expr.name in RAYLIB_KEY_CONSTANTS) return { type: 'double', kind: 'number' };
@@ -1249,6 +1263,10 @@ export class CoreLLVMCodeGen {
               'Math_random', 'random', 'Math_sqrt', 'sqrt', 'Math_floor', 'floor',
               'Math_ceil', 'ceil', 'Math_abs', 'abs', 'Math_pow', 'pow', 'Math_sin', 'sin',
               'Math_cos', 'cos', 'Math_round', 'round',
+              'Math_tan', 'tan', 'Math_asin', 'asin', 'Math_acos', 'acos', 'Math_atan', 'atan',
+              'Math_hypot', 'hypot', 'Math_clamp', 'clamp', 'Math_lerp', 'lerp',
+              'Math_sign', 'sign', 'Math_trunc', 'trunc', 'Math_fract', 'fract',
+              'Math_degToRad', 'degToRad', 'Math_radToDeg', 'radToDeg',
               'Math_bitwise_and', 'Math_bitwise_or', 'Math_bitwise_xor', 'Math_bitwise_not',
               'Math_bitwise_shl', 'Math_bitwise_shr',
               'len', 'length', 'Array_len', 'Array_length', 'Array_indexOf',
@@ -1791,6 +1809,12 @@ export class CoreLLVMCodeGen {
         }
         if (expr.name === 'Math_PI') {
           return { reg: String(Math.PI), type: 'double', kind: 'number' };
+        }
+        if (expr.name === 'Math_TAU') {
+          return { reg: String(Math.PI * 2), type: 'double', kind: 'number' };
+        }
+        if (expr.name === 'Math_E') {
+          return { reg: String(Math.E), type: 'double', kind: 'number' };
         }
         if (expr.name === 'Path_sep') {
           return this.emitStringPtr('/', lines);
@@ -3344,6 +3368,18 @@ export class CoreLLVMCodeGen {
       Math_floor: { sym: 'Math_floor', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
       Math_ceil: { sym: 'Math_ceil', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
       Math_round: { sym: 'Math_round', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_tan: { sym: 'Math_tan', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_asin: { sym: 'Math_asin', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_acos: { sym: 'Math_acos', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_atan: { sym: 'Math_atan', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_hypot: { sym: 'Math_hypot', params: ['double', 'double'], paramKinds: ['number', 'number'], ret: 'double', retKind: 'number' },
+      Math_clamp: { sym: 'Math_clamp', params: ['double', 'double', 'double'], paramKinds: ['number', 'number', 'number'], ret: 'double', retKind: 'number' },
+      Math_lerp: { sym: 'Math_lerp', params: ['double', 'double', 'double'], paramKinds: ['number', 'number', 'number'], ret: 'double', retKind: 'number' },
+      Math_sign: { sym: 'Math_sign', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_trunc: { sym: 'Math_trunc', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_fract: { sym: 'Math_fract', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_degToRad: { sym: 'Math_degToRad', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
+      Math_radToDeg: { sym: 'Math_radToDeg', params: ['double'], paramKinds: ['number'], ret: 'double', retKind: 'number' },
       Some: { sym: 'Option_Some', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
       Option_Some: { sym: 'Option_Some', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
       Ok: { sym: 'Result_Ok', params: ['ptr'], paramKinds: ['any'], ret: 'ptr', retKind: 'adt' },
@@ -3646,12 +3682,28 @@ export class CoreLLVMCodeGen {
         lines.push(`  ${reg} = call double @llvm.pow.f64(double ${aRes.reg}, double ${bRes.reg})`);
         return { reg, type: 'double', kind: 'number' };
       }
-      if ((name === 'Math_min' || name === 'min' || name === 'Math_max' || name === 'max' || name === 'Math_atan2' || name === 'atan2') && args.length >= 2) {
+      if ((name === 'Math_min' || name === 'min' || name === 'Math_max' || name === 'max' || name === 'Math_atan2' || name === 'atan2' || name === 'Math_hypot' || name === 'hypot') && args.length >= 2) {
         const canonical = name.startsWith('Math_') ? name : `Math_${name}`;
         const aRes = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
         const bRes = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
         const reg = this.nextReg();
         lines.push(`  ${reg} = call double @${canonical}(double ${aRes.reg}, double ${bRes.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if ((name === 'Math_clamp' || name === 'clamp' || name === 'Math_lerp' || name === 'lerp') && args.length >= 3) {
+        const canonical = name.startsWith('Math_') ? name : `Math_${name}`;
+        const aRes = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const bRes = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+        const cRes = this.ensureDouble(this.compileExpr(args[2], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @${canonical}(double ${aRes.reg}, double ${bRes.reg}, double ${cRes.reg})`);
+        return { reg, type: 'double', kind: 'number' };
+      }
+      if ((name === 'Math_tan' || name === 'tan' || name === 'Math_asin' || name === 'asin' || name === 'Math_acos' || name === 'acos' || name === 'Math_atan' || name === 'atan' || name === 'Math_sign' || name === 'sign' || name === 'Math_trunc' || name === 'trunc' || name === 'Math_fract' || name === 'fract' || name === 'Math_degToRad' || name === 'degToRad' || name === 'Math_radToDeg' || name === 'radToDeg') && args.length >= 1) {
+        const canonical = name.startsWith('Math_') ? name : `Math_${name}`;
+        const aRes = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+        const reg = this.nextReg();
+        lines.push(`  ${reg} = call double @${canonical}(double ${aRes.reg})`);
         return { reg, type: 'double', kind: 'number' };
       }
       if ((name === 'Math_log' || name === 'log') && args.length >= 1) {

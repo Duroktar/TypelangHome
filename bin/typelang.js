@@ -3934,7 +3934,19 @@ const $IO = {
   export extern function random(): number
   export extern function cos(rad: number): number
   export extern function sin(rad: number): number
+  export extern function tan(rad: number): number
+  export extern function asin(x: number): number
+  export extern function acos(x: number): number
+  export extern function atan(x: number): number
   export extern function atan2(y: number, x: number): number
+  export extern function hypot(x: number, y: number): number
+  export extern function clamp(x: number, lo: number, hi: number): number
+  export extern function lerp(a: number, b: number, t: number): number
+  export extern function sign(x: number): number
+  export extern function trunc(x: number): number
+  export extern function fract(x: number): number
+  export extern function degToRad(deg: number): number
+  export extern function radToDeg(rad: number): number
   export extern function log(x: number): number
   export extern function bitwise_and(a: number, b: number): number
   export extern function bitwise_or(a: number, b: number): number
@@ -3943,6 +3955,8 @@ const $IO = {
   export extern function bitwise_shl(a: number, b: number): number
   export extern function bitwise_shr(a: number, b: number): number
   export let PI: number = 3.141592653589793
+  export let TAU: number = 6.283185307179586
+  export let E: number = 2.718281828459045
 }`,
         jsSource: `const $Math = {
   sqrt: Math.sqrt,
@@ -3956,7 +3970,19 @@ const $IO = {
   random: Math.random,
   cos: Math.cos,
   sin: Math.sin,
+  tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
   atan2: Math.atan2,
+  hypot: Math.hypot,
+  clamp: (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x),
+  lerp: (a, b, t) => a + (b - a) * t,
+  sign: Math.sign,
+  trunc: Math.trunc,
+  fract: (x) => x - Math.floor(x),
+  degToRad: (d) => d * (Math.PI / 180),
+  radToDeg: (r) => r * (180 / Math.PI),
   log: Math.log,
   bitwise_and: (a, b) => Number(a) & Number(b),
   bitwise_or: (a, b) => Number(a) | Number(b),
@@ -3964,7 +3990,9 @@ const $IO = {
   bitwise_not: (x) => ~Number(x),
   bitwise_shl: (a, b) => Number(a) << Number(b),
   bitwise_shr: (a, b) => Number(a) >> Number(b),
-  PI: Math.PI
+  PI: Math.PI,
+  TAU: Math.PI * 2,
+  E: Math.E
 };`,
         functions: [
           {
@@ -4126,6 +4154,110 @@ const $IO = {
             typeLangImpl: "export let PI: number = 3.141592653589793",
             jsImpl: "Math.PI",
             example: "import Math\nprintln(to_string(Math.PI))"
+          },
+          {
+            name: "tan",
+            signature: "tan(rad: number): number",
+            description: "Returns the tangent of an angle in radians.",
+            typeLangImpl: "extern function tan(rad: number): number",
+            jsImpl: "Math.tan",
+            example: "import Math\nprintln(to_string(Math.tan(0)))"
+          },
+          {
+            name: "asin",
+            signature: "asin(x: number): number",
+            description: "Returns the arcsine of x in radians.",
+            typeLangImpl: "extern function asin(x: number): number",
+            jsImpl: "Math.asin",
+            example: "import Math\nprintln(to_string(Math.asin(1)))"
+          },
+          {
+            name: "acos",
+            signature: "acos(x: number): number",
+            description: "Returns the arccosine of x in radians.",
+            typeLangImpl: "extern function acos(x: number): number",
+            jsImpl: "Math.acos",
+            example: "import Math\nprintln(to_string(Math.acos(1)))"
+          },
+          {
+            name: "atan",
+            signature: "atan(x: number): number",
+            description: "Returns the arctangent of x in radians.",
+            typeLangImpl: "extern function atan(x: number): number",
+            jsImpl: "Math.atan",
+            example: "import Math\nprintln(to_string(Math.atan(1)))"
+          },
+          {
+            name: "hypot",
+            signature: "hypot(x: number, y: number): number",
+            description: "Returns sqrt(x*x + y*y) without intermediate overflow.",
+            typeLangImpl: "extern function hypot(x: number, y: number): number",
+            jsImpl: "Math.hypot",
+            example: "import Math\nprintln(to_string(Math.hypot(3, 4)))"
+          },
+          {
+            name: "clamp",
+            signature: "clamp(x: number, lo: number, hi: number): number",
+            description: "Constrains x to the inclusive range [lo, hi].",
+            typeLangImpl: "extern function clamp(x: number, lo: number, hi: number): number",
+            jsImpl: "(x, lo, hi) => (x < lo ? lo : x > hi ? hi : x)",
+            example: "import Math\nprintln(to_string(Math.clamp(12, 0, 10)))"
+          },
+          {
+            name: "lerp",
+            signature: "lerp(a: number, b: number, t: number): number",
+            description: "Linearly interpolates between a and b by factor t.",
+            typeLangImpl: "extern function lerp(a: number, b: number, t: number): number",
+            jsImpl: "(a, b, t) => a + (b - a) * t",
+            example: "import Math\nprintln(to_string(Math.lerp(0, 10, 0.25)))"
+          },
+          {
+            name: "sign",
+            signature: "sign(x: number): number",
+            description: "Returns -1, 0, or 1 indicating the sign of x.",
+            typeLangImpl: "extern function sign(x: number): number",
+            jsImpl: "Math.sign",
+            example: "import Math\nprintln(to_string(Math.sign(-5)))"
+          },
+          {
+            name: "trunc",
+            signature: "trunc(x: number): number",
+            description: "Truncates x toward zero by removing the fractional part.",
+            typeLangImpl: "extern function trunc(x: number): number",
+            jsImpl: "Math.trunc",
+            example: "import Math\nprintln(to_string(Math.trunc(-3.8)))"
+          },
+          {
+            name: "fract",
+            signature: "fract(x: number): number",
+            description: "Returns the fractional part x - floor(x) in [0, 1).",
+            typeLangImpl: "extern function fract(x: number): number",
+            jsImpl: "(x) => x - Math.floor(x)",
+            example: "import Math\nprintln(to_string(Math.fract(3.25)))"
+          },
+          {
+            name: "degToRad",
+            signature: "degToRad(deg: number): number",
+            description: "Converts degrees to radians.",
+            typeLangImpl: "extern function degToRad(deg: number): number",
+            jsImpl: "(d) => d * (Math.PI / 180)",
+            example: "import Math\nprintln(to_string(Math.degToRad(180)))"
+          },
+          {
+            name: "radToDeg",
+            signature: "radToDeg(rad: number): number",
+            description: "Converts radians to degrees.",
+            typeLangImpl: "extern function radToDeg(rad: number): number",
+            jsImpl: "(r) => r * (180 / Math.PI)",
+            example: "import Math\nprintln(to_string(Math.radToDeg(Math.PI)))"
+          },
+          {
+            name: "TAU",
+            signature: "TAU: number",
+            description: "Full circle constant 2 * PI (6.283185307179586).",
+            typeLangImpl: "export let TAU: number = 6.283185307179586",
+            jsImpl: "Math.PI * 2",
+            example: "import Math\nprintln(to_string(Math.TAU))"
           },
           {
             name: "E",
@@ -8033,7 +8165,19 @@ function buildInitialEnvTemplate() {
   mathEnv.vars.set("random", { kind: "fun", params: [], returnType: PRIM_NUMBER });
   mathEnv.vars.set("cos", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("sin", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("tan", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("asin", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("acos", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("atan", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("atan2", { kind: "fun", params: [{ name: "y", type: PRIM_NUMBER }, { name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("hypot", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }, { name: "y", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("clamp", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }, { name: "lo", type: PRIM_NUMBER }, { name: "hi", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("lerp", { kind: "fun", params: [{ name: "a", type: PRIM_NUMBER }, { name: "b", type: PRIM_NUMBER }, { name: "t", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("sign", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("trunc", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("fract", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("degToRad", { kind: "fun", params: [{ name: "deg", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
+  mathEnv.vars.set("radToDeg", { kind: "fun", params: [{ name: "rad", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("log", { kind: "fun", params: [{ name: "x", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("bitwise_and", { kind: "fun", params: [{ name: "a", type: PRIM_NUMBER }, { name: "b", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("bitwise_or", { kind: "fun", params: [{ name: "a", type: PRIM_NUMBER }, { name: "b", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
@@ -8042,6 +8186,7 @@ function buildInitialEnvTemplate() {
   mathEnv.vars.set("bitwise_shl", { kind: "fun", params: [{ name: "a", type: PRIM_NUMBER }, { name: "b", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("bitwise_shr", { kind: "fun", params: [{ name: "a", type: PRIM_NUMBER }, { name: "b", type: PRIM_NUMBER }], returnType: PRIM_NUMBER });
   mathEnv.vars.set("PI", PRIM_NUMBER);
+  mathEnv.vars.set("TAU", PRIM_NUMBER);
   mathEnv.vars.set("E", PRIM_NUMBER);
   for (const name of Array.from(mathEnv.vars.keys())) mathEnv.exports.add(name);
   registerStdModule("Math", mathEnv);
@@ -19606,7 +19751,27 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   mathEnv.vars.set("random", () => Math.random());
   mathEnv.vars.set("cos", (x) => Math.cos(Number(x)));
   mathEnv.vars.set("sin", (x) => Math.sin(Number(x)));
+  mathEnv.vars.set("tan", (x) => Math.tan(Number(x)));
+  mathEnv.vars.set("asin", (x) => Math.asin(Number(x)));
+  mathEnv.vars.set("acos", (x) => Math.acos(Number(x)));
+  mathEnv.vars.set("atan", (x) => Math.atan(Number(x)));
   mathEnv.vars.set("atan2", (y, x) => Math.atan2(Number(y), Number(x)));
+  mathEnv.vars.set("hypot", (x, y) => Math.hypot(Number(x), Number(y)));
+  mathEnv.vars.set("clamp", (x, lo, hi) => {
+    const v = Number(x);
+    const l = Number(lo);
+    const h = Number(hi);
+    return v < l ? l : v > h ? h : v;
+  });
+  mathEnv.vars.set("lerp", (a, b, t) => Number(a) + (Number(b) - Number(a)) * Number(t));
+  mathEnv.vars.set("sign", (x) => Math.sign(Number(x)));
+  mathEnv.vars.set("trunc", (x) => Math.trunc(Number(x)));
+  mathEnv.vars.set("fract", (x) => {
+    const v = Number(x);
+    return v - Math.floor(v);
+  });
+  mathEnv.vars.set("degToRad", (deg) => Number(deg) * (Math.PI / 180));
+  mathEnv.vars.set("radToDeg", (rad) => Number(rad) * (180 / Math.PI));
   mathEnv.vars.set("log", (x) => Math.log(Number(x)));
   mathEnv.vars.set("bitwise_and", (a, b) => Number(a) & Number(b));
   mathEnv.vars.set("bitwise_or", (a, b) => Number(a) | Number(b));
@@ -19615,6 +19780,8 @@ function createInitialRuntimeEnv(stdout, options = {}) {
   mathEnv.vars.set("bitwise_shl", (a, b) => Number(a) << Number(b));
   mathEnv.vars.set("bitwise_shr", (a, b) => Number(a) >> Number(b));
   mathEnv.vars.set("PI", Math.PI);
+  mathEnv.vars.set("TAU", Math.PI * 2);
+  mathEnv.vars.set("E", Math.E);
   for (const name of mathEnv.vars.keys()) mathEnv.exports.add(name);
   registerStdModule("Math", mathEnv);
   const arrayEnv = {
@@ -22514,7 +22681,7 @@ var init_terminal = __esm({
 var TYPELANG_VERSION;
 var init_version = __esm({
   "src/lang/version.ts"() {
-    TYPELANG_VERSION = "0.11.0";
+    TYPELANG_VERSION = "0.12.0";
   }
 });
 
@@ -24253,6 +24420,18 @@ var init_core_codegen_llvm = __esm({
           "declare double @Math_sin(double)",
           "declare double @Math_cos(double)",
           "declare double @Math_round(double)",
+          "declare double @Math_tan(double)",
+          "declare double @Math_asin(double)",
+          "declare double @Math_acos(double)",
+          "declare double @Math_atan(double)",
+          "declare double @Math_hypot(double, double)",
+          "declare double @Math_clamp(double, double, double)",
+          "declare double @Math_lerp(double, double, double)",
+          "declare double @Math_sign(double)",
+          "declare double @Math_trunc(double)",
+          "declare double @Math_fract(double)",
+          "declare double @Math_degToRad(double)",
+          "declare double @Math_radToDeg(double)",
           "declare double @parse_int(ptr)",
           "declare double @parse_float(ptr)",
           "declare double @time_now()",
@@ -24708,6 +24887,18 @@ var init_core_codegen_llvm = __esm({
           "Math_sin",
           "Math_cos",
           "Math_round",
+          "Math_tan",
+          "Math_asin",
+          "Math_acos",
+          "Math_atan",
+          "Math_hypot",
+          "Math_clamp",
+          "Math_lerp",
+          "Math_sign",
+          "Math_trunc",
+          "Math_fract",
+          "Math_degToRad",
+          "Math_radToDeg",
           "String_charCodeAt",
           "String_fromCharCode",
           "OS_args",
@@ -25239,7 +25430,7 @@ var init_core_codegen_llvm = __esm({
             return { type: "double", kind: "number" };
           case "e_var": {
             if (varTypes?.has(expr.name)) return varTypes.get(expr.name);
-            if (expr.name === "Math_PI") return { type: "double", kind: "number" };
+            if (expr.name === "Math_PI" || expr.name === "Math_TAU" || expr.name === "Math_E") return { type: "double", kind: "number" };
             if (expr.name === "Path_sep") return { type: "ptr", kind: "string" };
             if (expr.name in RAYLIB_COLOR_CONSTANTS) return { type: "ptr", kind: "string" };
             if (expr.name in RAYLIB_KEY_CONSTANTS) return { type: "double", kind: "number" };
@@ -25468,6 +25659,30 @@ var init_core_codegen_llvm = __esm({
                 "cos",
                 "Math_round",
                 "round",
+                "Math_tan",
+                "tan",
+                "Math_asin",
+                "asin",
+                "Math_acos",
+                "acos",
+                "Math_atan",
+                "atan",
+                "Math_hypot",
+                "hypot",
+                "Math_clamp",
+                "clamp",
+                "Math_lerp",
+                "lerp",
+                "Math_sign",
+                "sign",
+                "Math_trunc",
+                "trunc",
+                "Math_fract",
+                "fract",
+                "Math_degToRad",
+                "degToRad",
+                "Math_radToDeg",
+                "radToDeg",
                 "Math_bitwise_and",
                 "Math_bitwise_or",
                 "Math_bitwise_xor",
@@ -26044,6 +26259,12 @@ var init_core_codegen_llvm = __esm({
             }
             if (expr.name === "Math_PI") {
               return { reg: String(Math.PI), type: "double", kind: "number" };
+            }
+            if (expr.name === "Math_TAU") {
+              return { reg: String(Math.PI * 2), type: "double", kind: "number" };
+            }
+            if (expr.name === "Math_E") {
+              return { reg: String(Math.E), type: "double", kind: "number" };
             }
             if (expr.name === "Path_sep") {
               return this.emitStringPtr("/", lines);
@@ -27344,6 +27565,18 @@ var init_core_codegen_llvm = __esm({
           Math_floor: { sym: "Math_floor", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
           Math_ceil: { sym: "Math_ceil", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
           Math_round: { sym: "Math_round", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_tan: { sym: "Math_tan", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_asin: { sym: "Math_asin", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_acos: { sym: "Math_acos", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_atan: { sym: "Math_atan", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_hypot: { sym: "Math_hypot", params: ["double", "double"], paramKinds: ["number", "number"], ret: "double", retKind: "number" },
+          Math_clamp: { sym: "Math_clamp", params: ["double", "double", "double"], paramKinds: ["number", "number", "number"], ret: "double", retKind: "number" },
+          Math_lerp: { sym: "Math_lerp", params: ["double", "double", "double"], paramKinds: ["number", "number", "number"], ret: "double", retKind: "number" },
+          Math_sign: { sym: "Math_sign", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_trunc: { sym: "Math_trunc", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_fract: { sym: "Math_fract", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_degToRad: { sym: "Math_degToRad", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
+          Math_radToDeg: { sym: "Math_radToDeg", params: ["double"], paramKinds: ["number"], ret: "double", retKind: "number" },
           Some: { sym: "Option_Some", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
           Option_Some: { sym: "Option_Some", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
           Ok: { sym: "Result_Ok", params: ["ptr"], paramKinds: ["any"], ret: "ptr", retKind: "adt" },
@@ -27622,12 +27855,28 @@ var init_core_codegen_llvm = __esm({
             lines.push(`  ${reg} = call double @llvm.pow.f64(double ${aRes.reg}, double ${bRes.reg})`);
             return { reg, type: "double", kind: "number" };
           }
-          if ((name === "Math_min" || name === "min" || name === "Math_max" || name === "max" || name === "Math_atan2" || name === "atan2") && args.length >= 2) {
+          if ((name === "Math_min" || name === "min" || name === "Math_max" || name === "max" || name === "Math_atan2" || name === "atan2" || name === "Math_hypot" || name === "hypot") && args.length >= 2) {
             const canonical = name.startsWith("Math_") ? name : `Math_${name}`;
             const aRes = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
             const bRes = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
             const reg = this.nextReg();
             lines.push(`  ${reg} = call double @${canonical}(double ${aRes.reg}, double ${bRes.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if ((name === "Math_clamp" || name === "clamp" || name === "Math_lerp" || name === "lerp") && args.length >= 3) {
+            const canonical = name.startsWith("Math_") ? name : `Math_${name}`;
+            const aRes = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const bRes = this.ensureDouble(this.compileExpr(args[1], env, lines), lines);
+            const cRes = this.ensureDouble(this.compileExpr(args[2], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @${canonical}(double ${aRes.reg}, double ${bRes.reg}, double ${cRes.reg})`);
+            return { reg, type: "double", kind: "number" };
+          }
+          if ((name === "Math_tan" || name === "tan" || name === "Math_asin" || name === "asin" || name === "Math_acos" || name === "acos" || name === "Math_atan" || name === "atan" || name === "Math_sign" || name === "sign" || name === "Math_trunc" || name === "trunc" || name === "Math_fract" || name === "fract" || name === "Math_degToRad" || name === "degToRad" || name === "Math_radToDeg" || name === "radToDeg") && args.length >= 1) {
+            const canonical = name.startsWith("Math_") ? name : `Math_${name}`;
+            const aRes = this.ensureDouble(this.compileExpr(args[0], env, lines), lines);
+            const reg = this.nextReg();
+            lines.push(`  ${reg} = call double @${canonical}(double ${aRes.reg})`);
             return { reg, type: "double", kind: "number" };
           }
           if ((name === "Math_log" || name === "log") && args.length >= 1) {
@@ -32608,6 +32857,52 @@ var init_llvm_interpreter = __esm({
           case "Math_atan2":
           case "atan2":
             return { handled: true, value: Math.atan2(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Math_tan":
+          case "tan":
+            return { handled: true, value: Math.tan(this.unboxNumber(args[0])) };
+          case "Math_asin":
+          case "asin":
+            return { handled: true, value: Math.asin(this.unboxNumber(args[0])) };
+          case "Math_acos":
+          case "acos":
+            return { handled: true, value: Math.acos(this.unboxNumber(args[0])) };
+          case "Math_atan":
+          case "atan":
+            return { handled: true, value: Math.atan(this.unboxNumber(args[0])) };
+          case "Math_hypot":
+          case "hypot":
+            return { handled: true, value: Math.hypot(this.unboxNumber(args[0]), this.unboxNumber(args[1])) };
+          case "Math_clamp":
+          case "clamp": {
+            const x = this.unboxNumber(args[0]);
+            const lo = this.unboxNumber(args[1]);
+            const hi = this.unboxNumber(args[2]);
+            return { handled: true, value: x < lo ? lo : x > hi ? hi : x };
+          }
+          case "Math_lerp":
+          case "lerp": {
+            const a = this.unboxNumber(args[0]);
+            const b = this.unboxNumber(args[1]);
+            const t = this.unboxNumber(args[2]);
+            return { handled: true, value: a + (b - a) * t };
+          }
+          case "Math_sign":
+          case "sign":
+            return { handled: true, value: Math.sign(this.unboxNumber(args[0])) };
+          case "Math_trunc":
+          case "trunc":
+            return { handled: true, value: Math.trunc(this.unboxNumber(args[0])) };
+          case "Math_fract":
+          case "fract": {
+            const x = this.unboxNumber(args[0]);
+            return { handled: true, value: x - Math.floor(x) };
+          }
+          case "Math_degToRad":
+          case "degToRad":
+            return { handled: true, value: this.unboxNumber(args[0]) * (Math.PI / 180) };
+          case "Math_radToDeg":
+          case "radToDeg":
+            return { handled: true, value: this.unboxNumber(args[0]) * (180 / Math.PI) };
           case "Math_bitwise_and":
             return { handled: true, value: this.unboxNumber(args[0]) & this.unboxNumber(args[1]) };
           case "Math_bitwise_or":
@@ -33533,6 +33828,18 @@ var init_core_codegen_c = __esm({
       "Math_sin",
       "Math_cos",
       "Math_round",
+      "Math_tan",
+      "Math_asin",
+      "Math_acos",
+      "Math_atan",
+      "Math_hypot",
+      "Math_clamp",
+      "Math_lerp",
+      "Math_sign",
+      "Math_trunc",
+      "Math_fract",
+      "Math_degToRad",
+      "Math_radToDeg",
       "Math_bitwise_and",
       "Math_bitwise_or",
       "Math_bitwise_xor",
@@ -34027,6 +34334,12 @@ ${lines.join("\n")}
             if (expr.name === "Math_PI") {
               return this.emitTempExpr("_tl_box_double(3.14159265358979323846)", lines, indent);
             }
+            if (expr.name === "Math_TAU") {
+              return this.emitTempExpr("_tl_box_double(6.28318530717958647692)", lines, indent);
+            }
+            if (expr.name === "Math_E") {
+              return this.emitTempExpr("_tl_box_double(2.71828182845904523536)", lines, indent);
+            }
             if (expr.name === "Path_sep") {
               return this.emitTempExpr('(void*)"/"', lines, indent);
             }
@@ -34314,6 +34627,18 @@ ${body}
           Math_floor: { params: ["double"], call: (a) => `Math_floor(${a[0]})`, ret: "double" },
           Math_ceil: { params: ["double"], call: (a) => `Math_ceil(${a[0]})`, ret: "double" },
           Math_round: { params: ["double"], call: (a) => `Math_round(${a[0]})`, ret: "double" },
+          Math_tan: { params: ["double"], call: (a) => `Math_tan(${a[0]})`, ret: "double" },
+          Math_asin: { params: ["double"], call: (a) => `Math_asin(${a[0]})`, ret: "double" },
+          Math_acos: { params: ["double"], call: (a) => `Math_acos(${a[0]})`, ret: "double" },
+          Math_atan: { params: ["double"], call: (a) => `Math_atan(${a[0]})`, ret: "double" },
+          Math_hypot: { params: ["double", "double"], call: (a) => `Math_hypot(${a[0]}, ${a[1]})`, ret: "double" },
+          Math_clamp: { params: ["double", "double", "double"], call: (a) => `Math_clamp(${a[0]}, ${a[1]}, ${a[2]})`, ret: "double" },
+          Math_lerp: { params: ["double", "double", "double"], call: (a) => `Math_lerp(${a[0]}, ${a[1]}, ${a[2]})`, ret: "double" },
+          Math_sign: { params: ["double"], call: (a) => `Math_sign(${a[0]})`, ret: "double" },
+          Math_trunc: { params: ["double"], call: (a) => `Math_trunc(${a[0]})`, ret: "double" },
+          Math_fract: { params: ["double"], call: (a) => `Math_fract(${a[0]})`, ret: "double" },
+          Math_degToRad: { params: ["double"], call: (a) => `Math_degToRad(${a[0]})`, ret: "double" },
+          Math_radToDeg: { params: ["double"], call: (a) => `Math_radToDeg(${a[0]})`, ret: "double" },
           Option_Some: { params: ["void*"], call: (a) => `Option_Some(${a[0]})`, ret: "void*" },
           Result_Ok: { params: ["void*"], call: (a) => `Result_Ok(${a[0]})`, ret: "void*" },
           Result_Err: { params: ["void*"], call: (a) => `Result_Err(${a[0]})`, ret: "void*" },
@@ -34506,6 +34831,30 @@ ${body}
           "cos",
           "Math_round",
           "round",
+          "Math_tan",
+          "tan",
+          "Math_asin",
+          "asin",
+          "Math_acos",
+          "acos",
+          "Math_atan",
+          "atan",
+          "Math_hypot",
+          "hypot",
+          "Math_clamp",
+          "clamp",
+          "Math_lerp",
+          "lerp",
+          "Math_sign",
+          "sign",
+          "Math_trunc",
+          "trunc",
+          "Math_fract",
+          "fract",
+          "Math_degToRad",
+          "degToRad",
+          "Math_radToDeg",
+          "radToDeg",
           "Math_bitwise_and",
           "Math_bitwise_or",
           "Math_bitwise_xor",
@@ -35032,6 +35381,42 @@ ${body}
           case "Math_round":
           case "round":
             return this.emitTempExpr(`_tl_box_double(Math_round(${d(0)}))`, lines, indent);
+          case "Math_tan":
+          case "tan":
+            return this.emitTempExpr(`_tl_box_double(Math_tan(${d(0)}))`, lines, indent);
+          case "Math_asin":
+          case "asin":
+            return this.emitTempExpr(`_tl_box_double(Math_asin(${d(0)}))`, lines, indent);
+          case "Math_acos":
+          case "acos":
+            return this.emitTempExpr(`_tl_box_double(Math_acos(${d(0)}))`, lines, indent);
+          case "Math_atan":
+          case "atan":
+            return this.emitTempExpr(`_tl_box_double(Math_atan(${d(0)}))`, lines, indent);
+          case "Math_hypot":
+          case "hypot":
+            return this.emitTempExpr(`_tl_box_double(Math_hypot(${d(0)}, ${d(1)}))`, lines, indent);
+          case "Math_clamp":
+          case "clamp":
+            return this.emitTempExpr(`_tl_box_double(Math_clamp(${d(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+          case "Math_lerp":
+          case "lerp":
+            return this.emitTempExpr(`_tl_box_double(Math_lerp(${d(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+          case "Math_sign":
+          case "sign":
+            return this.emitTempExpr(`_tl_box_double(Math_sign(${d(0)}))`, lines, indent);
+          case "Math_trunc":
+          case "trunc":
+            return this.emitTempExpr(`_tl_box_double(Math_trunc(${d(0)}))`, lines, indent);
+          case "Math_fract":
+          case "fract":
+            return this.emitTempExpr(`_tl_box_double(Math_fract(${d(0)}))`, lines, indent);
+          case "Math_degToRad":
+          case "degToRad":
+            return this.emitTempExpr(`_tl_box_double(Math_degToRad(${d(0)}))`, lines, indent);
+          case "Math_radToDeg":
+          case "radToDeg":
+            return this.emitTempExpr(`_tl_box_double(Math_radToDeg(${d(0)}))`, lines, indent);
           case "Math_bitwise_and":
             return this.emitTempExpr(`_tl_box_double(Math_bitwise_and(${d(0)}, ${d(1)}))`, lines, indent);
           case "Math_bitwise_or":
@@ -38560,7 +38945,19 @@ var init_codegen_js = __esm({
           "  random: Math.random,",
           "  cos: Math.cos,",
           "  sin: Math.sin,",
+          "  tan: Math.tan,",
+          "  asin: Math.asin,",
+          "  acos: Math.acos,",
+          "  atan: Math.atan,",
           "  atan2: Math.atan2,",
+          "  hypot: Math.hypot,",
+          "  clamp: (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x),",
+          "  lerp: (a, b, t) => a + (b - a) * t,",
+          "  sign: Math.sign,",
+          "  trunc: Math.trunc,",
+          "  fract: (x) => x - Math.floor(x),",
+          "  degToRad: (d) => d * (Math.PI / 180),",
+          "  radToDeg: (r) => r * (180 / Math.PI),",
           "  log: Math.log,",
           "  bitwise_and: (a, b) => Number(a) & Number(b),",
           "  bitwise_or: (a, b) => Number(a) | Number(b),",
@@ -38568,11 +38965,16 @@ var init_codegen_js = __esm({
           "  bitwise_not: (x) => ~Number(x),",
           "  bitwise_shl: (a, b) => Number(a) << Number(b),",
           "  bitwise_shr: (a, b) => Number(a) >> Number(b),",
-          "  PI: Math.PI",
+          "  PI: Math.PI,",
+          "  TAU: Math.PI * 2,",
+          "  E: Math.E",
           "};",
           "const Math$sqrt = $Math.sqrt, Math$abs = $Math.abs, Math$floor = $Math.floor, Math$ceil = $Math.ceil;",
           "const Math$round = $Math.round, Math$min = $Math.min, Math$max = $Math.max, Math$pow = $Math.pow, Math$random = $Math.random;",
-          "const Math$cos = $Math.cos, Math$sin = $Math.sin, Math$atan2 = $Math.atan2, Math$log = $Math.log, Math$PI = $Math.PI;",
+          "const Math$cos = $Math.cos, Math$sin = $Math.sin, Math$tan = $Math.tan, Math$asin = $Math.asin, Math$acos = $Math.acos, Math$atan = $Math.atan;",
+          "const Math$atan2 = $Math.atan2, Math$hypot = $Math.hypot, Math$clamp = $Math.clamp, Math$lerp = $Math.lerp, Math$sign = $Math.sign;",
+          "const Math$trunc = $Math.trunc, Math$fract = $Math.fract, Math$degToRad = $Math.degToRad, Math$radToDeg = $Math.radToDeg;",
+          "const Math$log = $Math.log, Math$PI = $Math.PI, Math$TAU = $Math.TAU, Math$E = $Math.E;",
           "const Math$bitwise_and = $Math.bitwise_and, Math$bitwise_or = $Math.bitwise_or, Math$bitwise_xor = $Math.bitwise_xor;",
           "const Math$bitwise_not = $Math.bitwise_not, Math$bitwise_shl = $Math.bitwise_shl, Math$bitwise_shr = $Math.bitwise_shr;",
           "",
@@ -72521,7 +72923,7 @@ Pipeline stages: **Lexer \u2192 Parser \u2192 Module Resolver \u2192 Type Checke
 11. **Trailing commas in imports or record types:** omit trailing commas in \`import { a, b }\` and \`type Rec = { x: number, y: number }\`.
 12. **\`switch\` is expression-based:** write \`return switch (x) { case 1: "one" default: "other" }\` without \`return\` or \`;\` inside arms.
 13. **Mutable record fields:** declare fields you reassign with \`mut\` (e.g., \`type Cam = { mut x: number, mut y: number }\`).
-14. **Avoid shadowing stdlib filenames:** do not name a local file \`math.tl\` (use \`vec.tl\`), and note \`Math.tan\` is not built-in (\`Math.sin(a) / Math.cos(a)\`).
+14. **Avoid shadowing stdlib filenames:** do not name a local file \`math.tl\` (use \`vec.tl\`).
 
 ---
 

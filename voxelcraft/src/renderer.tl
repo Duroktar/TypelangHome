@@ -557,6 +557,14 @@ export function renderHud(
     Raylib.drawText("WASD Move | Drag/Arrows Look | L/R Click Edit | Q/E Block | Tab Debug", 20, screenH - 30, 11, "#cbd5e1");
   }
 
+  // Transient Save/Load feedback toast
+  if (cfg.saveStatusTimer > 0.0 && cfg.saveStatus != "") {
+    let toastW = Raylib.measureText(cfg.saveStatus, 13) + 28;
+    let toastX = (screenW - toastW) * 0.5;
+    Raylib.drawRectangleRounded(toastX, 16, toastW, 30, 0.25, "rgba(16, 185, 129, 0.85)");
+    Raylib.drawText(cfg.saveStatus, toastX + 14, 24, 13, "#f8fafc");
+  }
+
   // Targeted block readout near crosshair
   match (hitOpt) {
     Some(hit) => {

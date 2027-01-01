@@ -33,29 +33,48 @@ Scaffolded directly by dogfooding `typelang init --yes --name voxelcraft`.
     - `node ../bin/typelang.js run` — initializes cleanly in headless eval mode.
     - `node ../bin/typelang.js build --target native --backend c` — compiles cleanly with `gcc`.
     - Headless native run (`TL_HEADLESS=1 TL_HEADLESS_FRAMES=3 TL_SAVE_FRAME=...`) — rendered valid 960x540 P6 PPM visually inspected (rolling hills, grass/dirt/stone/brick/wood/glass/leaves, starter cottage, horizon fog, unclipped ImGui title menu).
+- [x] **Stdlib `Math` Expansion & C11 Header Fix (`v0.12.0`)**
+  - Added `Math.tan`, `asin`, `acos`, `atan`, `hypot`, `clamp`, `lerp`, `sign`, `trunc`, `fract`, `degToRad`, `radToDeg`, and `TAU` (plus fixed `Math.E` across backends) in checker, evaluator, JS codegen, LLVM IR codegen/interpreter, Core C11 codegen, `runtime/tl_llvm_runtime.c`, `runtime/tl_llvm_runtime.h`, and docs.
+  - Caught and fixed missing prototypes in `runtime/tl_llvm_runtime.h` that caused implicit `int` return ABI corruption in C11 native builds. Verified 3-way parity (`JS === LLVM === C`) across all 18 checks.
+- [x] **Milestone 2 — Gameplay & Feel (Complete & Verified)**
+  - Added `src/physics.tl`: axis-separated (`X -> Z -> Y`) AABB collision, gravity, jumping, safety floor guard, and footstep timer; toggled via Free Fly / Gravity in the Inspector.
+  - Added `src/audio.tl`: procedural sound cues via `Raylib.playSound` for breaking, placing, jumping, footsteps, and saving/loading (toggleable in Inspector).
+  - Refactored `src/vec.tl` and `src/noise.tl` to delegate directly to the new `Math.*` stdlib APIs.
+- [x] **Milestone 3 — World Persistence (Complete & Verified)**
+  - Added `src/storage.tl`: `FS` + `JSON` save/load storing world config, player pose, and deduplicated block edit deltas (`voxelcraft_save.json` with `.tmp` backup write).
+  - Wired `Load Save`, `Save World`, `Load World`, edit counts, and transient HUD toast feedback across `src/ui.tl`, `src/renderer.tl`, and `src/main.tl`.
+  - Tightened Title ImGui window height to `252px` for balanced spacing and zero clipping.
+  - Verified:
+    - `env -C voxelcraft node ../bin/typelang.js check --strict` — 0 errors (13 files).
+    - `env -C voxelcraft node ../bin/typelang.js build --target native --backend c` — compiled cleanly with `gcc` (`7.33s`).
+    - Headless native 3-frame `TL_SAVE_FRAME` screenshot visually inspected (crisp sky gradient, fog, cottage, hills, trees, balanced ImGui title panel).
+    - `storage.tl` save/load round-trip verified in both evaluator and native C11 (`saved=true`, `exists=true`, `dedupCount=2`, `seed=4242`, `preset=1`, `b_air=0`, `b_brick=10`, `log2=2`).
+    - Known upstream note: `typelang run` (LLVM VM default) returned `null` for `a.length` on an array bound inside `match (Some(a))` (`Array.len(a)` and `--engine=js` and native C11 all return the true length).
 
 ## Module Contracts
 
 | Module | Responsibility | Key Exports |
 | --- | --- | --- |
-| `@/vec` | Vectors, scalars, `tanNum`, color hex & fog | `Vec3`, `shadeAndFogHex`, `clamp`, `lerp`, `tanNum` |
+| `@/vec` | Vectors, scalars (`Math.*` wrappers), color hex & fog | `Vec3`, `shadeAndFogHex`, `clamp`, `lerp`, `degToRad`, `tanNum` |
 | `@/blocks` | Block & face GADTs + numeric IDs | `BlockKind`, `FaceDir`, `blockFromId`, `blockToId`, `hotbarBlockId` |
-| `@/noise` | Seeded noise / fBM | `hash2i`, `valueNoise2D`, `fbm2D` |
+| `@/noise` | Seeded noise / fBM (`Math.fract`) | `hash2i`, `valueNoise2D`, `fbm2D` |
 | `@/types` | Domain GADTs & state records | `AppMode`, `TerrainPreset`, `CameraState`, `WorldConfig`, `DebugSettings`, `FrameStats`, `RayHit` |
 | `@/world` | Flat chunks & terrain generation | `Chunk`, `World`, `getBlockSafe`, `getBlockId`, `setBlockId`, `generateWorld`, `findSurfaceY` |
 | `@/mesher` | Hidden-face culling | `meshChunk`, `remeshDirtyChunks`, `countDirtyChunks` |
 | `@/raycast` | 3D DDA raycast | `raycastVoxel` |
-| `@/renderer` | Software 3D rasterizer & HUD | `renderWorldScene`, `renderHud`, `cameraForward`, `cameraRight`, `createRenderBuffers` |
+| `@/physics` | AABB collision, gravity, jumping, footsteps | `aabbOverlapsSolid`, `stepPlayerPhysics` |
+| `@/audio` | Procedural `Raylib.playSound` cues | `playBreakSound`, `playPlaceSound`, `playJumpSound`, `playStepSound`, `playSaveSound` |
+| `@/storage` | `FS` + `JSON` save/load & deduplicated edit log | `SAVE_PATH`, `EditLog`, `SavePayload`, `saveWorldToDisk`, `loadWorldFromDisk`, `applySavedEdits` |
+| `@/renderer` | Software 3D rasterizer, HUD & save/load toast | `renderWorldScene`, `renderHud`, `cameraForward`, `cameraRight`, `createRenderBuffers` |
 | `@/ui` | ImGui menus & inspector | `renderImGuiOverlays`, `UIActions` |
 
-## Future Milestones (Post-M1 Roadmap)
+## Future Milestones (Post-M3 Roadmap)
 
-- **Milestone 2 — Gameplay & Feel**: AABB player collider + gravity/jump toggle, subtle footstep/break/place sound via `Raylib.playSound`, block break crack animation.
-- **Milestone 3 — Persistence**: Save/load edited chunks, player position, and seed using `FS` + `JSON` stdlib modules with atomic save files.
-- **Milestone 4 — Visuals & Performance**: Per-vertex ambient occlusion, greedy face merging, dynamic day/night sun cycle, multi-biome terrain blending.
+- **Milestone 4 — Visuals & Performance**: Per-vertex ambient occlusion, greedy face merging, dynamic day/night sun cycle, multi-biome terrain blending, block-break crack animation.
+- **Milestone 5 — Gameplay Depth**: Crafting/inventory slots, day/night lighting mood presets, named save slots, optional minimap overlay.
 
 ## Resume Instructions
 
 1. Read `AGENTS.md` and `docs/TYPELANG_REFERENCE.md`.
 2. Run `typelang check --strict` and `typelang build --target native --backend c -o voxelcraft_app`.
-3. Pick up Milestone 2 from the roadmap above.
+3. Pick up Milestone 4 from the roadmap above.

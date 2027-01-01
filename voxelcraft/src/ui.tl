@@ -22,7 +22,9 @@ export type UIActions = {
   mut resumePlay: boolean,
   mut goTitle: boolean,
   mut regenerateWorld: boolean,
-  mut resetCamera: boolean
+  mut resetCamera: boolean,
+  mut saveWorld: boolean,
+  mut loadWorld: boolean
 };
 
 export function emptyUIActions(): UIActions {
@@ -32,6 +34,8 @@ export function emptyUIActions(): UIActions {
     goTitle: false,
     regenerateWorld: false,
     resetCamera: false,
+    saveWorld: false,
+    loadWorld: false
   };
 }
 
@@ -43,6 +47,8 @@ export function renderImGuiOverlays(
   cam: CameraState,
   stats: FrameStats,
   fpsHistory: number[],
+  editCount: number,
+  saveExists: boolean,
   screenW: number,
   screenH: number
 ): UIActions {
@@ -55,7 +61,7 @@ export function renderImGuiOverlays(
   match (mode) {
     Title => {
       let winW = 332;
-      let winH = 292;
+      let winH = 252;
       let winX = 24;
       let winY = (screenH - winH) * 0.5;
       if (ImGui.begin("VOXELCRAFT", winX, winY, winW, winH)) {
@@ -74,23 +80,38 @@ export function renderImGuiOverlays(
           wCfg.seed = ((wCfg.seed * 17 + 131) % 9990) + 1;
           actions.regenerateWorld = true;
         }
+        if (saveExists) {
+          ImGui.sameLine(8);
+          if (ImGui.smallButton("Load Save")) {
+            actions.loadWorld = true;
+          }
+        }
         ImGui.separator();
-        ImGui.textDisabled("WASD Move | Space/Shift Fly");
+        ImGui.textDisabled("WASD Move | Space/Shift Fly/Jump");
         ImGui.textDisabled("Drag/Arrows Look | Click Edit");
         ImGui.textDisabled("Q/E Block | Tab Inspector");
       }
       ImGui.end();
     }
     Paused => {
-      let winW = 280;
-      let winH = 220;
+      let winW = 286;
+      let winH = 270;
       let winX = (screenW - winW) * 0.5;
       let winY = (screenH - winH) * 0.5;
       if (ImGui.begin("Paused", winX, winY, winW, winH)) {
         ImGui.textColored(concat("Preset: ", presetName(presetFromIdx(wCfg.presetIdx))), "#94a3b8");
+        ImGui.textDisabled(concat("Edits recorded: ", to_string(editCount)));
         ImGui.separator();
         if (ImGui.coloredButton("Resume Game", "#10b981")) {
           actions.resumePlay = true;
+        }
+        ImGui.spacing(4);
+        if (ImGui.button("Save World")) {
+          actions.saveWorld = true;
+        }
+        ImGui.sameLine(8);
+        if (ImGui.button("Load World")) {
+          actions.loadWorld = true;
         }
         ImGui.spacing(4);
         if (ImGui.button("Regenerate World")) {
@@ -98,10 +119,10 @@ export function renderImGuiOverlays(
           actions.resumePlay = true;
         }
         ImGui.spacing(4);
-        if (ImGui.button("Reset Camera")) {
+        if (ImGui.smallButton("Reset Camera")) {
           actions.resetCamera = true;
         }
-        ImGui.spacing(4);
+        ImGui.sameLine(8);
         if (ImGui.smallButton("Title Screen")) {
           actions.goTitle = true;
         }
@@ -110,7 +131,7 @@ export function renderImGuiOverlays(
     }
     Playing => {
       if (dbg.showOverlay) {
-        if (ImGui.begin("VoxelCraft Inspector", 14, 14, 276, 368)) {
+        if (ImGui.begin("VoxelCraft Inspector", 14, 14, 286, 404)) {
           dbg.activeTab = ImGui.tabBar("dbg_tabs", tabs, dbg.activeTab);
           ImGui.separator();
 
@@ -122,6 +143,7 @@ export function renderImGuiOverlays(
             ImGui.labelText("Drawn Quads", to_string(stats.drawnQuads));
             ImGui.labelText("Visible Faces", to_string(stats.visibleFaces));
             ImGui.labelText("Culled Faces", to_string(stats.culledFaces));
+            ImGui.labelText("Block Edits", to_string(editCount));
             ImGui.labelText("Chunks", concat(to_string(stats.totalChunks), concat(" (", concat(to_string(stats.dirtyChunks), " dirty)"))));
             let px = Math.floor(cam.x * 10) / 10;
             let py = Math.floor(cam.y * 10) / 10;
@@ -138,15 +160,26 @@ export function renderImGuiOverlays(
             dbg.renderDistance = ImGui.sliderFloat("Render Dist", dbg.renderDistance, 14.0, 48.0);
             dbg.wireframe = ImGui.checkbox("Wireframe", dbg.wireframe);
             dbg.showStatsHud = ImGui.checkbox("Stats HUD", dbg.showStatsHud);
+            dbg.soundEnabled = ImGui.checkbox("Sound FX", dbg.soundEnabled);
             ImGui.spacing(4);
-            if (ImGui.coloredButton("Regenerate", "#0ea5e9")) {
+            if (ImGui.coloredButton("Save", "#10b981")) {
+              actions.saveWorld = true;
+            }
+            ImGui.sameLine(8);
+            if (ImGui.button("Load")) {
+              actions.loadWorld = true;
+            }
+            ImGui.sameLine(8);
+            if (ImGui.smallButton("Regen")) {
               actions.regenerateWorld = true;
             }
           } else {
             cam.fov = ImGui.sliderFloat("FOV", cam.fov, 45.0, 95.0);
             cam.moveSpeed = ImGui.sliderFloat("Move Speed", cam.moveSpeed, 3.0, 22.0);
             cam.sensitivity = ImGui.sliderFloat("Look Sens", cam.sensitivity, 0.002, 0.014);
-            cam.flyMode = ImGui.checkbox("Free Fly", cam.flyMode);
+            cam.flyMode = ImGui.checkbox("Free Fly (off = Gravity)", cam.flyMode);
+            dbg.soundEnabled = ImGui.checkbox("Sound FX", dbg.soundEnabled);
+            ImGui.labelText("Mode", if (cam.flyMode) "Creative Fly" else if (cam.onGround) "Walk (Ground)" else "Walk (Air)");
             ImGui.spacing(6);
             if (ImGui.button("Reset Spawn")) {
               actions.resetCamera = true;

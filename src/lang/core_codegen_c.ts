@@ -35,6 +35,8 @@ const BUILTIN_C_SYMBOLS = new Set([
   'printf', 'puts', 'malloc', 'free', 'strlen', 'strcpy', 'strcat', 'strcmp',
   'to_string', 'concat', 'Math_min', 'Math_max', 'Math_atan2', 'Math_log', 'Math_random',
   'Math_sqrt', 'Math_pow', 'Math_abs', 'Math_floor', 'Math_ceil', 'Math_sin', 'Math_cos', 'Math_round',
+  'Math_tan', 'Math_asin', 'Math_acos', 'Math_atan', 'Math_hypot', 'Math_clamp', 'Math_lerp',
+  'Math_sign', 'Math_trunc', 'Math_fract', 'Math_degToRad', 'Math_radToDeg',
   'Math_bitwise_and', 'Math_bitwise_or', 'Math_bitwise_xor', 'Math_bitwise_not',
   'Math_bitwise_shl', 'Math_bitwise_shr',
   'parse_int', 'parse_float', 'time_now', 'len', 'map', 'filter', 'flatMap',
@@ -323,6 +325,12 @@ export class CoreCCodeGen {
       case 'e_var': {
         if (expr.name === 'Math_PI') {
           return this.emitTempExpr('_tl_box_double(3.14159265358979323846)', lines, indent);
+        }
+        if (expr.name === 'Math_TAU') {
+          return this.emitTempExpr('_tl_box_double(6.28318530717958647692)', lines, indent);
+        }
+        if (expr.name === 'Math_E') {
+          return this.emitTempExpr('_tl_box_double(2.71828182845904523536)', lines, indent);
         }
         if (expr.name === 'Path_sep') {
           return this.emitTempExpr('(void*)"/"', lines, indent);
@@ -629,6 +637,18 @@ export class CoreCCodeGen {
       Math_floor: { params: ['double'], call: (a) => `Math_floor(${a[0]})`, ret: 'double' },
       Math_ceil: { params: ['double'], call: (a) => `Math_ceil(${a[0]})`, ret: 'double' },
       Math_round: { params: ['double'], call: (a) => `Math_round(${a[0]})`, ret: 'double' },
+      Math_tan: { params: ['double'], call: (a) => `Math_tan(${a[0]})`, ret: 'double' },
+      Math_asin: { params: ['double'], call: (a) => `Math_asin(${a[0]})`, ret: 'double' },
+      Math_acos: { params: ['double'], call: (a) => `Math_acos(${a[0]})`, ret: 'double' },
+      Math_atan: { params: ['double'], call: (a) => `Math_atan(${a[0]})`, ret: 'double' },
+      Math_hypot: { params: ['double', 'double'], call: (a) => `Math_hypot(${a[0]}, ${a[1]})`, ret: 'double' },
+      Math_clamp: { params: ['double', 'double', 'double'], call: (a) => `Math_clamp(${a[0]}, ${a[1]}, ${a[2]})`, ret: 'double' },
+      Math_lerp: { params: ['double', 'double', 'double'], call: (a) => `Math_lerp(${a[0]}, ${a[1]}, ${a[2]})`, ret: 'double' },
+      Math_sign: { params: ['double'], call: (a) => `Math_sign(${a[0]})`, ret: 'double' },
+      Math_trunc: { params: ['double'], call: (a) => `Math_trunc(${a[0]})`, ret: 'double' },
+      Math_fract: { params: ['double'], call: (a) => `Math_fract(${a[0]})`, ret: 'double' },
+      Math_degToRad: { params: ['double'], call: (a) => `Math_degToRad(${a[0]})`, ret: 'double' },
+      Math_radToDeg: { params: ['double'], call: (a) => `Math_radToDeg(${a[0]})`, ret: 'double' },
       Option_Some: { params: ['void*'], call: (a) => `Option_Some(${a[0]})`, ret: 'void*' },
       Result_Ok: { params: ['void*'], call: (a) => `Result_Ok(${a[0]})`, ret: 'void*' },
       Result_Err: { params: ['void*'], call: (a) => `Result_Err(${a[0]})`, ret: 'void*' },
@@ -868,6 +888,10 @@ export class CoreCCodeGen {
       'Math_min', 'min', 'Math_max', 'max', 'Math_atan2', 'atan2', 'Math_log', 'log', 'Math_random', 'random',
       'Math_sqrt', 'sqrt', 'Math_pow', 'pow', 'Math_abs', 'abs', 'Math_floor', 'floor', 'Math_ceil', 'ceil',
       'Math_sin', 'sin', 'Math_cos', 'cos', 'Math_round', 'round',
+      'Math_tan', 'tan', 'Math_asin', 'asin', 'Math_acos', 'acos', 'Math_atan', 'atan',
+      'Math_hypot', 'hypot', 'Math_clamp', 'clamp', 'Math_lerp', 'lerp',
+      'Math_sign', 'sign', 'Math_trunc', 'trunc', 'Math_fract', 'fract',
+      'Math_degToRad', 'degToRad', 'Math_radToDeg', 'radToDeg',
       'Math_bitwise_and', 'Math_bitwise_or', 'Math_bitwise_xor', 'Math_bitwise_not',
       'Math_bitwise_shl', 'Math_bitwise_shr',
       'map', 'filter', 'flatMap', 'Array_map', 'Array_filter', 'Array_reduce',
@@ -1069,6 +1093,42 @@ export class CoreCCodeGen {
       case 'Math_round':
       case 'round':
         return this.emitTempExpr(`_tl_box_double(Math_round(${d(0)}))`, lines, indent);
+      case 'Math_tan':
+      case 'tan':
+        return this.emitTempExpr(`_tl_box_double(Math_tan(${d(0)}))`, lines, indent);
+      case 'Math_asin':
+      case 'asin':
+        return this.emitTempExpr(`_tl_box_double(Math_asin(${d(0)}))`, lines, indent);
+      case 'Math_acos':
+      case 'acos':
+        return this.emitTempExpr(`_tl_box_double(Math_acos(${d(0)}))`, lines, indent);
+      case 'Math_atan':
+      case 'atan':
+        return this.emitTempExpr(`_tl_box_double(Math_atan(${d(0)}))`, lines, indent);
+      case 'Math_hypot':
+      case 'hypot':
+        return this.emitTempExpr(`_tl_box_double(Math_hypot(${d(0)}, ${d(1)}))`, lines, indent);
+      case 'Math_clamp':
+      case 'clamp':
+        return this.emitTempExpr(`_tl_box_double(Math_clamp(${d(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+      case 'Math_lerp':
+      case 'lerp':
+        return this.emitTempExpr(`_tl_box_double(Math_lerp(${d(0)}, ${d(1)}, ${d(2)}))`, lines, indent);
+      case 'Math_sign':
+      case 'sign':
+        return this.emitTempExpr(`_tl_box_double(Math_sign(${d(0)}))`, lines, indent);
+      case 'Math_trunc':
+      case 'trunc':
+        return this.emitTempExpr(`_tl_box_double(Math_trunc(${d(0)}))`, lines, indent);
+      case 'Math_fract':
+      case 'fract':
+        return this.emitTempExpr(`_tl_box_double(Math_fract(${d(0)}))`, lines, indent);
+      case 'Math_degToRad':
+      case 'degToRad':
+        return this.emitTempExpr(`_tl_box_double(Math_degToRad(${d(0)}))`, lines, indent);
+      case 'Math_radToDeg':
+      case 'radToDeg':
+        return this.emitTempExpr(`_tl_box_double(Math_radToDeg(${d(0)}))`, lines, indent);
       case 'Math_bitwise_and':
         return this.emitTempExpr(`_tl_box_double(Math_bitwise_and(${d(0)}, ${d(1)}))`, lines, indent);
       case 'Math_bitwise_or':

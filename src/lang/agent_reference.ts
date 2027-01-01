@@ -458,7 +458,7 @@ Pipeline stages: **Lexer → Parser → Module Resolver → Type Checker → Cor
 11. **Trailing commas in imports or record types:** omit trailing commas in \`import { a, b }\` and \`type Rec = { x: number, y: number }\`.
 12. **\`switch\` is expression-based:** write \`return switch (x) { case 1: "one" default: "other" }\` without \`return\` or \`;\` inside arms.
 13. **Mutable record fields:** declare fields you reassign with \`mut\` (e.g., \`type Cam = { mut x: number, mut y: number }\`).
-14. **Avoid shadowing stdlib filenames:** do not name a local file \`math.tl\` (use \`vec.tl\`), and note \`Math.tan\` is not built-in (\`Math.sin(a) / Math.cos(a)\`).
+14. **Avoid shadowing stdlib filenames:** do not name a local file \`math.tl\` (use \`vec.tl\`).
 
 ---
 

@@ -2,6 +2,16 @@
 
 All notable changes to the **TypeLang** VS Code extension are documented in this file.
 
+## [0.12.0] - 2027-01-01
+
+Expanded the `Math` standard library across every backend, added generated agent documentation to `typelang init`, fixed nullary GADT constructors inside modules in Core IR lowering, and shipped the pure TypeLang VoxelCraft project (Milestones 1–3).
+
+- Expanded the `Math` module across checker, evaluator, JS codegen, LLVM IR codegen/interpreter, Core C11 codegen, C runtime headers (`runtime/tl_llvm_runtime.h`), and stdlib docs with `tan`, `asin`, `acos`, `atan`, `hypot`, `clamp`, `lerp`, `sign`, `trunc`, `fract`, `degToRad`, `radToDeg`, and `TAU` (plus wired `Math.E` consistently across backends).
+- Added explicit prototypes for all new `Math_*` functions in `runtime/tl_llvm_runtime.h` and verified 3-way parity across JS, LLVM, and native C11 builds.
+- Fixed a Core IR lowering bug (`src/lang/core_lower.ts`) where nullary GADT constructors referenced inside modules were lowered as mangled globals instead of `e_con`, backed by the `core-nullary-gadt-in-module` regression test.
+- Updated `typelang init` (CLI and browser) to generate concise `AGENTS.md` and full `docs/TYPELANG_REFERENCE.md` documentation sourced from the live stdlib registries (`--no-agent-docs` to opt out).
+- Added the `voxelcraft/` project dogfooding `typelang init`, featuring a pure TypeLang 3D software voxel engine over `Raylib` + `ImGui` with terrain presets, starter cottage, ImGui menus/inspector, AABB gravity/jump physics, procedural audio cues, and `FS` + `JSON` save/load with deduplicated block edit deltas.
+
 ## [0.11.0] - 2026-12-31
 
 Added CLI and native executable support for `Raylib` + `ImGui`, plus interactive `typelang upgrade` / `use` version picking, install confirmation, project pin updates, compatibility checks, and `--explain` diagnostics.

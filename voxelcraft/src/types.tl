@@ -24,7 +24,10 @@ export type CameraState = {
   mut fov: number,
   mut moveSpeed: number,
   mut sensitivity: number,
-  mut flyMode: boolean
+  mut flyMode: boolean,
+  mut vy: number,
+  mut onGround: boolean,
+  mut stepTimer: number
 };
 
 export type RayHit = {
@@ -55,6 +58,9 @@ export type DebugSettings = {
   mut wireframe: boolean,
   mut showAxes: boolean,
   mut showStatsHud: boolean,
+  mut soundEnabled: boolean,
+  mut saveStatus: string,
+  mut saveStatusTimer: number,
   mut selectedSlot: number
 };
 
@@ -120,6 +126,9 @@ export function defaultDebugSettings(): DebugSettings {
     wireframe: false,
     showAxes: true,
     showStatsHud: true,
+    soundEnabled: true,
+    saveStatus: "",
+    saveStatusTimer: 0.0,
     selectedSlot: 0
   };
 }
@@ -133,7 +142,7 @@ export function defaultFrameStats(): FrameStats {
     culledFaces: 0,
     drawnQuads: 0,
     dirtyChunks: 0,
-    totalChunks: 0,
+    totalChunks: 0
   };
 }
 
@@ -148,5 +157,8 @@ export function defaultCamera(): CameraState {
     moveSpeed: 9.5,
     sensitivity: 0.0055,
     flyMode: true,
+    vy: 0.0,
+    onGround: false,
+    stepTimer: 0.0
   };
 }
