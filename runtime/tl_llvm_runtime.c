@@ -7774,7 +7774,7 @@ char* Time_formatIso(double ms) {
   if (ms != ms) return tl_strdup_scoped("1970-01-01T00:00:00.000Z");
   int64_t y; int mo, da, ho, mi, se, f, wd;
   tl_unpack_utc_ms(ms, &y, &mo, &da, &ho, &mi, &se, &f, &wd);
-  char buf[48];
+  char buf[128];
   if (y < 0) {
     snprintf(buf, sizeof(buf), "-%04lld-%02d-%02dT%02d:%02d:%02d.%03dZ",
              (long long)(-y), mo, da, ho, mi, se, f);
@@ -7897,6 +7897,20 @@ typedef struct {
   uint8_t a;
 } TLRColor;
 
+static void tl_gfx_copy_str(char* dst, size_t cap, const char* src) {
+  if (!dst || cap == 0u) return;
+  if (!src) {
+    dst[0] = '\0';
+    return;
+  }
+  size_t i = 0u;
+  while (i + 1u < cap && src[i] != '\0') {
+    dst[i] = src[i];
+    i++;
+  }
+  dst[i] = '\0';
+}
+
 static char* tl_gfx_strdup_malloc(const char* s) {
   const char* src = s ? s : "";
   size_t n = strlen(src);
@@ -7999,7 +8013,7 @@ static TLRColor tl_parse_color(const char* s) {
 }
 
 static char* tl_format_rgba(TLRColor c) {
-  char buf[64];
+  char buf[384];
   if (c.a == 255u) {
     snprintf(buf, sizeof(buf), "rgb(%u, %u, %u)", (unsigned)c.r, (unsigned)c.g, (unsigned)c.b);
   } else {
@@ -8731,9 +8745,9 @@ static void tl_gfx_init_common(double width, double height, const char* title, c
   g_gfx.fb = (uint32_t*)calloc(g_gfx.fb_pixels, sizeof(uint32_t));
   if (!g_gfx.fb) abort();
 
-  snprintf(g_gfx.title, sizeof(g_gfx.title), "%s", (title && title[0]) ? title : "TypeLang Window");
+  tl_gfx_copy_str(g_gfx.title, sizeof(g_gfx.title), (title && title[0]) ? title : "TypeLang Window");
   if (g_gfx.target_fps <= 0.0) g_gfx.target_fps = 60.0;
-  if (g_gfx.theme[0] == '\0') snprintf(g_gfx.theme, sizeof(g_gfx.theme), "indigo");
+  if (g_gfx.theme[0] == '\0') tl_gfx_copy_str(g_gfx.theme, sizeof(g_gfx.theme), "indigo");
   g_gfx.start_time = tl_gfx_now_sec();
   g_gfx.last_frame_time = g_gfx.start_time;
   g_gfx.dt = 1.0 / g_gfx.target_fps;
@@ -9273,13 +9287,13 @@ static TLGuiWidgetState* tl_gui_get_widget(const char* label) {
   const char* wname = (g_gfx.ig_cur_win >= 0 && g_gfx.ig_cur_win < g_gfx.ig_win_count)
     ? g_gfx.ig_wins[g_gfx.ig_cur_win].title : "";
   char key[128];
-  snprintf(key, sizeof(key), "%s::%s", wname, l);
+  snprintf(key, sizeof(key), "%.60s::%.60s", wname, l);
   for (int i = 0; i < g_gfx.ig_widget_count; i++) {
     if (strcmp(g_gfx.ig_widgets[i].key, key) == 0) return &g_gfx.ig_widgets[i];
   }
   int slot = g_gfx.ig_widget_count < TL_MAX_GUI_WIDGETS ? g_gfx.ig_widget_count++ : (TL_MAX_GUI_WIDGETS - 1);
   memset(&g_gfx.ig_widgets[slot], 0, sizeof(TLGuiWidgetState));
-  snprintf(g_gfx.ig_widgets[slot].key, sizeof(g_gfx.ig_widgets[slot].key), "%s", key);
+  tl_gfx_copy_str(g_gfx.ig_widgets[slot].key, sizeof(g_gfx.ig_widgets[slot].key), key);
   return &g_gfx.ig_widgets[slot];
 }
 
@@ -9323,7 +9337,7 @@ static size_t tl_extract_items(void* items, char out[16][64]) {
   if (alen > 16u) alen = 16u;
   for (size_t i = 0; i < alen; i++) {
     const char* s = _tl_any_to_string(array_get_idx(items, i));
-    snprintf(out[cnt], 64, "%s", s ? s : "");
+    tl_gfx_copy_str(out[cnt], 64u, s);
     cnt++;
   }
   return cnt;
@@ -9357,7 +9371,7 @@ bool ImGui_begin(const char* title, double x, double y, double w, double h) {
     idx = g_gfx.ig_win_count < TL_MAX_GUI_WINS ? g_gfx.ig_win_count++ : (TL_MAX_GUI_WINS - 1);
     TLGuiWinState* nw = &g_gfx.ig_wins[idx];
     memset(nw, 0, sizeof(*nw));
-    snprintf(nw->title, sizeof(nw->title), "%s", t);
+    tl_gfx_copy_str(nw->title, sizeof(nw->title), t);
     nw->x = x; nw->y = y; nw->w = w > 60.0 ? w : 260.0; nw->h = h > 40.0 ? h : 260.0;
     nw->initialized = true;
   } else {
@@ -9453,7 +9467,7 @@ void ImGui_render(void) {
 }
 
 void ImGui_runLoop(void* callback) { Raylib_runLoop(callback); }
-void ImGui_setTheme(const char* name) { snprintf(g_gfx.theme, sizeof(g_gfx.theme), "%s", (name && name[0]) ? name : "indigo"); }
+void ImGui_setTheme(const char* name) { tl_gfx_copy_str(g_gfx.theme, sizeof(g_gfx.theme), (name && name[0]) ? name : "indigo"); }
 char* ImGui_getTheme(void) { return tl_gfx_strdup_malloc(g_gfx.theme[0] ? g_gfx.theme : "indigo"); }
 bool ImGui_wantCaptureMouse(void) { return g_gfx.ig_capture_mouse; }
 bool ImGui_wantCaptureKeyboard(void) { return g_gfx.ig_capture_kbd; }
@@ -9636,7 +9650,7 @@ static double tl_gui_slider_impl(const char* label, double value, double minVal,
   if (norm < 0.0) norm = 0.0; else if (norm > 1.0) norm = 1.0;
   tl_raw_fill_rect(x, y + 1.0, bar_w, 16.0, hov ? th.frame_hover : th.frame_bg);
   tl_raw_fill_rect(x + 2.0 + norm * (bar_w - 10.0), y + 3.0, 6.0, 12.0, th.accent);
-  char val_buf[32];
+  char val_buf[384];
   if (isInt) snprintf(val_buf, sizeof(val_buf), "%lld", (long long)llround(v));
   else snprintf(val_buf, sizeof(val_buf), "%.2f", v);
   tl_raw_draw_text(val_buf, x + 6.0, y + 5.0, 9.0, th.text);
@@ -9665,7 +9679,7 @@ double ImGui_dragFloat(const char* label, double value, double speed, double min
     if (v > maxVal) v = maxVal;
   }
   tl_raw_fill_rect(x, y + 1.0, box_w, 16.0, hov ? th.frame_hover : th.frame_bg);
-  char val_buf[32];
+  char val_buf[384];
   snprintf(val_buf, sizeof(val_buf), "%.2f", v);
   tl_raw_draw_text(val_buf, x + 6.0, y + 5.0, 9.0, th.text);
   tl_raw_draw_text(label ? label : "", x + box_w + 6.0, y + 5.0, 9.0, th.text);
@@ -9685,7 +9699,7 @@ char* ImGui_inputText(const char* label, const char* text) {
   if (Raylib_isMouseButtonPressed(0.0)) {
     st->focused = hov;
   }
-  snprintf(st->text_buf, sizeof(st->text_buf), "%s", src);
+  tl_gfx_copy_str(st->text_buf, sizeof(st->text_buf), src);
   if (st->focused) {
     g_gfx.ig_capture_kbd = true;
     size_t blen = strlen(st->text_buf);
@@ -9730,7 +9744,7 @@ double ImGui_combo(const char* label, double selectedIndex, void* items) {
     g_gfx.ig_popup.kind = 1;
     g_gfx.ig_popup.x = x; g_gfx.ig_popup.y = y + 19.0; g_gfx.ig_popup.w = box_w;
     g_gfx.ig_popup.selected = sel; g_gfx.ig_popup.count = (int)cnt;
-    for (size_t i = 0; i < cnt; i++) snprintf(g_gfx.ig_popup.items[i], 64, "%s", names[i]);
+    for (size_t i = 0; i < cnt; i++) tl_gfx_copy_str(g_gfx.ig_popup.items[i], sizeof(g_gfx.ig_popup.items[i]), names[i]);
   }
   tl_raw_fill_rect(x, y + 1.0, box_w, 16.0, hov ? th.frame_hover : th.frame_bg);
   tl_raw_stroke_rect(x, y + 1.0, box_w, 16.0, 1.0, th.border);
